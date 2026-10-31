@@ -1,4 +1,5 @@
 import { demoTables, demoUser } from '../data/demoData'
+import { matchDeliveries, matchPayments, returnForCredit, MATCHING_START_KEY, type DnLink, type InvoicePaymentLink } from './matching'
 
 /**
  * The few writes demo mode actually APPLIES, against its in-memory tables.
@@ -33,6 +34,9 @@ export function applyDemoWrite(method: string, path: string, body?: unknown): Ro
   // the story back, which is right for a demo.
   const pipeline = applyPipelineWrite(method, path, b)
   if (pipeline) return pipeline
+
+  const matching = applyMatchingWrite(method, path, b)
+  if (matching) return matching
 
   const personal = applyPersonalWrite(method, path, b)
   if (personal) return personal
@@ -858,4 +862,139 @@ function carryArrival(order: Row) {
       o.arrived_at = order.arrived_at ?? null
     }
   }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The 31.10 round: ✓ marks, note threads, editing a customer order, the manual
+// "תואם", and the matching links. Each is a gesture whose whole point is that it
+// sticks, so each is applied — in memory, like everything else here.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const DEMO_AUTHOR_NAME = String((demoUser.user_metadata as { name?: string }).name ?? '')
+// Long enough for a real note, short enough that a paste of a whole e-mail is
+// refused rather than stored — the same cap the server applies.
+export const RECORD_NOTE_MAX = 2000
+
+function matchingStart(): string | null {
+  const row = (demoTables.app_settings ?? []).find(r => r.key === MATCHING_START_KEY)
+  const v = row?.value ? String(row.value) : ''
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null
+}
+
+function applyMatchingWrite(method: string, path: string, b: Row): Row | null {
+  if (method === 'PUT' && path === '/ledger-marks') {
+    const marks = demoTables.ledger_marks
+    if (!marks) return null
+    const supplierId = String(b.supplierId ?? ''), rowId = String(b.rowId ?? '')
+    if (!supplierId || !rowId) return null
+    const i = marks.findIndex(m => m.supplier_id === supplierId && m.row_id === rowId)
+    if (b.marked && i < 0) marks.push({ supplier_id: supplierId, row_id: rowId, marked_at: nowIso(), marked_by: DEMO_AUTHOR })
+    if (!b.marked && i >= 0) marks.splice(i, 1)
+    return { success: true }
+  }
+
+  if (method === 'POST' && path === '/record-notes') {
+    const notes = demoTables.record_notes
+    if (!notes) return null
+    const body = String(b.body ?? '').trim().slice(0, RECORD_NOTE_MAX)
+    if (!body || !b.recordType || !b.recordId) return null
+    const row: Row = {
+      id: `rn_${Date.now()}`,
+      supplier_id: b.supplierId ? String(b.supplierId) : null,
+      record_type: String(b.recordType),
+      record_id: String(b.recordId),
+      body,
+      author_email: DEMO_AUTHOR,
+      author_name: DEMO_AUTHOR_NAME,
+      created_at: nowIso(),
+    }
+    notes.push(row)
+    return row
+  }
+
+  // Editing a customer order: the words on it, never its stage or its money.
+  const ordEdit = path.match(/^\/orders\/([^/]+)$/)
+  if (method === 'PUT' && ordEdit) {
+    const o = find('orders', ordEdit[1])
+    if (!o) return null
+    if (typeof b.description === 'string' && b.description.trim()) o.description = b.description.trim()
+    if (typeof b.customerName === 'string') o.customer_name = b.customerName.trim() || o.customer_name
+    if (typeof b.customerPhone === 'string') o.customer_phone = b.customerPhone.trim()
+    if (typeof b.expectedDate === 'string') o.expected_date = b.expectedDate || null
+    o.updated_at = nowIso()
+    return o
+  }
+
+  if (method === 'PUT' && path === '/statement-checks') {
+    const checks = demoTables.statement_checks
+    if (!checks) return null
+    const status = b.status === 'mismatch' ? 'mismatch' : b.status === 'match' ? 'match' : null
+    if (!status || !b.supplierId) return null
+    const row: Row = { supplier_id: String(b.supplierId), status, checked_at: nowIso(), checked_by: DEMO_AUTHOR }
+    checks.push(row)
+    return row
+  }
+
+  if (method === 'POST' && path === '/invoice-payments') {
+    const links = demoTables.invoice_payments
+    if (!links || !b.invoiceId || !b.paymentId) return null
+    const row: Row = { invoice_id: String(b.invoiceId), payment_id: String(b.paymentId), matched_by: 'manual', matched_at: nowIso() }
+    if (!links.some(l => l.invoice_id === row.invoice_id && l.payment_id === row.payment_id)) links.push(row)
+    return row
+  }
+  const ipDel = path.match(/^\/invoice-payments\/([^/]+)\/([^/]+)$/)
+  if (method === 'DELETE' && ipDel) {
+    const links = demoTables.invoice_payments
+    if (!links) return null
+    const i = links.findIndex(l => l.invoice_id === ipDel[1] && l.payment_id === ipDel[2])
+    if (i >= 0) links.splice(i, 1)
+    return { success: true }
+  }
+
+  // Attach a credit note to a return by hand (the ambiguous case).
+  const retCredit = path.match(/^\/returns\/([^/]+)\/credit$/)
+  if (method === 'PUT' && retCredit) {
+    const r = find('returns', retCredit[1])
+    const credit = b.invoiceId ? find('invoices', String(b.invoiceId)) : undefined
+    if (!r || !credit) return null
+    Object.assign(r, {
+      credit_invoice_id: credit.id,
+      supplier_credit_note_number: credit.invoice_number,
+      supplier_credit_note_date: credit.invoice_date,
+      supplier_credit_note_amount: Math.abs(Number(credit.total_amount)),
+      status: 'אושר', matched_by: 'manual',
+    })
+    return r
+  }
+
+  // One run of the matching job, on demand — what the weekly cron and the ingest
+  // hooks do in production.
+  if (method === 'POST' && path === '/matching/run') {
+    const start = matchingStart()
+    if (!start) return { linked: 0, reason: 'no_start_date' }
+    const now = nowIso()
+    const invoices = demoTables.invoices ?? []
+    const ip = demoTables.invoice_payments ?? []
+    const pay = matchPayments({ payments: demoTables.payments ?? [], invoices, links: ip as unknown as InvoicePaymentLink[], startDate: start, paymentsFrom: start, now })
+    ip.push(...(pay.add as unknown as Row[]))
+    const dnl = demoTables.delivery_note_invoices ?? []
+    const dn = matchDeliveries({ notes: demoTables.delivery_notes ?? [], invoices, links: dnl as unknown as DnLink[], startDate: start, now })
+    for (const l of dn.add) {
+      dnl.push(l as Row)
+      const note = find('delivery_notes', l.delivery_note_id)
+      if (note) note.invoice_id = l.invoice_id
+    }
+    let credits = 0
+    const returns = demoTables.returns ?? []
+    for (const c of invoices.filter(i => Number(i.total_amount) < 0 && String(i.invoice_date ?? '') >= start)) {
+      if (returns.some(r => r.credit_invoice_id === c.id)) continue
+      const where = returnForCredit(c, returns)
+      const fields = { credit_invoice_id: c.id, supplier_credit_note_number: c.invoice_number, supplier_credit_note_date: c.invoice_date, supplier_credit_note_amount: Math.abs(Number(c.total_amount)), status: 'אושר' }
+      if ('attachTo' in where) Object.assign(where.attachTo, fields, { matched_by: 'auto' })
+      else returns.unshift({ id: `ret_${c.id}`, supplier_id: c.supplier_id, date: c.invoice_date, amount: Math.abs(Number(c.total_amount)), reason: 'נפתח מחשבונית זיכוי', opened_by_credit: true, created_by: 'מהמייל', ...fields })
+      credits++
+    }
+    return { linked: pay.add.length + dn.add.length + credits }
+  }
+  return null
 }

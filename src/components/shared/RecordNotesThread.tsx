@@ -1,0 +1,99 @@
+import { useState } from 'react'
+import { useRecordNotes, noteKey, type RecordType, type RecordNote } from '../../hooks/useRecordNotes'
+import { RECORD_NOTE_MAX } from '../../lib/demoWrites'
+
+// ── The notes on one record, oldest first, with a box for one more ───────────
+//
+// `legacy` is the record's own `notes` column — what was written before threads
+// existed. It is shown as the first entry and never copied, so there is still
+// exactly one place each string lives.
+//
+// `notes` may be passed in by a caller that already read a whole supplier's
+// threads (the ledger opens many rows; one read beats one per row). Without it
+// the component reads its own record.
+
+function fmt(iso: string): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${String(d.getFullYear()).slice(2)} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+export function RecordNotesThread(props: {
+  supplierId: string | null
+  recordType: RecordType
+  recordId: string
+  legacy?: string | null
+  notes?: RecordNote[]
+  canAdd?: boolean
+}) {
+  const { supplierId, recordType, recordId, legacy, canAdd = true } = props
+  const own = useRecordNotes(props.notes ? { recordId: '__none__' } : { recordType, recordId })
+  const thread = props.notes ?? own.byRecord.get(noteKey(recordType, recordId)) ?? []
+  const [draft, setDraft] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+
+  async function submit() {
+    const body = draft.trim()
+    if (!body) return
+    setBusy(true)
+    setErr(null)
+    try {
+      await own.add({ supplierId, recordType, recordId, body })
+      setDraft('')
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'השמירה נכשלה')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2" dir="rtl">
+      {legacy?.trim() && (
+        <div className="rounded-lg px-3 py-2 text-sm" style={{ background: '#F8F8FA' }}>
+          <div className="text-xs" style={{ color: '#6B6E73' }}>הערה על הרשומה</div>
+          <div className="whitespace-pre-wrap">{legacy}</div>
+        </div>
+      )}
+      {thread.map(n => (
+        <div key={n.id} className="rounded-lg px-3 py-2 text-sm" style={{ background: '#F8F8FA' }}>
+          <div className="text-xs" style={{ color: '#6B6E73' }}>{n.authorName} · {fmt(n.createdAt)}</div>
+          <div className="whitespace-pre-wrap">{n.body}</div>
+        </div>
+      ))}
+      {!legacy?.trim() && thread.length === 0 && (
+        <div className="text-sm" style={{ color: '#6B6E73' }}>אין עדיין הערות</div>
+      )}
+      {canAdd && (
+        <div className="flex flex-col gap-2">
+          <label className="text-xs font-bold" style={{ color: '#6B6E73' }}>
+            הערה נוספת
+            <textarea
+              value={draft}
+              maxLength={RECORD_NOTE_MAX}
+              onChange={e => setDraft(e.target.value)}
+              rows={2}
+              className="block w-full mt-1 rounded-lg border px-3 py-2 text-sm font-normal"
+              style={{ borderColor: '#D6D6DC', color: '#1F2125' }}
+            />
+          </label>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={submit}
+              disabled={busy || !draft.trim()}
+              className="rounded-lg px-4 text-sm font-bold text-white disabled:opacity-50"
+              style={{ background: 'var(--brand-primary)', minHeight: 40 }}
+            >
+              {busy ? 'שומרת…' : 'הוספה'}
+            </button>
+            {err && <span className="text-xs" style={{ color: '#B91C1C' }}>{err}</span>}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

@@ -16,6 +16,7 @@
 
 import seed from '../../demo-seed.json'
 import { vatRateFor } from '../lib/vat'
+import { matchDeliveries, matchPayments, returnForCredit, type InvoicePaymentLink, type StatementCheck } from '../lib/matching'
 
 type Row = Record<string, unknown>
 
@@ -461,6 +462,107 @@ export const demoUser = {
 // shape anything else reading demoTables expects.
 const allowed_users: Row[] = [{ email: demoMeta.email, role: demoMeta.role }]
 
+// ── matching (31.10.2026) ────────────────────────────────────────────────────
+// Tracking starts on 1.6 in the demo — the story's own month — so the earlier
+// history shows the violet "לפני תחילת המעקב" mark and June asks for work.
+const DEMO_MATCHING_START = '2026-06-01'
+
+// Rows that exist only to make each matching outcome visible:
+//  • inv_042 + pay_p4 — a payment with TWO open invoices of the same amount on
+//    מכבסת היוקרה, so "צריך החלטה שלך" has a real choice in it;
+//  • inv_c1 — a credit note that finds its open return (ret_02, same ₪1,850);
+//  • inv_c2 — a credit note with no return, which opens a closed one.
+// None sits on a supplier that has a statement in the seed.
+const extraInvoice = (id: string, supplier_id: string, number: string, date: string, amount: number): Row => {
+  const before = Math.round(amount / (1 + vatRateFor(date)))
+  const supplier_name = seed.suppliers.find(s => s.id === supplier_id)?.name ?? ''
+  return {
+    id, invoice_number: number, invoice_date: date, received_at: `${date}T09:00:00`,
+    total_amount: amount, amount_before_vat: before, vat_amount: amount - before,
+    supplier_id, supplier_name, category: '', status: 'נקלט',
+    is_duplicate: false, has_error: false, awaiting_approval: false,
+    ledger_approved_at: `${date}T10:00:00`, notes: '', transferred_at: null,
+    storage_url: DOC_URL, drive_file_link: DOC_URL, drive_folder_link: DOC_URL,
+    sender_name: supplier_name, email_sender: `${supplier_id}@demo.co.il`,
+    email_subject: `${amount < 0 ? 'חשבונית זיכוי' : 'חשבונית'} ${number} — ${supplier_name}`,
+  }
+}
+invoices.push(
+  extraInvoice('inv_042', 'sup_09', '2061', '2026-06-10', 49370),
+  extraInvoice('inv_c1', 'sup_05', '7012', '2026-06-12', -1850),
+  extraInvoice('inv_c2', 'sup_10', '3790', '2026-06-15', -640),
+)
+pendingPayments.push(
+  { id: 'pay_p4', supplier_id: 'sup_09', amount: 49370, payment_type: 'העברה בנקאית', payment_date: '2026-06-12', value_date: '2026-06-12',
+    reference: '', notes: '', status: 'paid', bizbox_exported_at: null, created_at: '2026-06-12T08:00:00' },
+)
+
+// The weekly job, as if every run since the start date had happened.
+const invoice_payments: Row[] = matchPayments({
+  payments: [...payments, ...pendingPayments],
+  invoices,
+  links: [],
+  startDate: DEMO_MATCHING_START,
+  paymentsFrom: DEMO_MATCHING_START,
+  now: '2026-06-14T06:00:00',
+}).add as InvoicePaymentLink[] as unknown as Row[]
+
+// Delivery ↔ invoice: the same rule, applied when each invoice came in.
+for (const l of matchDeliveries({
+  notes: delivery_notes, invoices,
+  links: delivery_note_invoices as never,
+  startDate: DEMO_MATCHING_START, now: '2026-06-14T06:00:00',
+}).add) {
+  delivery_note_invoices.push(l as Row)
+  const dn = delivery_notes.find(n => n.id === l.delivery_note_id)
+  const inv = invoices.find(i => i.id === l.invoice_id)
+  if (dn) {
+    dn.invoice_id = l.invoice_id
+    dn.stage = inv?.ledger_approved_at ? 'in_ledger' : 'awaiting_approval'
+  }
+}
+
+// Credit note → returns record.
+for (const credit of invoices.filter(i => Number(i.total_amount) < 0)) {
+  const where = returnForCredit(credit, returns)
+  const fields = {
+    credit_invoice_id: credit.id,
+    supplier_credit_note_number: credit.invoice_number,
+    supplier_credit_note_date: credit.invoice_date,
+    supplier_credit_note_amount: Math.abs(Number(credit.total_amount)),
+    drive_file_link: DOC_URL,
+    status: 'אושר',
+  }
+  if ('attachTo' in where) Object.assign(where.attachTo, fields, { matched_by: 'auto' })
+  else returns.unshift({
+    id: `ret_${credit.id}`, supplier_id: credit.supplier_id, date: credit.invoice_date,
+    amount: Math.abs(Number(credit.total_amount)), reason: 'נפתח מחשבונית זיכוי',
+    detail: '', invoice_id: null, employee_id: null, created_by: 'מהמייל',
+    opened_by_credit: true, ...fields,
+  })
+}
+
+// A note thread on a record — the employee's note first, the owner's answer
+// after it — so an opened ledger row shows the conversation, not one string.
+const record_notes: Row[] = [
+  { id: 'rn_01', supplier_id: 'sup_01', record_type: 'invoice', record_id: 'inv_001',
+    body: 'חסרים 2 גלילים מהתעודה, בדקתי מול הנהג', author_email: 'noa@demo.co.il', author_name: 'נועה כהן',
+    created_at: '2026-06-02T09:20:00' },
+  { id: 'rn_02', supplier_id: 'sup_01', record_type: 'invoice', record_id: 'inv_001',
+    body: 'דיברתי עם הספק, ישלחו זיכוי על 2 הגלילים', author_email: demoMeta.email, author_name: demoMeta.name,
+    created_at: '2026-06-16T10:30:00' },
+  { id: 'rn_03', supplier_id: 'sup_07', record_type: 'delivery_note', record_id: 'dn_06',
+    body: 'הגיע בלי הגוון הכחול, הספק אמר שישלים בשבוע הבא', author_email: 'noa@demo.co.il', author_name: 'נועה כהן',
+    created_at: '2026-06-12T15:05:00' },
+]
+
+// Her manual "תואם": one supplier checked after its last movement (still
+// matched), one checked before new movements came in (now stale).
+const statement_checks: Row[] = [
+  { supplier_id: 'sup_08', status: 'match', checked_at: '2026-06-15T12:00:00', checked_by: demoMeta.email },
+  { supplier_id: 'sup_01', status: 'match', checked_at: '2026-05-31T12:00:00', checked_by: demoMeta.email },
+] satisfies StatementCheck[] as unknown as Row[]
+
 // ── table registry consumed by the demo Supabase client ──────────────────────
 export const demoTables: Record<string, Row[]> = {
   suppliers,
@@ -472,6 +574,11 @@ export const demoTables: Record<string, Row[]> = {
   // under them. Registering the table is what lets the gesture apply: an
   // unregistered name returns [] from demoClient and the write has nowhere to go.
   ledger_resets: [] as Row[],
+  // ✓ "נבדק ומתאים" — a gesture, so it starts empty like the resets.
+  ledger_marks: [] as Row[],
+  invoice_payments,
+  record_notes,
+  statement_checks,
   returns,
   vendor_statements,
   alerts,
@@ -486,7 +593,10 @@ export const demoTables: Record<string, Row[]> = {
   // lands, and announcing a saved logo that was thrown away is not a demo, it is
   // a lie. The seeded story is unaffected: `awaiting_approval` is set per invoice
   // above, not derived from this number.
-  app_settings: [{ key: 'invoice_approval_threshold', value: '20000' }],
+  app_settings: [
+    { key: 'invoice_approval_threshold', value: '20000' },
+    { key: 'matching_start_date', value: DEMO_MATCHING_START },
+  ],
   // A couple of notes on the first demo supplier, so the panel demonstrates the
   // thing that matters: notes written on DIFFERENT screens gathering on one
   // supplier card, each carrying the tag of where it came from.
