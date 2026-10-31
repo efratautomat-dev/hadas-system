@@ -1,0 +1,132 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Search, ChevronLeft } from 'lucide-react'
+import { SearchableSelect } from '../SearchableSelect'
+import { supabase } from '../../lib/supabase'
+import { useRecordNotes } from '../../hooks/useRecordNotes'
+import { supplierAttention, ATTENTION_COLOR } from '../../lib/supplierAttention'
+import { pendingPairCount } from '../../lib/deliveryPairs'
+import { lastActivityBySupplier, byLastActivity, activityWhen } from '../../lib/supplierActivity'
+import type { Invoice, DeliveryNote } from '../../data/mockData'
+
+// ── Supplier search, ordered by what happened last (DEMO ONLY, 31.10.2026) ───
+//
+// The owner: the supplier she is about to open is almost always the one where
+// something just moved. So the search list — and the list under it while
+// nothing is chosen — is ordered by the latest of: a document entered (invoice,
+// credit note, delivery note) or a note written. Payments are not visible to an
+// employee and are left out. Each supplier carries "what happened · when".
+//
+// Rendered only in demo mode, which is why the extra reads (record_notes,
+// supplier_notes) live here rather than in the dashboard: production never
+// mounts this component, so it never issues them.
+
+const ACCENT = 'var(--brand-primary)'
+const ACCENT_BG = 'var(--brand-active-bg)'
+const FIRST = 12
+
+export default function EmployeeSupplierPicker({ suppliers, invoices, deliveryNotes, value, onChange }: {
+  suppliers: { id: string; name: string; hp?: string }[]
+  invoices: Invoice[]
+  deliveryNotes: DeliveryNote[]
+  value: string
+  onChange: (supplierId: string) => void
+}) {
+  const { notes: recordNotes } = useRecordNotes()
+  // Notes written on the supplier itself. Manager-only under RLS in the live
+  // system; a refused read simply contributes nothing.
+  const [supplierNotes, setSupplierNotes] = useState<{ supplier_id: string; created_at: string }[]>([])
+  useEffect(() => {
+    let cancelled = false
+    void supabase.from('supplier_notes').select('supplier_id, created_at').then(({ data, error }) => {
+      if (!cancelled && !error) setSupplierNotes((data ?? []) as { supplier_id: string; created_at: string }[])
+    })
+    return () => { cancelled = true }
+  }, [])
+  const [showAll, setShowAll] = useState(false)
+
+  const activity = useMemo(
+    () => lastActivityBySupplier({ invoices, deliveryNotes, recordNotes, supplierNotes }),
+    [invoices, deliveryNotes, recordNotes, supplierNotes],
+  )
+  const ordered = useMemo(() => [...suppliers].sort(byLastActivity(activity)), [suppliers, activity])
+  const line = (id: string) => {
+    const a = activity.get(id)
+    return a ? `${a.label} · ${activityWhen(a.at)}` : ''
+  }
+  const dot = (id: string) => {
+    // Derived from STAGES only — how many and at which step, never how much.
+    const mine = deliveryNotes.filter(n => n.supplierId === id)
+    const a = supplierAttention(mine.map(n => n.stage), pendingPairCount(mine))
+    return { color: ATTENTION_COLOR[a.level], title: a.label }
+  }
+
+  const listed = showAll ? ordered : ordered.slice(0, FIRST)
+
+  return (
+    <>
+      <div className="bg-white rounded-2xl shadow-sm border p-4 mb-5" style={{ borderColor: '#EEEEF2' }}>
+        <div className="flex items-center gap-2 mb-3">
+          <div className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ background: ACCENT_BG }}>
+            <Search className="w-4 h-4" style={{ color: ACCENT }} />
+          </div>
+          <div className="text-right">
+            <h1 className="font-bold text-gray-800" style={{ fontSize: '17px' }}>חיפוש ספק</h1>
+            <p className="text-gray-400" style={{ fontSize: '13px' }}>מסודר לפי הפעילות האחרונה — מה שזז לאחרונה למעלה</p>
+          </div>
+        </div>
+        <SearchableSelect
+          value={value}
+          onChange={onChange}
+          placeholder="— חיפוש לפי שם ספק או ח.פ —"
+          allowClear
+          options={ordered.map(s => ({
+            value: s.id,
+            label: s.name,
+            keywords: [s.hp, line(s.id)].filter(Boolean).join(' '),
+            dot: dot(s.id),
+          }))}
+        />
+      </div>
+
+      {!value && (
+        <div className="bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: '#EEEEF2' }}>
+          <div className="border-b" style={{ padding: '12px 16px', borderColor: '#EEEEF2', background: '#FAFAFC' }}>
+            <h2 className="font-bold text-gray-800" style={{ fontSize: '15px', margin: 0 }}>ספקים לפי פעילות אחרונה</h2>
+          </div>
+          {listed.map(s => {
+            const d = dot(s.id)
+            return (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => onChange(s.id)}
+                className="w-full flex items-center gap-3 text-right"
+                style={{
+                  minHeight: 56, padding: '10px 16px', background: 'white', border: 'none',
+                  borderBottom: '1px solid #F1F2F4', cursor: 'pointer', fontFamily: 'inherit',
+                }}
+              >
+                <span title={d.title} style={{ width: 10, height: 10, borderRadius: 999, background: d.color, flex: 'none' }} />
+                <span style={{ minWidth: 0, flex: 1 }}>
+                  <span className="block font-bold text-gray-800" style={{ fontSize: '14.5px' }}>{s.name}</span>
+                  <span className="block" style={{ fontSize: '12.5px', color: '#6B7280', marginTop: 2 }}>
+                    {line(s.id) || 'אין פעילות אחרונה'}
+                  </span>
+                </span>
+                <ChevronLeft className="w-4 h-4" style={{ color: '#9CA3AF', flex: 'none' }} />
+              </button>
+            )
+          })}
+          {ordered.length > FIRST && (
+            <button
+              type="button"
+              onClick={() => setShowAll(!showAll)}
+              className="w-full font-bold"
+              style={{ minHeight: 48, background: 'white', border: 'none', color: ACCENT, cursor: 'pointer', fontFamily: 'inherit', fontSize: '13.5px' }}
+            >{showAll ? 'פחות' : `כל הספקים (${ordered.length})`}</button>
+          )}
+        </div>
+      )}
+    </>
+  )
+}

@@ -1,0 +1,466 @@
+import { Fragment, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { Check, ChevronDown, ChevronLeft, Printer, RotateCcw } from 'lucide-react'
+import type { LedgerRow } from '../../lib/supplierLedger'
+import type { OpenLedgerRow } from '../../lib/ledgerOpen'
+import type { NoteOpenIntent } from '../../lib/noteSources'
+import type { Invoice, DeliveryNote } from '../../data/mockData'
+import type { Payment } from '../../hooks/usePayments'
+import type { ReturnEntry } from '../../hooks/useReturns'
+import type { Order } from '../../hooks/useOrders'
+import type { VendorStatement } from '../../hooks/useStatements'
+import { useInvoicePayments } from '../../hooks/useInvoicePayments'
+import { useMatchingStart } from '../../hooks/useMatchingStart'
+import { useRecordNotes, noteKey } from '../../hooks/useRecordNotes'
+import { useLedgerMarks } from '../../hooks/useLedgerMarks'
+import { useLedgerExtras } from './useLedgerExtras'
+import { RecordNotesThread } from '../shared/RecordNotesThread'
+import { WorkMode, WorkModeButton } from '../shared/WorkMode'
+import { DateField } from '../ui/form'
+import { isoToDisplay } from '../../lib/dates'
+import { printSupplierLedger, type SupplierLedgerPrintRow } from '../../utils/pdf/supplierLedgerPdf'
+import {
+  buildSupplierTimeline, matchesFilters, inRange, sortTimeline,
+  TIMELINE_FILTERS, type TimelineFilter, type TimelineSort, type TimelineOpen, type TimelineKind,
+} from '../../lib/supplierTimeline'
+
+// ── The enriched ledger — the כרטסת tab of the supplier card (DEMO) ──────────
+//
+// The owner's design (31.10.2026). The ledger is not replaced: its money rows,
+// their order and their balances are `buildLedger`'s, untouched. Around them sit
+// the rows that move no balance — goods, returns, orders, the supplier's own
+// statements, general notes — so the whole story of a supplier is one list.
+//
+//   · chips filter it (multi-select; none selected = everything)
+//   · two orders: "פעילות אחרונה" (default — what moved last) and
+//     "תאריך ביצוע + יתרה" (the classic ledger, running balance on money rows)
+//   · ✓ per row = "נבדק ומתאים", the same marks the statement screen ticks
+//   · a row opens in place: its details, its note thread, a link to its page
+//   · print takes what is filtered, always in execution order with balance
+//   · "מצב עבודה" shows the same ledger over the whole screen
+
+const KIND_STYLE: Record<TimelineKind, { bg: string; fg: string }> = {
+  opening:        { bg: '#F3F4F6', fg: '#6B7280' },
+  reset:          { bg: '#FFF1F3', fg: 'var(--brand-primary)' },
+  invoice:        { bg: '#E8F0FA', fg: '#1D4E89' },
+  credit:         { bg: '#FDF2F4', fg: '#8C1733' },
+  payment:        { bg: '#DCFCE7', fg: '#166534' },
+  delivery:       { bg: '#FDF1D8', fg: '#7A4B00' },
+  return:         { bg: '#FDEEEC', fg: '#9B2C2C' },
+  order:          { bg: '#EDE9FE', fg: '#5B21B6' },
+  customer_order: { bg: '#EDE9FE', fg: '#5B21B6' },
+  statement:      { bg: '#FEF3C7', fg: '#92400E' },
+  note:           { bg: '#F3F4F6', fg: '#4B5563' },
+}
+
+const formatILS = (n: number) => '₪' + n.toLocaleString('he-IL')
+const dmy = (iso: string) => (iso ? isoToDisplay(iso.slice(0, 10)) : 'ללא תאריך')
+const stamp = (iso: string) => {
+  if (!iso) return '—'
+  const d = iso.slice(0, 10).split('-')
+  const t = iso.length > 11 ? iso.slice(11, 16) : ''
+  return `${d[2]}.${d[1]}.${d[0]?.slice(2)}${t && t !== '00:00' ? ` ${t}` : ''}`
+}
+
+const dateStyle: CSSProperties = {
+  height: '44px', width: '150px', padding: '0 10px', fontSize: '14px',
+  border: '1px solid #E2E4E9', borderRadius: '10px', background: 'white',
+}
+const btnStyle: CSSProperties = {
+  display: 'inline-flex', alignItems: 'center', gap: '6px', minHeight: '44px', padding: '0 14px',
+  fontSize: '13.5px', fontWeight: 700, borderRadius: '10px', background: 'white',
+  color: '#374151', border: '1px solid #D1D5DB', cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap',
+}
+
+export interface EnrichedLedgerProps {
+  supplier: { id: string; name: string; contact?: string; phone?: string; openingBalanceDate?: string }
+  openingBalance: number
+  /** `buildLedger(...).rows` — the engine's rows, untouched. */
+  ledgerRows: LedgerRow[]
+  closingBalance: number
+  invoices: Invoice[]
+  payments: Payment[]
+  deliveries: DeliveryNote[]
+  returns: ReturnEntry[]
+  orders: Order[]
+  statements: VendorStatement[]
+  deliveryLinks: { deliveryNoteId: string; invoiceId: string }[]
+  /** The banners the ledger already shows (arrangement, approvals). */
+  banners?: ReactNode
+  logoUrl: string
+  onRemoveReset: (resetId: string) => void
+  onOpenRow?: OpenLedgerRow
+  onOpenDelivery?: (id: string) => void
+  onOpenStatement?: (id: string) => void
+  onNavigate?: (intent: NoteOpenIntent) => void
+}
+
+export default function EnrichedLedger(props: EnrichedLedgerProps) {
+  const {
+    supplier, openingBalance, ledgerRows, closingBalance, invoices, payments, deliveries,
+    returns, orders, statements, deliveryLinks, banners, logoUrl, onRemoveReset,
+    onOpenRow, onOpenDelivery, onOpenStatement, onNavigate,
+  } = props
+
+  const { links: invoicePayments } = useInvoicePayments()
+  const { startDate } = useMatchingStart()
+  const { notes: recordNotes, byRecord } = useRecordNotes({ supplierId: supplier.id })
+  const { marked, toggle, error: marksError } = useLedgerMarks(supplier.id)
+  const { returnExtras, generalNotes } = useLedgerExtras(supplier.id)
+
+  const [filters, setFilters] = useState<Set<TimelineFilter>>(new Set())
+  const [sort, setSort] = useState<TimelineSort>('activity')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [expanded, setExpanded] = useState<string | null>(null)
+  const [workMode, setWorkMode] = useState(false)
+
+  const all = useMemo(() => buildSupplierTimeline({
+    supplierId: supplier.id,
+    openingBalance,
+    openingBalanceDate: supplier.openingBalanceDate,
+    ledgerRows, invoices, payments, deliveries, returns, returnExtras, orders, statements,
+    generalNotes, recordNotes, invoicePayments, deliveryLinks, startDate,
+  }), [supplier.id, supplier.openingBalanceDate, openingBalance, ledgerRows, invoices, payments, deliveries,
+    returns, returnExtras, orders, statements, generalNotes, recordNotes, invoicePayments, deliveryLinks, startDate])
+
+  const ranged = !!(from || to)
+  const shown = useMemo(
+    () => sortTimeline(all.filter(r => matchesFilters(r, filters) && inRange(r, from, to)), sort),
+    [all, filters, from, to, sort])
+
+  // ── The balance at the range's end — the ledger's rule, chips aside ───────
+  // Every money row keeps the running balance it has in the WHOLE ledger; the
+  // balance at the end of a range is the last money row inside it.
+  const moneyAll = all.filter(r => r.money && r.kind !== 'opening').sort((a, b) => a.ledgerSeq - b.ledgerSeq)
+  const carriedIn = from ? moneyAll.filter(r => r.executedAt && r.executedAt < from) : []
+  const inRangeMoney = moneyAll.filter(r => inRange(r, from, to))
+  const shownClosing = ranged
+    ? (inRangeMoney.length ? inRangeMoney[inRangeMoney.length - 1].money!.balance
+      : carriedIn.length ? carriedIn[carriedIn.length - 1].money!.balance : openingBalance)
+    : closingBalance
+  const shownMoney = shown.filter(r => r.money && r.kind !== 'opening')
+  const shownDebit = shownMoney.reduce((s, r) => s + r.money!.debit, 0)
+  const shownCredit = shownMoney.reduce((s, r) => s + r.money!.credit, 0)
+
+  const toggleFilter = (k: TimelineFilter) => setFilters(prev => {
+    const s = new Set(prev)
+    if (s.has(k)) s.delete(k); else s.add(k)
+    return s
+  })
+
+  const canOpen = (o: TimelineOpen | null): boolean => {
+    if (!o) return false
+    switch (o.kind) {
+      case 'ledger':    return !!onOpenRow
+      case 'delivery':  return !!onOpenDelivery
+      case 'statement': return !!onOpenStatement
+      case 'intent':    return !!onNavigate
+    }
+  }
+  const openTarget = (o: TimelineOpen) => {
+    setWorkMode(false)
+    switch (o.kind) {
+      case 'ledger':    return onOpenRow?.({ type: o.type, id: o.id })
+      case 'delivery':  return onOpenDelivery?.(o.id)
+      case 'statement': return onOpenStatement?.(o.id)
+      case 'intent':    return onNavigate?.(o.intent)
+    }
+  }
+
+  // ── Print: what is filtered, oldest first, with balance ───────────────────
+  const print = () => {
+    const ordered = [...sortTimeline(all.filter(r => matchesFilters(r, filters) && inRange(r, from, to)), 'execution')].reverse()
+    const rows: SupplierLedgerPrintRow[] = [
+      ...(carriedIn.length
+        ? [{ displayDate: isoToDisplay(from), description: 'יתרה לפני התקופה', type: 'פתיחה', debit: 0, credit: 0,
+             runningBalance: carriedIn[carriedIn.length - 1].money!.balance, isReset: false }]
+        : []),
+      ...ordered.map(r => ({
+        displayDate: r.kind === 'opening' ? (r.executedAt ? isoToDisplay(r.executedAt) : '') : dmy(r.executedAt),
+        description: [r.title, ...r.extra].filter(Boolean).join(' · '),
+        type: r.kind === 'opening' ? 'פתיחה' : r.typeLabel,
+        debit: r.money?.debit ?? 0,
+        credit: r.money?.credit ?? 0,
+        runningBalance: r.money?.balance ?? 0,
+        isReset: r.isReset,
+        infoOnly: !r.money,
+      })),
+    ]
+    printSupplierLedger({
+      supplier: { name: supplier.name, contact: supplier.contact, phone: supplier.phone },
+      rows,
+      fromDisplay: from ? isoToDisplay(from) : '',
+      toDisplay: to ? isoToDisplay(to) : '',
+      finalBalance: shownClosing,
+      logoUrl,
+      scopeNote: filters.size ? TIMELINE_FILTERS.filter(f => filters.has(f.key)).map(f => f.label).join(' · ') : '',
+    })
+  }
+
+  const showBalance = sort === 'execution'
+  const cols = `52px 92px 112px minmax(220px, 1fr) 104px 104px 112px 36px`
+  const minWidth = '860px'
+
+  const body = (inOverlay: boolean) => (
+    <div className={inOverlay ? '' : 'bg-white rounded-2xl shadow-sm border overflow-hidden'} style={inOverlay ? undefined : { borderColor: '#E2E4E9' }} dir="rtl">
+      {/* ── Toolbar: range, order, print, work mode ── */}
+      <div className="px-5 py-3 border-b flex flex-wrap items-end gap-2" style={{ borderColor: '#E2E4E9' }}>
+        <h2 className="font-bold text-gray-800" style={{ alignSelf: 'center', marginInlineEnd: '8px' }}>כרטסת</h2>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '11px', color: '#6B7280', fontWeight: 700 }}>
+          מתאריך
+          <DateField value={from} onChange={e => setFrom(e.target.value)} style={dateStyle} />
+        </label>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '11px', color: '#6B7280', fontWeight: 700 }}>
+          עד תאריך
+          <DateField value={to} onChange={e => setTo(e.target.value)} style={dateStyle} />
+        </label>
+        {ranged && <button type="button" onClick={() => { setFrom(''); setTo('') }} style={btnStyle}>כל התקופה</button>}
+        <div role="radiogroup" aria-label="סדר" className="inline-flex rounded-xl overflow-hidden" style={{ border: '1px solid #D1D5DB' }}>
+          {([['activity', 'פעילות אחרונה'], ['execution', 'תאריך ביצוע + יתרה']] as const).map(([k, label]) => (
+            <button
+              key={k} type="button" role="radio" aria-checked={sort === k} onClick={() => setSort(k)}
+              style={{
+                minHeight: '44px', padding: '0 14px', fontSize: '13.5px', fontWeight: 700, fontFamily: 'inherit', cursor: 'pointer',
+                border: 'none', background: sort === k ? 'var(--brand-primary)' : 'white', color: sort === k ? 'white' : '#4B5563',
+              }}
+            >{label}</button>
+          ))}
+        </div>
+        <div className="flex flex-wrap gap-2" style={{ marginInlineStart: 'auto' }}>
+          <button type="button" onClick={print} style={{ ...btnStyle, color: 'var(--brand-primary)', borderColor: 'var(--brand-primary)' }}>
+            <Printer className="w-4 h-4" /> הדפסת כרטסת
+          </button>
+          {!inOverlay && <WorkModeButton onClick={() => setWorkMode(true)} />}
+        </div>
+      </div>
+
+      {/* ── Chips ── */}
+      <div className="px-5 py-2.5 border-b flex flex-wrap gap-2 items-center" style={{ borderColor: '#E2E4E9' }}>
+        <button
+          type="button" onClick={() => setFilters(new Set())} aria-pressed={filters.size === 0}
+          className="rounded-full font-bold"
+          style={{ minHeight: '40px', padding: '0 14px', fontSize: '13px', border: '1px solid', cursor: 'pointer', fontFamily: 'inherit',
+            ...(filters.size === 0 ? { background: '#1F2125', color: 'white', borderColor: '#1F2125' } : { background: 'white', color: '#4B5563', borderColor: '#D1D5DB' }) }}
+        >הכל</button>
+        {TIMELINE_FILTERS.map(f => {
+          const on = filters.has(f.key)
+          const n = all.filter(r => matchesFilters(r, new Set([f.key])) && r.kind !== 'opening' && r.kind !== 'reset').length
+          return (
+            <button
+              key={f.key} type="button" onClick={() => toggleFilter(f.key)} aria-pressed={on}
+              className="rounded-full font-bold inline-flex items-center gap-1.5"
+              style={{ minHeight: '40px', padding: '0 14px', fontSize: '13px', border: '1px solid', cursor: 'pointer', fontFamily: 'inherit',
+                ...(on ? { background: 'var(--brand-primary)', color: 'white', borderColor: 'var(--brand-primary)' } : { background: 'white', color: '#4B5563', borderColor: '#D1D5DB' }) }}
+            >
+              {on && <Check className="w-3.5 h-3.5" />}
+              {f.label}
+              <span style={{ fontSize: '11.5px', opacity: 0.75 }}>{n}</span>
+            </button>
+          )
+        })}
+      </div>
+
+      {banners}
+      {marksError && (
+        <div className="text-right" style={{ padding: '8px 20px', background: '#FEE2E2', color: '#B91C1C', fontSize: '13px' }}>
+          הסימון לא נשמר: {marksError}
+        </div>
+      )}
+
+      {/* ── The table — scrolls sideways in its own box on a portrait tablet ── */}
+      <div style={{ overflowX: 'auto' }}>
+        <div
+          className="grid border-b font-semibold text-gray-400 tracking-wider items-center"
+          style={{ gridTemplateColumns: cols, borderColor: '#E2E4E9', fontSize: '11px', minWidth, padding: '8px 12px', columnGap: '8px' }}
+        >
+          <span className="text-center" title="נבדק ומתאים">✓</span>
+          <span className="text-right">תאריך ביצוע</span>
+          <span className="text-right">סוג</span>
+          <span className="text-right">תיאור</span>
+          <span className="text-center">חובה</span>
+          <span className="text-center">זכות</span>
+          <span className="text-right">{showBalance ? 'יתרה' : 'פעילות אחרונה'}</span>
+          <span />
+        </div>
+
+        {shown.length === 0 && (
+          <p className="text-center text-gray-400 py-8" style={{ fontSize: '14px' }}>
+            {ranged || filters.size ? 'אין שורות בסינון הזה' : 'אין תנועות עבור ספק זה'}
+          </p>
+        )}
+
+        {shown.map(r => {
+          if (r.isReset) {
+            return (
+              <div key={r.key} className="flex items-center gap-3"
+                style={{ minWidth, padding: '9px 16px', borderBottom: '1px solid #E2E4E9', borderTop: '1px dashed var(--brand-primary)', background: '#FFF8F9' }}>
+                <RotateCcw size={13} style={{ color: 'var(--brand-primary)', flexShrink: 0 }} />
+                <span style={{ fontSize: '12px', color: 'var(--brand-primary)', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                  {dmy(r.executedAt)} · הכרטסת אופסה
+                </span>
+                <span style={{ fontSize: '12px', color: '#6B6E73', flex: 1, minWidth: 0 }}>{r.resetReason}</span>
+                <button type="button" onClick={() => onRemoveReset(r.key.replace(/^reset:/, ''))}
+                  style={{ background: 'transparent', border: 'none', color: '#6B7280', fontSize: '12px', cursor: 'pointer', fontFamily: 'inherit', textDecoration: 'underline', minHeight: '44px', padding: '0 6px', flexShrink: 0 }}>
+                  בטל איפוס
+                </button>
+              </div>
+            )
+          }
+          const isOpen = expanded === r.key
+          const markable = r.kind !== 'opening'
+          const isMarked = marked.has(r.key)
+          const m = r.money
+          const ks = KIND_STYLE[r.kind]
+          return (
+            <Fragment key={r.key}>
+              <div
+                role="button" tabIndex={0} aria-expanded={isOpen}
+                onClick={() => setExpanded(isOpen ? null : r.key)}
+                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpanded(isOpen ? null : r.key) } }}
+                className="grid items-center"
+                style={{
+                  gridTemplateColumns: cols, minWidth, minHeight: '56px', padding: '6px 12px', columnGap: '8px',
+                  borderBottom: isOpen ? 'none' : '1px solid #E2E4E9', cursor: 'pointer',
+                  background: isOpen ? '#FBF7F8' : m ? 'white' : '#FCFCFD',
+                }}
+              >
+                {/* ✓ — נבדק ומתאים */}
+                <span className="flex justify-center">
+                  {markable && (
+                    <button
+                      type="button"
+                      onClick={e => { e.stopPropagation(); void toggle(r.key) }}
+                      aria-pressed={isMarked}
+                      aria-label={isMarked ? 'נבדק ומתאים — לחיצה מבטלת' : 'סימון: נבדק ומתאים'}
+                      title={isMarked ? 'נבדק ומתאים' : 'סימון: נבדק ומתאים'}
+                      className="flex items-center justify-center rounded-lg"
+                      style={{ width: '44px', height: '44px', border: 'none', background: 'transparent', cursor: 'pointer' }}
+                    >
+                      <span className="flex items-center justify-center rounded-md"
+                        style={{ width: '24px', height: '24px', border: `2px solid ${isMarked ? '#16A34A' : '#D1D5DB'}`, background: isMarked ? '#16A34A' : 'white' }}>
+                        {isMarked && <Check className="w-4 h-4" style={{ color: 'white' }} />}
+                      </span>
+                    </button>
+                  )}
+                </span>
+                <span className="text-right text-gray-500" style={{ fontSize: '12.5px' }}>
+                  {r.kind === 'opening' ? (r.executedAt ? dmy(r.executedAt) : '') : dmy(r.executedAt)}
+                </span>
+                <span>
+                  <span className="rounded-md font-bold" style={{ fontSize: '11.5px', padding: '3px 8px', background: ks.bg, color: ks.fg, whiteSpace: 'nowrap' }}>
+                    {r.typeLabel}
+                  </span>
+                </span>
+                <span className="text-right min-w-0" style={{ fontSize: '13.5px' }}>
+                  <span className="text-gray-700">{r.title || '—'}</span>
+                  {m?.pendingApproval && <Tag bg="#FFEDD5" fg="#9A3412">ממתינה לאישור</Tag>}
+                  {m?.awaitingLedgerApproval && <Tag bg="#EDE9FE" fg="#5B21B6">טרם אושרה לכרטסת</Tag>}
+                  {m?.excluded && <Tag bg="#FEE2E2" fg="#B91C1C">כפילות/שגיאה — לא נספרת</Tag>}
+                  {m?.settledByReceipt && <Tag bg="#DCFCE7" fg="#166534">נסגר בקבלה — לא נספר</Tag>}
+                  {(r.extra.length > 0 || r.source) && (
+                    <span className="block text-gray-400 truncate" style={{ fontSize: '12px', marginTop: '1px' }}>
+                      {[...r.extra, r.source].filter(Boolean).join(' · ')}
+                    </span>
+                  )}
+                </span>
+                <span className="text-center font-medium" style={{ color: '#A16207', fontSize: '13.5px' }}>
+                  {m ? (m.excluded && m.movement > 0 ? <s style={{ color: '#B7B9C0' }}>{formatILS(m.movement)}</s> : m.debit > 0 ? formatILS(m.debit) : '—')
+                    : r.infoAmount ? <span className="text-gray-400" title="לא נספר ביתרה">{formatILS(r.infoAmount)}</span> : ''}
+                </span>
+                <span className="text-center font-medium" style={{ color: '#166534', fontSize: '13.5px' }}>
+                  {m ? (m.credit > 0 ? formatILS(m.credit) : '—') : ''}
+                </span>
+                <span className="text-right" style={{ fontSize: showBalance ? '14px' : '12px' }}>
+                  {showBalance
+                    ? (m ? <b className="text-gray-800">{formatILS(m.balance)}</b> : '')
+                    : <span className="text-gray-500">{stamp(r.lastActivityAt)}</span>}
+                </span>
+                <span className="flex justify-center text-gray-400">
+                  {isOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+                </span>
+              </div>
+
+              {isOpen && (
+                <div style={{ minWidth, padding: '4px 20px 16px', background: '#FBF7F8', borderBottom: '1px solid #E2E4E9' }}>
+                  {/* Narrow enough to read without scrolling sideways on a portrait
+                      tablet — the row above may scroll, its details should not. */}
+                  <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', maxWidth: '560px' }}>
+                    <div className="space-y-2">
+                      {r.body && <p className="whitespace-pre-wrap text-gray-700" style={{ fontSize: '14px' }}>{r.body}</p>}
+                      {r.details.length > 0 && (
+                        <dl className="grid gap-x-4 gap-y-1" style={{ gridTemplateColumns: 'auto 1fr', fontSize: '13px' }}>
+                          {r.details.map(([k, v]) => (
+                            <Fragment key={k}>
+                              <dt className="text-gray-400">{k}</dt>
+                              <dd className="text-gray-700 m-0">{v}</dd>
+                            </Fragment>
+                          ))}
+                        </dl>
+                      )}
+                      <dl className="grid gap-x-4 gap-y-1" style={{ gridTemplateColumns: 'auto 1fr', fontSize: '12.5px' }}>
+                        {r.enteredAt && <><dt className="text-gray-400">נכנס למערכת</dt><dd className="text-gray-600 m-0">{stamp(r.enteredAt)}</dd></>}
+                        {r.source && <><dt className="text-gray-400">מקור</dt><dd className="text-gray-600 m-0">{r.source}</dd></>}
+                        {r.extra.map(x => <Fragment key={x}><dt className="text-gray-400">מצב</dt><dd className="text-gray-600 m-0">{x}</dd></Fragment>)}
+                      </dl>
+                      {r.open && canOpen(r.open) && (
+                        <button type="button" onClick={() => openTarget(r.open!)}
+                          style={{ ...btnStyle, color: 'var(--brand-primary)', borderColor: 'var(--brand-primary)' }}>
+                          פתיחת המסמך ←
+                        </button>
+                      )}
+                    </div>
+                    {r.thread && (
+                      <div>
+                        <p className="font-bold text-gray-500 mb-1.5" style={{ fontSize: '12px' }}>הערות</p>
+                        <RecordNotesThread
+                          supplierId={supplier.id}
+                          recordType={r.thread.recordType}
+                          recordId={r.thread.recordId}
+                          legacy={r.thread.legacy}
+                          notes={byRecord.get(noteKey(r.thread.recordType, r.thread.recordId)) ?? []}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </Fragment>
+          )
+        })}
+
+        {/* ── Totals ── */}
+        <div className="grid items-center"
+          style={{ gridTemplateColumns: cols, minWidth, padding: '12px', columnGap: '8px', borderTop: '2px solid var(--brand-primary)', background: 'var(--brand-active-bg)' }}>
+          <span /><span /><span />
+          <span className="font-bold text-right text-gray-600" style={{ fontSize: '12.5px' }}>
+            {ranged ? (to ? `סה״כ בטווח · יתרה ב־${isoToDisplay(to)}` : 'סה״כ בטווח · יתרה עדכנית') : 'סה״כ · יתרה עדכנית'}
+            {filters.size > 0 && <span className="block text-gray-400 font-normal" style={{ fontSize: '11.5px' }}>הסכומים לפי הסינון; היתרה — של כל הכרטסת</span>}
+          </span>
+          <span className="text-center font-semibold" style={{ color: '#A16207', fontSize: '13.5px' }}>{shownDebit > 0 ? formatILS(shownDebit) : '—'}</span>
+          <span className="text-center font-semibold" style={{ color: '#166534', fontSize: '13.5px' }}>{shownCredit > 0 ? formatILS(shownCredit) : '—'}</span>
+          <span className="font-black text-right" style={{ color: 'var(--brand-primary)', fontSize: '15px' }}>{formatILS(shownClosing)}</span>
+          <span />
+        </div>
+      </div>
+    </div>
+  )
+
+  return (
+    <>
+      {workMode
+        ? <div className="bg-white rounded-2xl border text-center text-gray-400 py-10" style={{ borderColor: '#E2E4E9', fontSize: '14px' }}>הכרטסת פתוחה במצב עבודה</div>
+        : body(false)}
+      <WorkMode open={workMode} onClose={() => setWorkMode(false)} title={`כרטסת · ${supplier.name}`}>
+        {body(true)}
+      </WorkMode>
+    </>
+  )
+}
+
+function Tag({ bg, fg, children }: { bg: string; fg: string; children: ReactNode }) {
+  return (
+    <span className="rounded-md font-bold" style={{ fontSize: '10.5px', padding: '2px 6px', background: bg, color: fg, marginInlineStart: '6px', whiteSpace: 'nowrap' }}>
+      {children}
+    </span>
+  )
+}

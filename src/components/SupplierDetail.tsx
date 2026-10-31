@@ -29,6 +29,10 @@ import { DateField } from './ui/form'
 import { useAppLogo } from '../hooks/useAppLogo'
 import { isoToDisplay } from '../lib/dates'
 import { printSupplierLedger } from '../utils/pdf/supplierLedgerPdf'
+import { DEMO_MODE } from '../lib/demo'
+import type { NoteOpenIntent } from '../lib/noteSources'
+import EnrichedLedger from './ledger/EnrichedLedger'
+import { StatementStatusChip, StatementCheckPanel } from './ledger/StatementCheck'
 
 function useIsTablet() {
   const [v, setV] = useState(
@@ -95,6 +99,11 @@ interface Props {
   onOpenRow?: OpenLedgerRow
   /** A statement row opens that statement on the reconciliation screen. */
   onOpenStatement?: (statementId: string) => void
+  /**
+   * Any other record — a return, an order — by its navigation intent. Used by
+   * the demo's enriched ledger; absent = those rows show no link.
+   */
+  onNavigate?: (intent: NoteOpenIntent) => void
 }
 
 // invoiceStatusStyle removed: it keyed on the STORED vocabulary (ממתין/שולם/בטיפול),
@@ -223,7 +232,7 @@ function fmtDate(d: string): string {
   return `${day}/${m}/${y}`
 }
 
-export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onMerge, onViewPayments, onOpenInvoice, onToggleActive, onOpenDelivery, onOpenRow, onOpenStatement }: Props) {
+export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onMerge, onViewPayments, onOpenInvoice, onToggleActive, onOpenDelivery, onOpenRow, onOpenStatement, onNavigate }: Props) {
   const isTablet = useIsTablet()
   const isMobile = useIsMobile()
   const [modal, setModal] = useState<null | 'blocked' | 'confirm'>(null)
@@ -232,7 +241,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
   // chosen section renders full width beneath them — these tables are wide
   // (תאריך·סוג·אסמכתא·חובה·זכות·יתרה) and a half-screen pane would force
   // horizontal scrolling, especially on tablet.
-  const { openForSupplier, create: createOrder } = useOrders()
+  const { data: allOrders, openForSupplier, create: createOrder } = useOrders()
   const [newOrder, setNewOrder] = useState(false)
   const [intake, setIntake] = useState(false)
   const [tab, setTab] = useState<TabKey>('ledger')
@@ -397,6 +406,39 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
   })
   const todayStr = new Date().toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' })
 
+  // The ledger's banners — shared by the classic table and the demo's enriched
+  // one, so the two can never disagree about what is still undecided.
+  const ledgerBanners = (
+    <>
+      {paymentArrangement && (
+        <div className="text-right" style={{ padding: '10px 20px', background: '#DBEAFE', color: '#1E40AF', fontSize: '13px', fontWeight: 600 }}>
+          ספק בהסדר תשלום — היתרה מסולקת (0) ומוחרגת ממעקב. התנועות מוצגות למידע בלבד; לא בוצע שינוי בנתונים.
+        </div>
+      )}
+      {/* Invoices over the approval threshold. They ARE in the balance above —
+          the owner chose counting-and-marking over a second "approved only"
+          figure. This line is the marking half: it says how much of the
+          balance is still undecided, so the number is never read as settled. */}
+      {ledgerResult.pendingApprovalCount > 0 && (
+        <div className="text-right" style={{ padding: '10px 20px', background: '#FFEDD5', color: '#9A3412', fontSize: '13px', fontWeight: 600 }}>
+          קיימות תנועות שממתינות לאישור — {ledgerResult.pendingApprovalCount} חשבוניות בסך {formatILS(ledgerResult.pendingApprovalTotal)}.
+          הן נספרות ביתרה למעלה. ההכרעה נמצאת במסך ההתראות.
+        </div>
+      )}
+      {/* The goods pipeline's own gate (§6.e) — a DIFFERENT question from the
+          threshold line above, resolved on a different screen, so it gets its own
+          line and its own words rather than a second "ממתינה לאישור" the reader
+          would have to disambiguate. Same counting rule: the movements are in the
+          balance and this is the mark, never a second figure. */}
+      {ledgerResult.awaitingLedgerCount > 0 && (
+        <div className="text-right" style={{ padding: '10px 20px', background: '#EDE9FE', color: '#5B21B6', fontSize: '13px', fontWeight: 600 }}>
+          קיימות תנועות שטרם אושרו לכרטסת — {ledgerResult.awaitingLedgerCount} חשבוניות בסך {formatILS(ledgerResult.awaitingLedgerTotal)}.
+          הן נספרות ביתרה למעלה. האישור נעשה במסך מעקב הזמנות וסחורה.
+        </div>
+      )}
+    </>
+  )
+
   const fs = (big: string, small: string) => (isTablet ? big : small)
 
   const handleDeleteClick = () => {
@@ -463,8 +505,9 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
           </button>
         </div>
 
-        {/* LEFT (last in RTL): name + status */}
-        <div className="flex items-center gap-3 min-w-0">
+        {/* LEFT (last in RTL): name + status. Demo: wraps, since the statement
+            chip made the row too wide for a portrait tablet. */}
+        <div className={DEMO_MODE ? 'flex items-center gap-3 min-w-0 flex-wrap' : 'flex items-center gap-3 min-w-0'}>
           <span
             className="rounded-lg font-bold flex-shrink-0"
             style={{
@@ -500,6 +543,15 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
               for it because the one thing such a number never says out loud is
               whether it is before VAT or after, and that question has to be
               settled before money moves, not after. */}
+          {/* Demo: her manual statement check, one tap from the statements tab. */}
+          {DEMO_MODE && (
+            <StatementStatusChip
+              supplierId={supplier.id}
+              invoices={invoices}
+              payments={payments}
+              onClick={() => setTab('statements')}
+            />
+          )}
           {computedRows.length > 0 && (
             <span
               className="rounded-lg font-bold flex-shrink-0 inline-flex items-center gap-1.5"
@@ -618,7 +670,31 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
       </div>
 
       {/* ── כרטסת (ledger) ── */}
-      {tab === 'ledger' && (ledger.length === 0 ? (
+      {/* Demo: the enriched ledger (owner's design, 31.10). Production keeps
+          the classic table below, untouched. */}
+      {tab === 'ledger' && DEMO_MODE && (
+        <EnrichedLedger
+          supplier={supplier}
+          openingBalance={openingBalance}
+          ledgerRows={ledgerResult.rows}
+          closingBalance={currentBalance}
+          invoices={invoices}
+          payments={payments}
+          deliveries={notes}
+          returns={returns}
+          orders={allOrders.filter(o => o.supplierId === supplier.id)}
+          statements={statements}
+          deliveryLinks={deliveryLinks}
+          banners={ledgerBanners}
+          logoUrl={logoUrl}
+          onRemoveReset={removeReset}
+          onOpenRow={onOpenRow}
+          onOpenDelivery={onOpenDelivery}
+          onOpenStatement={onOpenStatement}
+          onNavigate={onNavigate}
+        />
+      )}
+      {tab === 'ledger' && !DEMO_MODE && (ledger.length === 0 ? (
         <Panel title="כרטסת" Icon={CreditCard}>
           <EmptyPanel text="אין תנועות עבור ספק זה" />
         </Panel>
@@ -650,32 +726,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
             </div>
           </div>
 
-          {paymentArrangement && (
-            <div className="text-right" style={{ padding: '10px 20px', background: '#DBEAFE', color: '#1E40AF', fontSize: '13px', fontWeight: 600 }}>
-              ספק בהסדר תשלום — היתרה מסולקת (0) ומוחרגת ממעקב. התנועות מוצגות למידע בלבד; לא בוצע שינוי בנתונים.
-            </div>
-          )}
-          {/* Invoices over the approval threshold. They ARE in the balance above —
-              the owner chose counting-and-marking over a second "approved only"
-              figure. This line is the marking half: it says how much of the
-              balance is still undecided, so the number is never read as settled. */}
-          {ledgerResult.pendingApprovalCount > 0 && (
-            <div className="text-right" style={{ padding: '10px 20px', background: '#FFEDD5', color: '#9A3412', fontSize: '13px', fontWeight: 600 }}>
-              קיימות תנועות שממתינות לאישור — {ledgerResult.pendingApprovalCount} חשבוניות בסך {formatILS(ledgerResult.pendingApprovalTotal)}.
-              הן נספרות ביתרה למעלה. ההכרעה נמצאת במסך ההתראות.
-            </div>
-          )}
-          {/* The goods pipeline's own gate (§6.e) — a DIFFERENT question from the
-              threshold line above, resolved on a different screen, so it gets its own
-              line and its own words rather than a second "ממתינה לאישור" the reader
-              would have to disambiguate. Same counting rule: the movements are in the
-              balance and this is the mark, never a second figure. */}
-          {ledgerResult.awaitingLedgerCount > 0 && (
-            <div className="text-right" style={{ padding: '10px 20px', background: '#EDE9FE', color: '#5B21B6', fontSize: '13px', fontWeight: 600 }}>
-              קיימות תנועות שטרם אושרו לכרטסת — {ledgerResult.awaitingLedgerCount} חשבוניות בסך {formatILS(ledgerResult.awaitingLedgerTotal)}.
-              הן נספרות ביתרה למעלה. האישור נעשה במסך מעקב הזמנות וסחורה.
-            </div>
-          )}
+          {ledgerBanners}
           {/* Table header */}
           <div style={{ overflowX: 'auto' }}>
           <div
@@ -1053,6 +1104,16 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
           (01-PRD §7), so the diff column is the point of this panel. */}
       {tab === 'statements' && (
         <Panel title="התאמת כרטסת" Icon={BookOpen} action={<span className="text-sm text-gray-400">{statements.length} רשומות</span>}>
+          {/* Demo: her own check — the buttons, the last mark, what is new since. */}
+          {DEMO_MODE && (
+            <StatementCheckPanel
+              supplierId={supplier.id}
+              invoices={invoices}
+              payments={payments}
+              onOpenInvoice={onOpenRow ? id => onOpenRow({ type: 'חשבונית', id }) : onOpenInvoice}
+              onOpenPayment={onOpenRow ? id => onOpenRow({ type: 'תשלום', id }) : undefined}
+            />
+          )}
           {statements.length === 0 ? (
             <EmptyPanel text="אין דפי חשבון עבור ספק זה" />
           ) : (

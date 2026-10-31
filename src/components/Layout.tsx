@@ -387,6 +387,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
         controlledViewName={currentNav.supplierViewName ?? null}
         onOpenDetail={(id) => pushNav({ page: 'suppliers', supplierViewId: id })}
         onCloseDetail={goBack}
+        onNavigate={handleOpenNoteRecord}
         onOpenInvoice={(id) => pushNav({ page: 'invoices', invoiceSelectedId: id })}
         onOpenRow={openLedgerRow}
         onOpenStatement={tierAllows('reconciliation') ? (id) => pushNav({ page: 'reconciliation', statementViewId: id }) : undefined}

@@ -5,6 +5,7 @@ import NoteInvoiceCell from './NoteInvoiceCell'
 import DeliveryNotePopup from './DeliveryNotePopup'
 import { useNoteMatching } from './useNoteMatching'
 import { useNarrow } from '../useNarrow'
+import { daysBetween, todayIso } from '../../lib/clock'
 
 // ── תעודות משלוח — its own page, like invoices (DEMO ONLY, 26.10.2026) ──────
 //
@@ -12,7 +13,8 @@ import { useNarrow } from '../useNarrow'
 // invoice it points at — locked, or suggested with the reasons — and the same
 // pair shows from the invoice's side ("תעודת משלוח קשורה" on the invoices page).
 
-type Filter = 'all' | 'waiting' | 'locked'
+// 31.10.2026: open / closed / all, plus the "צריך לבחור" tile's own filter.
+type Filter = 'all' | 'open' | 'closed' | 'ambiguous'
 const HAIRLINE = '#E2E4E9'
 
 export default function DeliveryNotesPage({ initialNoteId = null, onOpenInvoice }: {
@@ -31,27 +33,73 @@ export default function DeliveryNotesPage({ initialNoteId = null, onOpenInvoice 
   const all = useMemo(() => m.notes
     .filter(n => n.stage !== 'awaiting_goods' && !n.isDuplicate)
     .sort((a, b) => (b.isoDate || '').localeCompare(a.isoDate || '')), [m.notes])
-  const isLocked = (id: string) => !!m.lockedInvoice(id)
+  const stateOf = (n: typeof all[number]) => m.matchState(n)
+  const isOpenKind = (k: string) => k === 'open' || k === 'unique' || k === 'ambiguous'
   const shown = all
-    .filter(n => filter === 'all' || (filter === 'locked') === isLocked(n.id))
+    .filter(n => {
+      const k = stateOf(n).kind
+      return filter === 'all' ? true
+        : filter === 'open' ? isOpenKind(k)
+        : filter === 'closed' ? k === 'linked'
+        : k === 'ambiguous'
+    })
     .filter(n => !q.trim() || `${n.supplierName} ${n.noteNumber ?? ''}`.includes(q.trim()))
   const orderOf = (noteId: string) => orders.find(o => o.deliveryNoteId === noteId)
 
+  // ── The three tiles ───────────────────────────────────────────────────────
+  const today = todayIso()
+  const month = today.slice(0, 7)
+  const openNotes = all.filter(n => isOpenKind(stateOf(n).kind))
+  const oldest = openNotes.reduce<string>((o, n) => (!o || (n.isoDate && n.isoDate < o) ? n.isoDate || o : o), '')
+  const oldestAge = oldest ? daysBetween(oldest, today) : null
+  const ambiguousCount = all.filter(n => stateOf(n).kind === 'ambiguous').length
+  const closedThisMonth = all.flatMap(n => {
+    const st = stateOf(n)
+    if (st.kind !== 'linked') return []
+    const l = m.linkFor(n.id, st.invoiceId)
+    return (l?.createdAt ?? '').slice(0, 7) === month ? [st] : []
+  })
+  const closedAuto = closedThisMonth.filter(st => st.kind === 'linked' && st.auto).length
+
   const chips: [Filter, string, number][] = [
-    ['all', 'הכל', all.length],
-    ['waiting', 'ממתינות לחשבונית', all.filter(n => !isLocked(n.id)).length],
-    ['locked', 'נעולות', all.filter(n => isLocked(n.id)).length],
+    ['open', 'פתוחות', openNotes.length],
+    ['closed', 'סגורות', all.filter(n => stateOf(n).kind === 'linked').length],
+    ['all', 'הכול', all.length],
+  ]
+  const tiles: { key: Filter; label: string; value: string; sub: string; tone: string }[] = [
+    { key: 'open', label: 'פתוחות, עוד אין חשבונית', value: String(openNotes.length),
+      sub: oldestAge != null ? `הוותיקה מחכה ${oldestAge} ימים` : 'אין פתוחות', tone: '#C2410C' },
+    { key: 'ambiguous', label: 'כמה מועמדות, צריך לבחור', value: String(ambiguousCount),
+      sub: ambiguousCount ? 'לחצי לבחירה' : 'אין כרגע', tone: '#A16207' },
+    { key: 'closed', label: 'נסגרו החודש', value: String(closedThisMonth.length),
+      sub: `מתוכן ${closedAuto} קושרו אוטומטית`, tone: '#166534' },
   ]
 
   return (
     <div className="space-y-4" style={{ direction: 'rtl' }}>
+      {!m.startDate && (
+        <div className="rounded-xl px-3 py-2 text-sm" style={{ background: '#FEF9C3', color: '#92400E' }}>
+          לא נקבע תאריך תחילת מעקב התאמות (בהגדרות) — עד שייקבע, שום תעודה לא מקושרת אוטומטית.
+        </div>
+      )}
+      <div className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
+        {tiles.map(t => (
+          <button key={t.key} type="button" onClick={() => setFilter(filter === t.key ? 'all' : t.key)}
+            className="bg-white rounded-2xl border p-4 text-right"
+            style={{ borderColor: filter === t.key ? t.tone : HAIRLINE, boxShadow: filter === t.key ? `inset 0 0 0 1px ${t.tone}` : undefined, minHeight: 44 }}>
+            <div className="text-sm font-semibold text-gray-600">{t.label}</div>
+            <div className="text-2xl font-extrabold mt-1" style={{ color: t.tone }}>{t.value}</div>
+            <div className="text-xs text-gray-500 mt-0.5">{t.sub}</div>
+          </button>
+        ))}
+      </div>
       <div className="flex items-center gap-2 flex-wrap justify-between">
         <div className="flex gap-1.5 flex-wrap">
           {chips.map(([k, l, n]) => (
             <button key={k} type="button" onClick={() => setFilter(k)} className="text-sm rounded-full px-3 py-1.5"
               style={filter === k
-                ? { background: 'var(--brand-primary)', color: 'white', border: '1px solid var(--brand-primary)' }
-                : { background: 'white', color: '#374151', border: '1px solid #D1D5DB' }}>
+                ? { background: 'var(--brand-primary)', color: 'white', border: '1px solid var(--brand-primary)', minHeight: 44 }
+                : { background: 'white', color: '#374151', border: '1px solid #D1D5DB', minHeight: 44 }}>
               {l} · {n}
             </button>
           ))}

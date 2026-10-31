@@ -27,6 +27,10 @@ import OrderForm from '../pipeline/OrderForm'
 import GoodsIntake from '../pipeline/GoodsIntake'
 import { DateField } from '../ui/form'
 import { newestFirst } from '../../lib/recency'
+import { DEMO_MODE } from '../../lib/demo'
+import { RecentDocuments } from '../shared/RecentDocuments'
+import { RecordNotesThread } from '../shared/RecordNotesThread'
+import EmployeeSupplierTabs, { type EmployeeTab } from './EmployeeSupplierTabs'
 
 export type EmployeeSection = 'invoices' | 'deliveries' | 'returns'
 
@@ -58,6 +62,8 @@ interface Props {
    * thing on screen that needs it.
    */
   onFullPage?: (open: boolean) => void
+  /** DEMO ONLY — "הסחורה הגיעה" on a supplier order (the dashboard owns arrival). */
+  onArriveOrder?: (orderId: string) => void
 }
 
 // Status colors from the FIXED functional tokens (src/theme/status.ts) — same
@@ -291,7 +297,20 @@ function EmployeeInvoiceView({ invoice, onBack, onSaveNotes, isWide }: {
 
       {/* The note — the one thing she may write here. Placed last, where the
           buttons that act on it are, exactly as the manager's screen puts it. */}
-      {onSaveNotes && (
+      {/* DEMO (31.10): the note is a thread — who wrote what and when — with the
+          record's old single note shown first. */}
+      {DEMO_MODE && (
+        <div className="bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: '#EEEEF2' }}>
+          <div className="flex items-center gap-2 border-b" style={{ padding: '14px 24px', borderColor: '#EEEEF2', background: '#FAFAFC' }}>
+            <h2 className="font-bold text-gray-800" style={{ fontSize: '15px' }}>הערות</h2>
+            <MessageSquare className="w-4 h-4 text-gray-400" />
+          </div>
+          <div style={{ padding: '14px 24px' }}>
+            <RecordNotesThread supplierId={invoice.supplierId || null} recordType="invoice" recordId={invoice.id} legacy={invoice.notes} />
+          </div>
+        </div>
+      )}
+      {!DEMO_MODE && onSaveNotes && (
         <div className="bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: '#EEEEF2' }}>
           <div className="flex items-center gap-2 border-b" style={{ padding: '14px 24px', borderColor: '#EEEEF2', background: '#FAFAFC' }}>
             <h2 className="font-bold text-gray-800" style={{ fontSize: '15px' }}>הערות</h2>
@@ -412,13 +431,18 @@ function ReceiptFormModal({ form, setForm, supplierName, employees, onSave, onCl
   )
 }
 
-export default function EmployeeSupplierView({ supplier, activeSection, onOpenPipeline, userEmail, onFullPage }: Props) {
+export default function EmployeeSupplierView({ supplier, activeSection, onOpenPipeline, userEmail, onFullPage, onArriveOrder }: Props) {
   const { data: allInvoices, saveNotes: saveInvoiceNotes } = useInvoices()
   const { data: allDeliveries, create: createDeliveryNote } = useDeliveryNotes()
   const { data: allReturns, create: createReturn } = useReturns()
   const { data: employees }        = useEmployees()
   const { data: suppliers }        = useSuppliers()
-  const { openForSupplier, create: createOrder } = useOrders()
+  const {
+    data: allOrders, openForSupplier, create: createOrder,
+    setCustomerStatus, cancel: cancelOrder, uncancel: uncancelOrder, update: updateOrder,
+  } = useOrders()
+  // DEMO: which of the five tabs is open. Starts on invoices, like the old cards.
+  const [tab, setTab] = useState<EmployeeTab>('invoices')
   const isWide = useIsWide()
 
 
@@ -545,6 +569,40 @@ export default function EmployeeSupplierView({ supplier, activeSection, onOpenPi
     { Icon: Tag,   label: 'קטגוריה',     value: supplier.category ?? '' },
   ]
 
+  // The two inline forms, shared by the classic sections and the demo tabs.
+  const intakeForm = (
+    <GoodsIntake
+      inline
+      suppliers={[]}
+      lockedSupplier={{ id: supplier.id, name: supplier.name }}
+      capturedBy={userEmail}
+      onClose={() => setIntake(false)}
+      // The employee HAS the delivery page — it is the same one the row in the
+      // list below opens. A photographed note that turns out to be on file
+      // therefore lands on the delivery itself, exactly as it does for the
+      // manager, instead of closing back to a list she then has to search.
+      onOpenDelivery={id => { setIntake(false); onOpenPipeline?.(id) }}
+      // Returned, not swallowed — the duplicate question has to reach the
+      // door that asked, or nothing is written and nothing says so.
+      onCreate={d => createDeliveryNote(d)}
+    />
+  )
+  const customerOrderForm = (
+    <OrderForm
+      inline
+      suppliers={[]}
+      lockedSupplier={{ id: supplier.id, name: supplier.name }}
+      customerOnly
+      openOrders={supplierOrders.map(o => ({
+        id: o.id, supplierId: o.supplierId, description: o.description,
+        date: o.date, expectedDate: o.expectedDate, customerName: o.customerName,
+        customerStatus: o.customerStatus,
+      }))}
+      onClose={() => setNewOrder(false)}
+      onCreate={async d => { await createOrder(d) }}
+    />
+  )
+
   // Employees get a READ-ONLY invoice view: NO financial fields (before-VAT / VAT /
   // total), NO edit or save controls — only non-money metadata plus the original
   // document image/PDF (viewing the scanned source is allowed). When a row is
@@ -567,6 +625,21 @@ export default function EmployeeSupplierView({ supplier, activeSection, onOpenPi
           {[supplier.contact, supplier.phone].filter(Boolean).join(' · ')}
         </p>
       </div>
+
+      {/* DEMO (31.10): this supplier's newest documents, above everything else —
+          the owner moved them here from the employee's home. */}
+      {DEMO_MODE && (
+        <RecentDocuments
+          supplierId={supplier.id}
+          hideAmounts
+          title="מסמכים אחרונים"
+          onOpen={d => {
+            if (d.kind === 'delivery') { onOpenPipeline?.(d.id); return }
+            const inv = allInvoices.find(i => i.id === d.id)
+            if (inv) setSelectedInvoice(inv)
+          }}
+        />
+      )}
 
       {/* ── Contact details (always visible) ── */}
       <div className="bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: '#EEEEF2' }}>
@@ -619,8 +692,34 @@ export default function EmployeeSupplierView({ supplier, activeSection, onOpenPi
         )}
       </div>
 
+      {DEMO_MODE && (
+        <EmployeeSupplierTabs
+          supplier={supplier}
+          tab={tab}
+          onTab={t => { setTab(t); setIntake(false); setNewOrder(false) }}
+          invoices={invoices}
+          deliveries={deliveries}
+          orders={allOrders.filter(o => o.supplierId === supplier.id)}
+          returns={returns}
+          onOpenInvoice={inv => setSelectedInvoice(inv)}
+          onOpenDelivery={onOpenPipeline}
+          onArriveOrder={onArriveOrder}
+          onOpenDoc={(link, path) => { void openDoc(link, path) }}
+          onIntake={() => { setIntake(true); setNewOrder(false) }}
+          onNewCustomerOrder={() => { setNewOrder(true); setIntake(false) }}
+          onAddReturn={openAddReturn}
+          onSetCustomerStatus={setCustomerStatus}
+          onCancelOrder={cancelOrder}
+          onUncancelOrder={uncancelOrder}
+          onUpdateOrder={updateOrder}
+        >
+          {intake && tab === 'deliveries' && intakeForm}
+          {newOrder && tab === 'customerOrders' && customerOrderForm}
+        </EmployeeSupplierTabs>
+      )}
+
       {/* ── Invoices ── */}
-      {activeSection === 'invoices' && (
+      {!DEMO_MODE && activeSection === 'invoices' && (
         <SectionShell title="חשבוניות" Icon={FileText} count={shownInvoices.length}>
           <div className="px-5 py-3 border-b" style={{ borderColor: '#EEEEF2' }}>
             <div className="flex items-center gap-2 rounded-xl border px-3" style={{ borderColor: '#EEEEF2', height: '40px' }}>
@@ -663,46 +762,16 @@ export default function EmployeeSupplierView({ supplier, activeSection, onOpenPi
 
       {/* The two forms open INSIDE the page — above the list they add to, so the
           result of saving is already on screen when the form closes. */}
-      {intake && activeSection === 'deliveries' && (
-        <GoodsIntake
-          inline
-          suppliers={[]}
-          lockedSupplier={{ id: supplier.id, name: supplier.name }}
-          capturedBy={userEmail}
-          onClose={() => setIntake(false)}
-          // The employee HAS the delivery page — it is the same one the row in the
-          // list below opens. A photographed note that turns out to be on file
-          // therefore lands on the delivery itself, exactly as it does for the
-          // manager, instead of closing back to a list she then has to search.
-          onOpenDelivery={id => { setIntake(false); onOpenPipeline?.(id) }}
-          // Returned, not swallowed — the duplicate question has to reach the
-          // door that asked, or nothing is written and nothing says so.
-          onCreate={d => createDeliveryNote(d)}
-        />
-      )}
+      {!DEMO_MODE && intake && activeSection === 'deliveries' && intakeForm}
 
-      {newOrder && activeSection === 'deliveries' && (
-        <OrderForm
-          inline
-          suppliers={[]}
-          lockedSupplier={{ id: supplier.id, name: supplier.name }}
-          customerOnly
-          openOrders={supplierOrders.map(o => ({
-            id: o.id, supplierId: o.supplierId, description: o.description,
-            date: o.date, expectedDate: o.expectedDate, customerName: o.customerName,
-            customerStatus: o.customerStatus,
-          }))}
-          onClose={() => setNewOrder(false)}
-          onCreate={async d => { await createOrder(d) }}
-        />
-      )}
+      {!DEMO_MODE && newOrder && activeSection === 'deliveries' && customerOrderForm}
 
       {/* ── הזמנות וסחורה — one list ─────────────────────────────────────────
           NOT two panels. An order opens its pipeline row the moment it is placed,
           so it is already in this list — a separate "הזמנות פתוחות" panel above
           was showing the same records twice, which is the duplication the
           manager's tabs were removed for. */}
-      {activeSection === 'deliveries' && (
+      {!DEMO_MODE && activeSection === 'deliveries' && (
         <SectionShell
           title="הזמנות וסחורה"
           Icon={Truck}
@@ -800,7 +869,7 @@ export default function EmployeeSupplierView({ supplier, activeSection, onOpenPi
       )}
 
       {/* ── Returns ── */}
-      {activeSection === 'returns' && (
+      {!DEMO_MODE && activeSection === 'returns' && (
         <SectionShell
           title="חזרות"
           Icon={RotateCcw}

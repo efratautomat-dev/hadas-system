@@ -33,6 +33,12 @@ import { notify, resourcesFor } from '../lib/dataBus'
 import { tableWrap, tableHeadRow, tableHeadCell, tableRow, TABLE_HOVER } from './ui/tableStyles'
 import { FilterTabs } from './ui/FilterTabs'
 import { DateField } from './ui/form'
+import { DEMO_MODE } from '../lib/demo'
+import { WorkMode, WorkModeButton } from './shared/WorkMode'
+import { useStatementChecks } from '../hooks/useStatementChecks'
+import { statementState, type StatementCheck, type StatementState } from '../lib/matching'
+import { invoiceRow } from '../lib/dnSuggest'
+import { paymentRow } from '../hooks/usePayments'
 
 type VendorStatement = ServerStatement
 
@@ -153,8 +159,10 @@ interface LedgerView {
   closingLabel: string
 }
 
-function LedgerTable({ ledger, showOpening, onOpenRow, view, marks }: {
+function LedgerTable({ ledger, showOpening, onOpenRow, view, marks, highlight }: {
   ledger: LedgerResult
+  /** Rows that entered after her last "תואם" (demo) — painted so she sees them. */
+  highlight?: Set<string>
   showOpening?: boolean
   onOpenRow?: OpenLedgerRow
   view?: LedgerView
@@ -206,6 +214,7 @@ function LedgerTable({ ledger, showOpening, onOpenRow, view, marks }: {
           <tr key={r.id} {...ledgerRowProps(r, onOpenRow, {
             opacity: r.excluded ? 0.55 : 1,
             ...(marks?.has(r.id) ? { background: '#F0FDF4' } : {}),
+            ...(highlight?.has(r.id) ? { background: '#FEF3C7', boxShadow: 'inset -4px 0 0 #D97706' } : {}),
           })}>
             {marks && (
               // The tick must not also open the invoice: the row's own click does that.
@@ -303,7 +312,123 @@ function SupplierPicker({
   )
 }
 
+// ── Her manual check (DEMO, 31.10.2026) ─────────────────────────────────────
+// The status of a statement is what SHE decided after comparing the papers:
+// "בדקתי · תואם" / "בדקתי · לא תואם". It holds until a new invoice or payment of
+// that supplier enters after it; then it reads "לא תואם · N תנועות חדשות". The
+// automatic balance comparison stays on screen, labelled "לידיעה בלבד".
+interface ManualCheck {
+  state: StatementState
+  history: StatementCheck[]
+  onMark: (status: 'match' | 'mismatch') => Promise<unknown>
+}
+
+const CHECK_TONE = {
+  never:    { bg: '#F3F4F6', fg: '#4B5563' },
+  match:    { bg: '#DCFCE7', fg: '#166534' },
+  mismatch: { bg: '#FEE2E2', fg: '#B91C1C' },
+  stale:    { bg: '#FEF3C7', fg: '#92400E' },
+} as const
+
+function checkLabel(st: StatementState): string {
+  if (st.kind === 'never') return 'עוד לא נבדק'
+  if (st.kind === 'match') return 'תואם'
+  if (st.kind === 'mismatch') return 'לא תואם'
+  return `לא תואם · ${st.newRows.length} תנועות חדשות שלא אושרו`
+}
+
+function fmtStamp(iso: string): string {
+  const d = (iso || '').slice(0, 10)
+  const t = (iso || '').slice(11, 16)
+  return `${isoToDisplay(d)}${t ? ` ${t}` : ''}`
+}
+
+function CheckChip({ state }: { state: StatementState }) {
+  const tone = CHECK_TONE[state.kind]
+  return (
+    <span className="rounded-full font-bold inline-flex items-center" style={{ fontSize: '12.5px', padding: '4px 11px', background: tone.bg, color: tone.fg }}>
+      {checkLabel(state)}
+    </span>
+  )
+}
+
+function ManualCheckPanel({ manual }: { manual: ManualCheck }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const st = manual.state
+  async function mark(status: 'match' | 'mismatch') {
+    setBusy(true); setErr('')
+    try { await manual.onMark(status) } catch (e) { setErr(e instanceof Error ? e.message : 'הסימון לא נשמר') } finally { setBusy(false) }
+  }
+  const bigBtn = (bg: string): React.CSSProperties => ({
+    background: bg, color: 'white', border: 'none', borderRadius: '12px', padding: '0 20px',
+    minHeight: 52, fontSize: '15px', fontWeight: 800, cursor: busy ? 'default' : 'pointer', opacity: busy ? 0.6 : 1,
+  })
+  return (
+    <div className="bg-white rounded-2xl shadow-sm border" style={{ borderColor: '#EEEEF2', padding: '14px 18px' }}>
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="font-bold text-gray-800" style={{ fontSize: '14px' }}>הבדיקה שלך:</span>
+        <CheckChip state={st} />
+        {st.kind !== 'never' && (
+          <span className="text-gray-500" style={{ fontSize: '12px' }}>
+            סומן {fmtStamp(st.check.checked_at)}
+          </span>
+        )}
+        <div className="flex flex-wrap gap-2" style={{ marginInlineStart: 'auto' }}>
+          <button type="button" disabled={busy} style={bigBtn('#166534')} onClick={() => void mark('match')}>בדקתי · תואם</button>
+          <button type="button" disabled={busy} style={bigBtn('#B91C1C')} onClick={() => void mark('mismatch')}>בדקתי · לא תואם</button>
+        </div>
+      </div>
+      {err && <p className="mt-2" style={{ color: '#B91C1C', fontSize: '12.5px' }}>{err}</p>}
+
+      {st.kind === 'stale' && (
+        <div className="mt-3 rounded-xl" style={{ background: '#FFFBEB', border: '1px solid #FCD34D', padding: '10px 12px' }}>
+          <p className="font-bold" style={{ color: '#92400E', fontSize: '13px' }}>
+            נכנסו {st.newRows.length} תנועות אחרי הבדיקה האחרונה — מסומנות בצהוב בכרטסת שלנו:
+          </p>
+          <ul className="mt-1.5 space-y-1" style={{ fontSize: '13px' }}>
+            {st.newRows.map(r => {
+              const isInv = r.invoice_number !== undefined || r.invoice_date !== undefined
+              const amount = Number(isInv ? r.total_amount : r.amount) || 0
+              const date = String((isInv ? r.invoice_date : r.payment_date) ?? '').slice(0, 10)
+              return (
+                <li key={`${isInv ? 'i' : 'p'}:${String(r.id)}`} className="flex flex-wrap gap-2">
+                  <b>{isInv ? (amount < 0 ? 'זיכוי' : 'חשבונית') : 'תשלום'}</b>
+                  {isInv && r.invoice_number ? <span>{String(r.invoice_number)}</span> : null}
+                  <span className="text-gray-500">{isoToDisplay(date)}</span>
+                  <span style={{ direction: 'ltr' }}>{formatILS(amount)}</span>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      )}
+
+      {manual.history.length > 0 && (
+        <details className="mt-3">
+          <summary className="cursor-pointer text-gray-600 font-semibold" style={{ fontSize: '12.5px', minHeight: 32 }}>
+            היסטוריית בדיקות ({manual.history.length})
+          </summary>
+          <ul className="mt-1.5 space-y-1" style={{ fontSize: '12.5px' }}>
+            {manual.history.map((c, i) => (
+              <li key={`${c.checked_at}-${i}`} className="flex flex-wrap gap-2">
+                <span className="font-bold" style={{ color: c.status === 'match' ? '#166534' : '#B91C1C' }}>
+                  {c.status === 'match' ? 'תואם' : 'לא תואם'}
+                </span>
+                <span className="text-gray-500">{fmtStamp(c.checked_at)}</span>
+                {c.checked_by && <span className="text-gray-400" dir="ltr">{c.checked_by}</span>}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  )
+}
+
 interface DetailPageProps {
+  /** DEMO: her manual check. Absent = production's automatic verdict, as today. */
+  manual?: ManualCheck
   /** A ledger row opens its invoice / payment. */
   onOpenRow?: OpenLedgerRow
   stmt: VendorStatement
@@ -348,8 +473,10 @@ function monthEnd(month: string): string {
 function DetailPage({
   stmt, ledger, paymentArrangement, savedNotes, suppliers, docUrl, isMobile,
   onBack, onExpandDoc, onOpenSource, onVendorBalanceSave,
-  onAssignSupplier, onSaveNotes, onOpenRow, onChangeType, siblings, onSwitch,
+  onAssignSupplier, onSaveNotes, onOpenRow, onChangeType, siblings, onSwitch, manual,
 }: DetailPageProps) {
+  const [workOpen, setWorkOpen] = useState(false)
+  const highlight = manual?.state.kind === 'stale' ? new Set(manual.state.newRows.map(r => String(r.id))) : undefined
   const [manualBalance, setManualBalance] = useState('')
   const [notes, setNotes] = useState(savedNotes)
   const [noteState, setNoteState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
@@ -486,6 +613,145 @@ function DetailPage({
     }
   }
 
+  const renderPanes = (inWork: boolean) => (
+    <div
+      className="grid"
+      style={{
+        gridTemplateColumns: isMobile && !inWork ? '1fr' : '1fr 1fr',
+        gap: '12px',
+        height: inWork ? 'calc(100vh - 80px)' : isMobile ? 'auto' : 'calc(100vh - 330px)',
+        padding: inWork ? '10px' : undefined,
+        // 620, not 440: with the range bar and the notes pinned below, 440 left
+        // a landscape tablet (800px tall) two visible rows, and the sticky total
+        // sat on top of the first one. The page scrolls a little instead.
+        minHeight: isMobile || inWork ? 0 : '620px',
+      }}
+    >
+      {/* RIGHT (first in RTL): the supplier's document */}
+      <section className="bg-white rounded-2xl border overflow-hidden flex flex-col" style={{ borderColor: '#E2E4E9', minHeight: isMobile ? '360px' : 0 }}>
+        <div className="px-4 py-2.5 border-b flex items-center gap-2" style={paneHeader}>
+          <h3 className="font-bold text-gray-700" style={{ fontSize: '13px' }}>כרטסת הספק</h3>
+          {docUrl && (
+            <div className="flex items-center gap-1.5" style={{ marginInlineStart: 'auto' }}>
+              <button style={paneBtn} onClick={onExpandDoc} title="הצג את המסמך בגודל מלא">
+                <Maximize2 className="w-3.5 h-3.5" />
+                הגדל
+              </button>
+              <button style={paneBtn} onClick={onOpenSource} title="פתח את הקובץ המקורי בכרטיסייה חדשה">
+                <ExternalLink className="w-3.5 h-3.5" />
+                פתח במקור
+              </button>
+            </div>
+          )}
+        </div>
+        <div style={{ flex: 1, minHeight: 0, background: '#F3F4F6', display: 'flex' }}>
+          {docUrl
+            ? <DocumentBody url={docUrl} />
+            : <p className="text-center text-gray-400 py-10 w-full" style={{ fontSize: '14px' }}>אין מסמך מצורף</p>}
+        </div>
+      </section>
+
+      {/* LEFT: our ledger (scrolls) + notes (never scrolls away) */}
+      <section
+        className="bg-white rounded-2xl border overflow-hidden"
+        style={{ borderColor: '#E2E4E9', display: 'grid', gridTemplateRows: 'minmax(0,1fr) auto', minHeight: isMobile ? '360px' : 0 }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+          <div className="px-4 py-2.5 border-b flex items-center gap-2" style={paneHeader}>
+            <h3 className="font-bold text-gray-700" style={{ fontSize: '13px' }}>הכרטסת שלנו</h3>
+            <span className="text-gray-400" style={{ fontSize: '12px' }}>{shown.length} תנועות</span>
+            <div className="flex items-center gap-1.5" style={{ marginInlineStart: 'auto' }}>
+              <button style={paneBtn} onClick={printOurLedger} title="הדפסת הכרטסת שלנו — בטווח ועם הסימונים">
+                <Printer className="w-3.5 h-3.5" />
+                הדפסה
+              </button>
+              <button style={paneBtn} onClick={() => setFullLedger(true)} title="הצג את הכרטסת המלאה">
+                <Maximize2 className="w-3.5 h-3.5" />
+                פתח כרטסת מלאה
+              </button>
+            </div>
+          </div>
+          {/* Range + the tally of what is ticked. Wraps on a narrow tablet. */}
+          <div className="px-4 py-2 border-b flex flex-wrap items-end gap-2" style={{ borderColor: '#EEEEF2', background: 'white' }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '11px', color: '#6B7280', fontWeight: 700 }}>
+              מתאריך
+              <DateField value={from} onChange={(e) => setFrom(e.target.value)} style={{ ...field, width: '150px', padding: '6px 8px' }} />
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '11px', color: '#6B7280', fontWeight: 700 }}>
+              עד תאריך
+              <DateField value={to} onChange={(e) => setTo(e.target.value)} style={{ ...field, width: '150px', padding: '6px 8px' }} />
+            </label>
+            {monthEnd(stmt.month) && (
+              <button style={paneBtn} onClick={() => setTo(monthEnd(stmt.month))} title="עד היום האחרון של חודש הכרטסת">
+                עד סוף {stmt.month}
+              </button>
+            )}
+            {(from || to) && <button style={paneBtn} onClick={() => { setFrom(''); setTo('') }}>הכל</button>}
+            <div className="flex flex-wrap items-center gap-1.5" style={{ marginInlineStart: 'auto', fontSize: '12px' }}>
+              <span className="rounded-full font-bold" style={{ background: '#DCFCE7', color: '#166534', padding: '3px 10px' }}>
+                ✓ {markedCount} מתוך {countable.length}
+              </span>
+              {(openDebit > 0 || openCredit > 0) && (
+                <span className="rounded-full font-bold" style={{ background: '#FEF3C7', color: '#92400E', padding: '3px 10px' }}>
+                  לא סומנו: {formatILS(openDebit)} חובה · {formatILS(openCredit)} זכות
+                </span>
+              )}
+              {rangeDiff != null && (
+                <span className="rounded-full font-bold" style={{ background: rangeDiff === 0 ? '#DCFCE7' : '#FEE2E2', color: rangeDiff === 0 ? '#166534' : '#DC2626', padding: '3px 10px' }}>
+                  הפרש בטווח: {formatILS(rangeDiff)}
+                </span>
+              )}
+              {marksError && <span style={{ color: '#DC2626' }}>הסימון לא נשמר — נסי שוב</span>}
+            </div>
+          </div>
+          <div style={{ overflow: 'auto', minHeight: 0 }}>
+            <LedgerTable
+              ledger={ledger} onOpenRow={onOpenRow} view={view}
+              // No supplier → no ledger of ours to tick against.
+              marks={stmt.supplier_id ? { has: (id) => marked.has(id), toggle: (id) => void toggleMark(id) } : undefined}
+              highlight={highlight}
+            />
+          </div>
+        </div>
+
+        {/* Notes + actions — always visible */}
+        <div className="border-t" style={{ borderColor: '#E2E4E9', padding: '10px 12px' }}>
+          <div className="flex items-center gap-2">
+            <label style={fieldLabel}>הערות התאמה</label>
+            {/* The same control the invoice note carries, in the same place:
+                the send buttons beside it are not wired yet, and copying is
+                what gets the sentence into a mail meanwhile. */}
+            <CopyButton text={notes} title="העתקת ההערה" />
+          </div>
+          <textarea
+            value={notes}
+            onChange={(e) => { setNotes(e.target.value); setNoteState('idle') }}
+            placeholder="מה מסביר את ההפרש…"
+            style={{ ...field, resize: 'none', minHeight: '54px' }}
+          />
+          <div className="flex flex-wrap items-center gap-2 mt-2">
+            <button
+              className="rounded-xl font-bold"
+              style={{ background: 'var(--brand-primary)', color: 'white', border: '1px solid var(--brand-primary)', padding: '8px 14px', fontSize: '13px', cursor: 'pointer', opacity: noteState === 'saving' ? 0.6 : 1 }}
+              disabled={noteState === 'saving'}
+              onClick={() => void saveNotes()}
+            >
+              שמירת הערה
+            </button>
+            <button className="rounded-xl font-bold" style={{ background: 'white', color: 'var(--brand-primary)', border: '1px solid var(--brand-primary)', padding: '8px 14px', fontSize: '13px', cursor: 'pointer' }} onClick={() => setSendVia('mail')}>שליחה במייל</button>
+            <button className="rounded-xl font-bold" style={{ background: 'white', color: 'var(--brand-primary)', border: '1px solid var(--brand-primary)', padding: '8px 14px', fontSize: '13px', cursor: 'pointer' }} onClick={() => setSendVia('whatsapp')}>שליחה בוואטסאפ</button>
+            <span style={{ marginInlineStart: 'auto', fontSize: '11.5px', color: noteState === 'error' ? '#DC2626' : '#9CA3AF' }}>
+              {noteState === 'saving' ? 'שומר…'
+                : noteState === 'saved' ? 'ההערה נשמרה'
+                : noteState === 'error' ? 'ההערה לא נשמרה בשרת — הטקסט נשמר במסך'
+                : 'ההודעה ניתנת לעריכה · השליחה תופעל בהמשך'}
+            </span>
+          </div>
+        </div>
+      </section>
+    </div>
+  )
+
   return (
     <div dir="rtl" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
       {/* ── Back to the list ── */}
@@ -534,6 +800,7 @@ function DetailPage({
 
           {/* Nothing to compare → no verdict. Claiming "לא תואם" against a blank is
               how the screen used to accuse a supplier of a gap nobody measured. */}
+          {manual && <span className="text-gray-400" style={{ fontSize: '11.5px', fontWeight: 700 }}>השוואה אוטומטית · לידיעה בלבד:</span>}
           <span
             className="rounded-full font-bold inline-flex items-center gap-2"
             style={{
@@ -551,7 +818,10 @@ function DetailPage({
               : matched ? 'תואם' : 'לא תואם'}
           </span>
 
-          <div style={{ marginInlineStart: 'auto' }}><StatusBadge status={stmt.status} /></div>
+          <div style={{ marginInlineStart: 'auto' }} className="flex items-center gap-2 flex-wrap">
+            {manual ? <CheckChip state={manual.state} /> : <StatusBadge status={stmt.status} />}
+            {DEMO_MODE && <WorkModeButton onClick={() => setWorkOpen(true)} />}
+          </div>
         </div>
 
         {/* Identification provenance + the manual override */}
@@ -607,6 +877,8 @@ function DetailPage({
         )}
       </div>
 
+      {manual && stmt.supplier_id && <ManualCheckPanel manual={manual} />}
+
       {/* ── Two panes ── */}
       {/* This supplier's statements, newest first — switch without going back to
           the list. Only when there is more than one; the ✓ marks travel along,
@@ -637,140 +909,12 @@ function DetailPage({
         </div>
       )}
 
-      <div
-        className="grid"
-        style={{
-          gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr',
-          gap: '12px',
-          height: isMobile ? 'auto' : 'calc(100vh - 330px)',
-          // 620, not 440: with the range bar and the notes pinned below, 440 left
-          // a landscape tablet (800px tall) two visible rows, and the sticky total
-          // sat on top of the first one. The page scrolls a little instead.
-          minHeight: isMobile ? 0 : '620px',
-        }}
-      >
-        {/* RIGHT (first in RTL): the supplier's document */}
-        <section className="bg-white rounded-2xl border overflow-hidden flex flex-col" style={{ borderColor: '#E2E4E9', minHeight: isMobile ? '360px' : 0 }}>
-          <div className="px-4 py-2.5 border-b flex items-center gap-2" style={paneHeader}>
-            <h3 className="font-bold text-gray-700" style={{ fontSize: '13px' }}>כרטסת הספק</h3>
-            {docUrl && (
-              <div className="flex items-center gap-1.5" style={{ marginInlineStart: 'auto' }}>
-                <button style={paneBtn} onClick={onExpandDoc} title="הצג את המסמך בגודל מלא">
-                  <Maximize2 className="w-3.5 h-3.5" />
-                  הגדל
-                </button>
-                <button style={paneBtn} onClick={onOpenSource} title="פתח את הקובץ המקורי בכרטיסייה חדשה">
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  פתח במקור
-                </button>
-              </div>
-            )}
-          </div>
-          <div style={{ flex: 1, minHeight: 0, background: '#F3F4F6', display: 'flex' }}>
-            {docUrl
-              ? <DocumentBody url={docUrl} />
-              : <p className="text-center text-gray-400 py-10 w-full" style={{ fontSize: '14px' }}>אין מסמך מצורף</p>}
-          </div>
-        </section>
-
-        {/* LEFT: our ledger (scrolls) + notes (never scrolls away) */}
-        <section
-          className="bg-white rounded-2xl border overflow-hidden"
-          style={{ borderColor: '#E2E4E9', display: 'grid', gridTemplateRows: 'minmax(0,1fr) auto', minHeight: isMobile ? '360px' : 0 }}
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-            <div className="px-4 py-2.5 border-b flex items-center gap-2" style={paneHeader}>
-              <h3 className="font-bold text-gray-700" style={{ fontSize: '13px' }}>הכרטסת שלנו</h3>
-              <span className="text-gray-400" style={{ fontSize: '12px' }}>{shown.length} תנועות</span>
-              <div className="flex items-center gap-1.5" style={{ marginInlineStart: 'auto' }}>
-                <button style={paneBtn} onClick={printOurLedger} title="הדפסת הכרטסת שלנו — בטווח ועם הסימונים">
-                  <Printer className="w-3.5 h-3.5" />
-                  הדפסה
-                </button>
-                <button style={paneBtn} onClick={() => setFullLedger(true)} title="הצג את הכרטסת המלאה">
-                  <Maximize2 className="w-3.5 h-3.5" />
-                  פתח כרטסת מלאה
-                </button>
-              </div>
-            </div>
-            {/* Range + the tally of what is ticked. Wraps on a narrow tablet. */}
-            <div className="px-4 py-2 border-b flex flex-wrap items-end gap-2" style={{ borderColor: '#EEEEF2', background: 'white' }}>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '11px', color: '#6B7280', fontWeight: 700 }}>
-                מתאריך
-                <DateField value={from} onChange={(e) => setFrom(e.target.value)} style={{ ...field, width: '150px', padding: '6px 8px' }} />
-              </label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '11px', color: '#6B7280', fontWeight: 700 }}>
-                עד תאריך
-                <DateField value={to} onChange={(e) => setTo(e.target.value)} style={{ ...field, width: '150px', padding: '6px 8px' }} />
-              </label>
-              {monthEnd(stmt.month) && (
-                <button style={paneBtn} onClick={() => setTo(monthEnd(stmt.month))} title="עד היום האחרון של חודש הכרטסת">
-                  עד סוף {stmt.month}
-                </button>
-              )}
-              {(from || to) && <button style={paneBtn} onClick={() => { setFrom(''); setTo('') }}>הכל</button>}
-              <div className="flex flex-wrap items-center gap-1.5" style={{ marginInlineStart: 'auto', fontSize: '12px' }}>
-                <span className="rounded-full font-bold" style={{ background: '#DCFCE7', color: '#166534', padding: '3px 10px' }}>
-                  ✓ {markedCount} מתוך {countable.length}
-                </span>
-                {(openDebit > 0 || openCredit > 0) && (
-                  <span className="rounded-full font-bold" style={{ background: '#FEF3C7', color: '#92400E', padding: '3px 10px' }}>
-                    לא סומנו: {formatILS(openDebit)} חובה · {formatILS(openCredit)} זכות
-                  </span>
-                )}
-                {rangeDiff != null && (
-                  <span className="rounded-full font-bold" style={{ background: rangeDiff === 0 ? '#DCFCE7' : '#FEE2E2', color: rangeDiff === 0 ? '#166534' : '#DC2626', padding: '3px 10px' }}>
-                    הפרש בטווח: {formatILS(rangeDiff)}
-                  </span>
-                )}
-                {marksError && <span style={{ color: '#DC2626' }}>הסימון לא נשמר — נסי שוב</span>}
-              </div>
-            </div>
-            <div style={{ overflow: 'auto', minHeight: 0 }}>
-              <LedgerTable
-                ledger={ledger} onOpenRow={onOpenRow} view={view}
-                // No supplier → no ledger of ours to tick against.
-                marks={stmt.supplier_id ? { has: (id) => marked.has(id), toggle: (id) => void toggleMark(id) } : undefined}
-              />
-            </div>
-          </div>
-
-          {/* Notes + actions — always visible */}
-          <div className="border-t" style={{ borderColor: '#E2E4E9', padding: '10px 12px' }}>
-            <div className="flex items-center gap-2">
-              <label style={fieldLabel}>הערות התאמה</label>
-              {/* The same control the invoice note carries, in the same place:
-                  the send buttons beside it are not wired yet, and copying is
-                  what gets the sentence into a mail meanwhile. */}
-              <CopyButton text={notes} title="העתקת ההערה" />
-            </div>
-            <textarea
-              value={notes}
-              onChange={(e) => { setNotes(e.target.value); setNoteState('idle') }}
-              placeholder="מה מסביר את ההפרש…"
-              style={{ ...field, resize: 'none', minHeight: '54px' }}
-            />
-            <div className="flex flex-wrap items-center gap-2 mt-2">
-              <button
-                className="rounded-xl font-bold"
-                style={{ background: 'var(--brand-primary)', color: 'white', border: '1px solid var(--brand-primary)', padding: '8px 14px', fontSize: '13px', cursor: 'pointer', opacity: noteState === 'saving' ? 0.6 : 1 }}
-                disabled={noteState === 'saving'}
-                onClick={() => void saveNotes()}
-              >
-                שמירת הערה
-              </button>
-              <button className="rounded-xl font-bold" style={{ background: 'white', color: 'var(--brand-primary)', border: '1px solid var(--brand-primary)', padding: '8px 14px', fontSize: '13px', cursor: 'pointer' }} onClick={() => setSendVia('mail')}>שליחה במייל</button>
-              <button className="rounded-xl font-bold" style={{ background: 'white', color: 'var(--brand-primary)', border: '1px solid var(--brand-primary)', padding: '8px 14px', fontSize: '13px', cursor: 'pointer' }} onClick={() => setSendVia('whatsapp')}>שליחה בוואטסאפ</button>
-              <span style={{ marginInlineStart: 'auto', fontSize: '11.5px', color: noteState === 'error' ? '#DC2626' : '#9CA3AF' }}>
-                {noteState === 'saving' ? 'שומר…'
-                  : noteState === 'saved' ? 'ההערה נשמרה'
-                  : noteState === 'error' ? 'ההערה לא נשמרה בשרת — הטקסט נשמר במסך'
-                  : 'ההודעה ניתנת לעריכה · השליחה תופעל בהמשך'}
-              </span>
-            </div>
-          </div>
-        </section>
-      </div>
+      {/* The two panes are a function so "מצב עבודה" can show the SAME panes over
+          the whole screen (demo); the page renders them in place otherwise. */}
+      {!workOpen && renderPanes(false)}
+      <WorkMode open={workOpen} onClose={() => setWorkOpen(false)} title={`${stmt.supplier_name || 'ספק לא מזוהה'} · כרטסת ${stmt.month}`}>
+        {renderPanes(true)}
+      </WorkMode>
 
       {/* Manual vendor balance — the one figure ingest cannot be trusted to read */}
       <div className="bg-white rounded-2xl shadow-sm border px-5 py-2.5 flex flex-wrap items-center gap-2" style={{ borderColor: '#EEEEF2' }}>
@@ -882,7 +1026,23 @@ function useIsMobile(below = 640) {
   return v
 }
 
-export default function StatementReconciliation({ initialStatementId, onOpenRow }: { initialStatementId?: string | null; onOpenRow?: OpenLedgerRow }) {
+type ReconProps = { initialStatementId?: string | null; onOpenRow?: OpenLedgerRow }
+type ChecksApi = ReturnType<typeof useStatementChecks>
+
+// The demo carries her manual checks; production renders the screen exactly as
+// before and never reads `statement_checks` (the table is demo-only so far).
+export default function StatementReconciliation(props: ReconProps) {
+  return DEMO_MODE ? <ReconciliationWithChecks {...props} /> : <ReconciliationScreen {...props} />
+}
+
+function ReconciliationWithChecks(props: ReconProps) {
+  const checksApi = useStatementChecks()
+  return <ReconciliationScreen {...props} checksApi={checksApi} />
+}
+
+type CheckFilter = 'all' | 'never' | 'match' | 'mismatch'
+
+function ReconciliationScreen({ initialStatementId, onOpenRow, checksApi }: ReconProps & { checksApi?: ChecksApi }) {
   const { data: serverStatements, loading, error, resolve: resolveStatement, remove: removeStatement, changeType } = useStatements()
   // The statement whose type is being changed — the popup is open while set.
   const [changingType, setChangingType] = useState<VendorStatement | null>(null)
@@ -919,11 +1079,31 @@ export default function StatementReconciliation({ initialStatementId, onOpenRow 
   // reverse) silently shifts every column off its header.
   const gridCOL = isMobile
     ? 'minmax(0,1.4fr) 80px 90px minmax(0,1.4fr)'
-    : '76px minmax(0,1.5fr) 84px 92px minmax(0,1.05fr) minmax(0,1.05fr) 82px 96px minmax(0,1.9fr)'
-  const gridMin = isMobile ? '360px' : '1012px'
+    : `76px minmax(0,1.5fr) 84px 92px minmax(0,1.05fr) minmax(0,1.05fr) 82px ${checksApi ? '170px' : '96px'} minmax(0,1.9fr)`
+  const gridMin = isMobile ? '360px' : checksApi ? '1090px' : '1012px'
 
   const { data: allInvoices } = useInvoices()
   const { data: allPayments } = usePayments()
+
+  // ── Manual check per supplier (demo) ─────────────────────────────────────
+  const invRows = useMemo(() => allInvoices.map(invoiceRow), [allInvoices])
+  const payRows = useMemo(() => allPayments.map(paymentRow), [allPayments])
+  const checkState = (supplierId: string): StatementState | null =>
+    checksApi && supplierId ? statementState(supplierId, checksApi.checks, invRows, payRows) : null
+  // Her marks, newest first, per supplier — sorted once here so the detail page
+  // only filters.
+  const checksNewestFirst = useMemo(
+    () => (checksApi ? [...checksApi.checks].sort((a, b) => b.checked_at.localeCompare(a.checked_at)) : []),
+    [checksApi])
+  const markCheck = checksApi?.mark
+  const manualFor = (supplierId: string): ManualCheck | undefined => markCheck && {
+    state: checkState(supplierId) ?? { kind: 'never' },
+    history: checksNewestFirst.filter(c => c.supplier_id === supplierId),
+    onMark: (status) => markCheck(supplierId, status),
+  }
+  const [checkFilter, setCheckFilter] = useState<CheckFilter>('all')
+  const checkKind = (st: StatementState | null): CheckFilter =>
+    !st || st.kind === 'never' ? 'never' : st.kind === 'match' ? 'match' : 'mismatch'
 
   // `SupplierRow` is inferred from mock rows that carry none of these optional
   // fields, so a cast is unavoidable here — but it names each field rather than
@@ -1014,7 +1194,9 @@ export default function StatementReconciliation({ initialStatementId, onOpenRow 
   }
 
   const filtered = statements.filter((s) => {
-    if (filterStatus !== 'all' && s.status !== filterStatus) return false
+    if (checksApi) {
+      if (checkFilter !== 'all' && checkKind(checkState(s.supplier_id)) !== checkFilter) return false
+    } else if (filterStatus !== 'all' && s.status !== filterStatus) return false
     if (search && !s.supplier_name.toLowerCase().includes(search.toLowerCase())) return false
     return true
   })
@@ -1167,6 +1349,7 @@ export default function StatementReconciliation({ initialStatementId, onOpenRow 
           onChangeType={() => setChangingType(selectedStmt)}
           siblings={selectedStmt.supplier_id ? statements.filter(x => x.supplier_id === selectedStmt.supplier_id) : [selectedStmt]}
           onSwitch={(id) => setSelectedId(id)}
+          manual={selectedSupplierId ? manualFor(`${selectedSupplierId}`) : undefined}
         />
         {viewDoc && <PdfPreviewModal url={viewDoc} onClose={() => setViewDoc(null)} />}
         {typeBanner}
@@ -1224,6 +1407,19 @@ export default function StatementReconciliation({ initialStatementId, onOpenRow 
           of being tiles: hiding them app-wide took the only way to filter this
           screen with them. The count rides on the chip, so nothing is lost. */}
       <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', flexWrap: 'wrap' }}>
+          {checksApi ? (
+            // Demo: the filter follows HER check, not the automatic comparison.
+            <FilterTabs
+              tabs={([['all', 'הכל'], ['never', 'עוד לא נבדק'], ['match', 'תואם'], ['mismatch', 'לא תואם']] as [CheckFilter, string][])
+                .map(([key, label]) => ({
+                  key, label,
+                  count: key === 'all' ? statements.length : statements.filter(st => checkKind(checkState(st.supplier_id)) === key).length,
+                }))}
+              value={checkFilter}
+              onChange={k => setCheckFilter(k === checkFilter && k !== 'all' ? 'all' : k)}
+              style={{ flex: 1 }}
+            />
+          ) : (
           <FilterTabs
             tabs={STATUS_FILTERS.map(({ key, label }) => ({
               key,
@@ -1236,6 +1432,7 @@ export default function StatementReconciliation({ initialStatementId, onOpenRow 
             onChange={k => setFilterStatus(k === filterStatus && k !== 'all' ? 'all' : k)}
             style={{ flex: 1 }}
           />
+          )}
       </div>
 
       {/* Filter bar */}
@@ -1359,7 +1556,9 @@ export default function StatementReconciliation({ initialStatementId, onOpenRow 
                 >
                   {comparableRow(stmt) ? formatILS(stmt.diff) : '—'}
                 </span>
-                <StatusBadge status={stmt.status} />
+                {checksApi
+                  ? (stmt.supplier_id ? <CheckChip state={checkState(stmt.supplier_id) ?? { kind: 'never' }} /> : <span className="text-xs text-gray-400">ממתינה לשיוך ספק</span>)
+                  : <StatusBadge status={stmt.status} />}
                 <div className="flex items-center flex-wrap gap-1">
                   <button
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors"

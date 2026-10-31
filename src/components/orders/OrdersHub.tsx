@@ -34,7 +34,7 @@ export default function OrdersHub({ userEmail, initialNoteId = null, onOpenInvoi
   onGoNotesPage?: () => void
 }) {
   const m = useNoteMatching()
-  const { data: orders, create: createOrder, markArrived, setCustomerStatus, cancel, uncancel } = useOrders()
+  const { data: orders, create: createOrder, markArrived, setCustomerStatus, cancel, uncancel, update: updateOrder } = useOrders()
   const { data: suppliers } = useSuppliers()
   const { data: employees } = useEmployees()
   const [tab, setTab] = useState<Tab>('future')
@@ -235,7 +235,7 @@ export default function OrdersHub({ userEmail, initialNoteId = null, onOpenInvoi
       )}
 
       {tab === 'customers' && (
-        <CustomerOrdersBook orders={orders} onOpen={setOpenNote} onSetStatus={setCustomerStatus} onCancel={cancel} onUncancel={uncancel} />
+        <CustomerOrdersBook orders={orders} onOpen={setOpenNote} onSetStatus={setCustomerStatus} onCancel={cancel} onUncancel={uncancel} onUpdate={updateOrder} />
       )}
 
       {openNote && (

@@ -4,6 +4,8 @@ import {
   Truck, Eye, ExternalLink, PackageCheck, TriangleAlert, StickyNote, Pencil,
 } from 'lucide-react'
 import { PipelineStrip } from './PipelineStrip'
+import { DEMO_MODE } from '../../lib/demo'
+import { WorkMode, WorkModeButton } from '../shared/WorkMode'
 import GoodsIntake from './GoodsIntake'
 import { completeAmounts, vatRateFor, vatPercentFor } from '../../lib/vat'
 import { intakeLong, noDocumentReason, documentExpected } from '../../lib/intakeSource'
@@ -286,6 +288,7 @@ export default function DeliveryPage({
     setEditingLines(false)
   }
   const [pane, setPane] = useState<'note' | 'invoice'>('note')
+  const [workMode, setWorkMode] = useState(false)
   // A supplier who bills one delivery in parts is ordinary, so attaching another
   // invoice stays possible — behind a click, because it is not the common case and
   // an always-open candidate list reads as "this is unfinished".
@@ -377,6 +380,87 @@ export default function DeliveryPage({
 
   const siblings = useMemo(() => (invoice ? 1 : 0), [invoice])
 
+  // The document pane's content — a function so "מצב עבודה" (demo) can show the
+  // very same pane over the whole screen without a second copy of its markup.
+  const docPaneInner = (inOverlay: boolean) => (
+    <>
+      <div className="flex items-center justify-between" style={{ padding: '8px 12px', background: '#FAFAFC', borderBottom: '1px solid #E2E4E9', flexShrink: 0 }}>
+        <div className="flex gap-1">
+          {([['note', 'תעודה'], ['invoice', 'חשבונית']] as const).map(([k, label]) => (
+            <button
+              key={k}
+              onClick={() => setPane(k)}
+              disabled={k === 'invoice' && !invoice}
+              style={{
+                padding: '5px 12px', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
+                border: '1px solid ' + (pane === k ? 'var(--brand-primary)' : '#E2E4E9'),
+                background: pane === k ? 'var(--brand-primary)' : 'white',
+                color: pane === k ? 'white' : (k === 'invoice' && !invoice) ? '#C9C7CC' : '#6B6E73',
+                fontFamily: 'inherit',
+              }}
+            >{label}</button>
+          ))}
+        </div>
+        {/* ── The whole invoice, from here ─────────────────────────────
+            The owner: "בעמוד הסחורה אנחנו רוצים שיהיה הכל — כפתור הצג פרטים
+            שפותח את מסך החשבונית המלא, וניתן לרשום הערות, לסגור ולהיות שוב
+            במסך הסחורה." The document pane shows the SCAN; everything the
+            system knows about the invoice — its figures, its category, its
+            notes — lived on another screen, and going there meant losing
+            your place here. */}
+        {pane === 'invoice' && invoice && onOpenInvoiceDetail && (
+          <button
+            onClick={() => onOpenInvoiceDetail(invoice.id)}
+            className="inline-flex items-center gap-1.5"
+            style={{ padding: '5px 10px', border: '1px solid var(--brand-primary)', background: 'white', color: 'var(--brand-primary)', fontSize: '12px', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', marginInlineStart: 'auto', marginInlineEnd: '6px' }}
+          ><FileText size={13} />הצג פרטים</button>
+        )}
+        {shown && (
+          <button
+            onClick={() => (pane === 'note' && !note.driveFileLink && note.storageUrl)
+              ? openStored(note.storageUrl)
+              : setDocView({ url: shown })}
+            className="inline-flex items-center gap-1.5"
+            style={{ padding: '5px 10px', border: '1px solid #DEDFE5', background: 'white', color: 'var(--brand-primary)', fontSize: '12px', cursor: 'pointer', fontFamily: 'inherit' }}
+          ><Eye size={13} />הגדל</button>
+        )}
+        {/* Demo: "מצב עבודה" — the same pane over the whole screen. */}
+        {DEMO_MODE && !inOverlay && (
+          <span style={{ marginInlineStart: '6px' }}><WorkModeButton onClick={() => setWorkMode(true)} /></span>
+        )}
+      </div>
+      <div style={{ flex: 1, overflow: 'auto', display: 'flex', minHeight: 0 }}>
+        {docState === 'loading' ? (
+          <div style={{ margin: 'auto', fontSize: '13px', color: '#9CA3AF' }}>טוען מסמך…</div>
+        ) : docState === 'none' ? (
+          <div style={{ margin: 'auto', textAlign: 'center', color: '#9CA3AF', padding: '20px' }}>
+            <FileText size={34} style={{ margin: '0 auto 10px', display: 'block', opacity: 0.5 }} />
+            <div style={{ fontSize: '14px', fontWeight: 600, marginBottom: '4px' }}>
+              {pane === 'invoice' ? 'אין חשבונית מוצמדת' : 'אין מסמך מצורף'}
+            </div>
+            <div style={{ fontSize: '12px', maxWidth: '260px', margin: '0 auto' }}>
+              {pane === 'invoice'
+                ? 'לתעודה הזו עוד לא הוצמדה חשבונית'
+                : noDocumentReason(note.intakeSource)}
+            </div>
+            {/* A missing file on a row that was MADE from a document is a
+                loss, not a state, and it is said in the colour of one. */}
+            {pane === 'note' && documentExpected(note.intakeSource) && (
+              <div style={{ fontSize: '12px', color: '#B45309', fontWeight: 700, marginTop: '6px' }}>
+                הפענוח נשמר בלי המסמך שממנו נקרא
+              </div>
+            )}
+          </div>
+        ) : (
+          <DocumentBody
+            url={docSrc!.url}
+            previewSrc={docSrc!.direct ? docSrc!.url : undefined}
+          />
+        )}
+      </div>
+    </>
+  )
+
   return (
     <div className="space-y-4">
       <button
@@ -423,76 +507,9 @@ export default function DeliveryPage({
             ? { flex: '1 1 50%', position: 'sticky' as const, top: '8px', height: 'calc(100vh - 150px)' }
             : { width: '100%', height: '55vh' }),
         }}>
-          <div className="flex items-center justify-between" style={{ padding: '8px 12px', background: '#FAFAFC', borderBottom: '1px solid #E2E4E9', flexShrink: 0 }}>
-            <div className="flex gap-1">
-              {([['note', 'תעודה'], ['invoice', 'חשבונית']] as const).map(([k, label]) => (
-                <button
-                  key={k}
-                  onClick={() => setPane(k)}
-                  disabled={k === 'invoice' && !invoice}
-                  style={{
-                    padding: '5px 12px', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
-                    border: '1px solid ' + (pane === k ? 'var(--brand-primary)' : '#E2E4E9'),
-                    background: pane === k ? 'var(--brand-primary)' : 'white',
-                    color: pane === k ? 'white' : (k === 'invoice' && !invoice) ? '#C9C7CC' : '#6B6E73',
-                    fontFamily: 'inherit',
-                  }}
-                >{label}</button>
-              ))}
-            </div>
-            {/* ── The whole invoice, from here ─────────────────────────────
-                The owner: "בעמוד הסחורה אנחנו רוצים שיהיה הכל — כפתור הצג פרטים
-                שפותח את מסך החשבונית המלא, וניתן לרשום הערות, לסגור ולהיות שוב
-                במסך הסחורה." The document pane shows the SCAN; everything the
-                system knows about the invoice — its figures, its category, its
-                notes — lived on another screen, and going there meant losing
-                your place here. */}
-            {pane === 'invoice' && invoice && onOpenInvoiceDetail && (
-              <button
-                onClick={() => onOpenInvoiceDetail(invoice.id)}
-                className="inline-flex items-center gap-1.5"
-                style={{ padding: '5px 10px', border: '1px solid var(--brand-primary)', background: 'white', color: 'var(--brand-primary)', fontSize: '12px', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', marginInlineStart: 'auto', marginInlineEnd: '6px' }}
-              ><FileText size={13} />הצג פרטים</button>
-            )}
-            {shown && (
-              <button
-                onClick={() => (pane === 'note' && !note.driveFileLink && note.storageUrl)
-                  ? openStored(note.storageUrl)
-                  : setDocView({ url: shown })}
-                className="inline-flex items-center gap-1.5"
-                style={{ padding: '5px 10px', border: '1px solid #DEDFE5', background: 'white', color: 'var(--brand-primary)', fontSize: '12px', cursor: 'pointer', fontFamily: 'inherit' }}
-              ><Eye size={13} />הגדל</button>
-            )}
-          </div>
-          <div style={{ flex: 1, overflow: 'auto', display: 'flex', minHeight: 0 }}>
-            {docState === 'loading' ? (
-              <div style={{ margin: 'auto', fontSize: '13px', color: '#9CA3AF' }}>טוען מסמך…</div>
-            ) : docState === 'none' ? (
-              <div style={{ margin: 'auto', textAlign: 'center', color: '#9CA3AF', padding: '20px' }}>
-                <FileText size={34} style={{ margin: '0 auto 10px', display: 'block', opacity: 0.5 }} />
-                <div style={{ fontSize: '14px', fontWeight: 600, marginBottom: '4px' }}>
-                  {pane === 'invoice' ? 'אין חשבונית מוצמדת' : 'אין מסמך מצורף'}
-                </div>
-                <div style={{ fontSize: '12px', maxWidth: '260px', margin: '0 auto' }}>
-                  {pane === 'invoice'
-                    ? 'לתעודה הזו עוד לא הוצמדה חשבונית'
-                    : noDocumentReason(note.intakeSource)}
-                </div>
-                {/* A missing file on a row that was MADE from a document is a
-                    loss, not a state, and it is said in the colour of one. */}
-                {pane === 'note' && documentExpected(note.intakeSource) && (
-                  <div style={{ fontSize: '12px', color: '#B45309', fontWeight: 700, marginTop: '6px' }}>
-                    הפענוח נשמר בלי המסמך שממנו נקרא
-                  </div>
-                )}
-              </div>
-            ) : (
-              <DocumentBody
-                url={docSrc!.url}
-                previewSrc={docSrc!.direct ? docSrc!.url : undefined}
-              />
-            )}
-          </div>
+          {workMode
+            ? <div style={{ margin: 'auto', fontSize: '13px', color: '#9CA3AF' }}>המסמך פתוח במצב עבודה</div>
+            : docPaneInner(false)}
         </div>
 
         {/* ── Details + actions ──────────────────────────────────────────── */}
@@ -946,6 +963,13 @@ export default function DeliveryPage({
 
       {docView && (
         <PdfPreviewModal url={docView.url} previewSrc={docView.previewSrc} onClose={() => setDocView(null)} />
+      )}
+      {DEMO_MODE && (
+        <WorkMode open={workMode} onClose={() => setWorkMode(false)} title={`תעודה ${note.noteNumber || note.id}`}>
+          <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#F3F4F6' }}>
+            {docPaneInner(true)}
+          </div>
+        </WorkMode>
       )}
     </div>
   )

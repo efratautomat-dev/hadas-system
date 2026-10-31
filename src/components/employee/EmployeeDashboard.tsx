@@ -20,6 +20,8 @@ import { useInvoices } from '../../hooks/useInvoices'
 import { useSuppliers } from '../../hooks/useSuppliers'
 import { tierAllows } from '../../lib/tiers'
 import EmployeeSupplierView, { type EmployeeSection } from './EmployeeSupplierView'
+import EmployeeSupplierPicker from './EmployeeSupplierPicker'
+import { DEMO_MODE } from '../../lib/demo'
 
 // Time-based greeting WITHOUT a name (managers' header says "בוקר טוב הדס";
 // employees get the neutral form per spec).
@@ -228,7 +230,9 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
           display: 'grid', gap: '20px', alignItems: 'start',
           // RTL: the FIRST track is the right-hand one. The screen keeps its own
           // column there; the board takes the narrow track on the left.
-          gridTemplateColumns: isWide && !fullPage ? 'minmax(0, 1000px) minmax(0, 320px)' : '1fr',
+          gridTemplateColumns: !DEMO_MODE && isWide && !fullPage ? 'minmax(0, 1000px) minmax(0, 320px)' : '1fr',
+          // DEMO (31.10): no orders board on the employee home, so one column.
+          ...(DEMO_MODE ? { maxWidth: '1100px' } : {}),
         }}
       >
         {/* LEFT in RTL — declared last so the reading order stays screen-first. */}
@@ -244,7 +248,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
             Wide keeps it open; narrow folds it behind a line that still says
             how many are waiting, because a triangle with no count is a control
             nobody opens. */}
-        {!fullPage && !isWide && !boardOpen && (
+        {!DEMO_MODE && !fullPage && !isWide && !boardOpen && (
           <button
             onClick={() => setBoardOpen(true)}
             className="bg-white border flex items-center gap-2 w-full text-right"
@@ -258,7 +262,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
           </button>
         )}
 
-        {!fullPage && (isWide || boardOpen) && (
+        {!DEMO_MODE && !fullPage && (isWide || boardOpen) && (
         <div style={{ order: isWide ? 2 : 1 }}>
           {!isWide && (
             <button
@@ -343,7 +347,20 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
 
         <div style={{ order: isWide ? 1 : 2, minWidth: 0 }}>
         {/* Prominent standalone capture button (below header, visual left in RTL) */}
-        <div className="flex mb-5" style={{ justifyContent: 'flex-end' }}>
+        <div className="flex mb-5 gap-3 flex-wrap" style={{ justifyContent: 'flex-end' }}>
+          {/* DEMO (31.10): the orders board left the home screen; the one thing
+              from it she needs here — taking a customer's order on the phone —
+              stays as a button, with the supplier picked from the list. */}
+          {DEMO_MODE && !newCustomerOrder && (
+            <button
+              onClick={() => setNewCustomerOrder(true)}
+              className="flex items-center gap-2 rounded-2xl font-bold"
+              style={{ minHeight: '52px', padding: '0 22px', background: 'white', color: ACCENT, border: `1.5px solid ${ACCENT}`, fontSize: '15px', cursor: 'pointer', fontFamily: 'inherit' }}
+            >
+              <Plus className="w-5 h-5" />
+              הזמנה ללקוחה
+            </button>
+          )}
           <button
             onClick={() => setShowCapture(true)}
             className="flex items-center gap-2 rounded-2xl font-bold text-white transition-all"
@@ -356,7 +373,37 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
           </button>
         </div>
 
+        {DEMO_MODE && newCustomerOrder && (
+          <div className="mb-5">
+            <OrderForm
+              inline
+              customerOnly
+              suppliers={suppliers.map(sp => ({ id: sp.id, name: sp.name, hp: (sp as { hp?: string }).hp }))}
+              openOrders={orders
+                .filter(o => !o.cancelledAt && o.status !== 'order_arrived')
+                .map(o => ({
+                  id: o.id, supplierId: o.supplierId, description: o.description,
+                  date: o.date, expectedDate: o.expectedDate, customerName: o.customerName,
+                  customerStatus: o.customerStatus,
+                }))}
+              onClose={() => setNewCustomerOrder(false)}
+              onCreate={async d => { await createOrder(d); setNewCustomerOrder(false) }}
+            />
+          </div>
+        )}
+
+        {DEMO_MODE && (
+          <EmployeeSupplierPicker
+            suppliers={suppliers.map(s => ({ id: s.id, name: s.name, hp: (s as { hp?: string }).hp }))}
+            invoices={allInv}
+            deliveryNotes={allNotes}
+            value={selectedSupplierId}
+            onChange={v => { setSelectedSupplierId(v); go('invoices') }}
+          />
+        )}
+
         {/* Supplier search */}
+        {!DEMO_MODE && (
         <div className="bg-white rounded-2xl shadow-sm border p-4 mb-5" style={{ borderColor: '#EEEEF2' }}>
           <div className="flex items-center gap-2 mb-3">
             <div className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ background: ACCENT_BG }}>
@@ -386,8 +433,10 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
             })}
           />
         </div>
+        )}
 
-        {/* Section cards */}
+        {/* Section cards — replaced by the supplier card's own tabs in demo. */}
+        {!DEMO_MODE && (
         <div className="grid grid-cols-3 gap-3 mb-5">
           {/* Same tier rule as the manager nav — an employee on a basic-tier
               account has no deliveries or returns to open either. */}
@@ -414,6 +463,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
             )
           })}
         </div>
+        )}
 
         {/* Scoped supplier view, or empty hint */}
         {selectedSupplier ? (
@@ -434,9 +484,10 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
             onOpenPipeline={setOpenNoteId}
             userEmail={userEmail}
             onFullPage={setFullPage}
+            onArriveOrder={DEMO_MODE ? id => { void arrive(id, false) } : undefined}
             />
           </div>
-        ) : (
+        ) : DEMO_MODE ? null : (
           <div
             className="bg-white rounded-2xl border flex flex-col items-center justify-center text-center"
             style={{ borderColor: '#EEEEF2', padding: '48px 20px' }}

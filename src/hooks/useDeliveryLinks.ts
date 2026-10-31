@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../lib/supabase'
 import { subscribe } from '../lib/dataBus'
+import { DEMO_MODE } from '../lib/demo'
 
 // ── Which invoices belong to which delivery ──────────────────────────────────
 //
@@ -22,7 +23,19 @@ import { subscribe } from '../lib/dataBus'
 export interface DeliveryLink {
   deliveryNoteId: string
   invoiceId: string
+  /** 'auto' when the matching rule made the link (exactly one candidate on both
+   *  sides). DEMO ONLY for now — production's table has no such column yet, so
+   *  it is not selected there and stays null. */
+  matchedBy?: string | null
+  createdAt?: string | null
 }
+
+// Production reads exactly the two columns it always read: selecting a column
+// the live table does not have would fail the whole read, and every screen that
+// shows a link would go blank.
+const COLUMNS = DEMO_MODE
+  ? 'delivery_note_id, invoice_id, matched_by, created_at'
+  : 'delivery_note_id, invoice_id'
 
 export function useDeliveryLinks() {
   const [data, setData] = useState<DeliveryLink[]>([])
@@ -31,10 +44,12 @@ export function useDeliveryLinks() {
   const load = useCallback(async () => {
     const { data: rows } = await supabase
       .from('delivery_note_invoices')
-      .select('delivery_note_id, invoice_id')
-    setData((rows ?? []).map(r => ({
+      .select(COLUMNS)
+    setData(((rows ?? []) as unknown as Record<string, unknown>[]).map(r => ({
       deliveryNoteId: String(r.delivery_note_id),
       invoiceId:      String(r.invoice_id),
+      matchedBy:      r.matched_by == null ? null : String(r.matched_by),
+      createdAt:      r.created_at == null ? null : String(r.created_at),
     })))
     setLoading(false)
   }, [])
@@ -42,6 +57,12 @@ export function useDeliveryLinks() {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load() }, [load])
   useEffect(() => subscribe(['delivery_notes', 'invoices'], load), [load])
+
+  /** The link row itself — how it was made and when. */
+  const linkFor = useCallback(
+    (noteId: string, invoiceId: string) =>
+      data.find(l => l.deliveryNoteId === noteId && l.invoiceId === invoiceId) ?? null,
+    [data])
 
   /** Invoice ids attached to one delivery. */
   const invoicesFor = useCallback(
@@ -53,5 +74,5 @@ export function useDeliveryLinks() {
     (invoiceId: string) => data.filter(l => l.invoiceId === invoiceId).map(l => l.deliveryNoteId),
     [data])
 
-  return { data, loading, invoicesFor, deliveriesFor, reload: load }
+  return { data, loading, invoicesFor, deliveriesFor, linkFor, reload: load }
 }

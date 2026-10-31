@@ -243,6 +243,26 @@ export function useOrders() {
   }
 
   /**
+   * Edit the words on a customer order — never its stage, supplier or money.
+   * `expectedDate` is YYYY-MM-DD, or '' to clear it.
+   *
+   * ⚠️ DEMO ONLY so far: the demo answers `PUT /orders/:id` (demoWrites); the live
+   * hadas-api has no such route yet, so nothing outside DEMO_MODE calls this.
+   */
+  const update = async (id: string, body: {
+    description: string; customerName: string; customerPhone: string; expectedDate: string
+  }) => {
+    try {
+      await api.put(`/orders/${id}`, body)
+      await load()
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      setError(`שגיאה בעדכון ההזמנה: ${msg}`)
+      throw err
+    }
+  }
+
+  /**
    * Open orders for one supplier, NEAREST DATE FIRST (§7.7) — the shape the
    * employee's "is there an order waiting for this?" question needs. Sorted here
    * rather than at each call site so the two screens that ask it cannot disagree.
@@ -253,5 +273,5 @@ export function useOrders() {
       .sort((a, b) => (b.isoDate || '').localeCompare(a.isoDate || '')),
     [data])
 
-  return { data, loading, error, create, markArrived, openForSupplier, setCustomerStatus, markDiffers, cancel, uncancel, reload: load }
+  return { data, loading, error, create, markArrived, openForSupplier, setCustomerStatus, markDiffers, cancel, uncancel, update, reload: load }
 }

@@ -28,6 +28,13 @@ import { parseLines } from '../lib/lineItemsFormat'
 import { vatRateFor, vatPercentFor, completeAmounts, type EditedAmount } from '../lib/vat'
 import { useDateField } from './ui/form'
 import { newestFirst } from '../lib/recency'
+import { WorkMode, WorkModeButton } from './shared/WorkMode'
+import { RecordNotesThread } from './shared/RecordNotesThread'
+import { useInvoicePayments } from '../hooks/useInvoicePayments'
+import { useMatchingStart } from '../hooks/useMatchingStart'
+import { usePayments, paymentRow, type Payment } from '../hooks/usePayments'
+import { paidState, unmatchedPayments, type InvoicePaymentLink, type PaidState, type PaymentDecision } from '../lib/matching'
+import { invoiceRow } from '../lib/dnSuggest'
 
 // ── Constants ──────────────────────────────────────────────────────────────
 
@@ -532,11 +539,17 @@ export function InvoiceDetail({
   // Two-pane document view: the scan on the RIGHT, every field on the LEFT.
   // `dir="rtl"` already lays flex children right-to-left, so the document simply
   // comes first in source order. Below 1100px the two stack instead.
-  const documentPane = (
+  // "מצב עבודה" (demo): the same document and the same fields over the whole
+  // screen, document on the right. Both panes are functions of `inWork` so the
+  // overlay shows the very same controls rather than a second copy of the form.
+  const [workOpen, setWorkOpen] = useState(false)
+  const renderDocPane = (inWork: boolean) => (
     <div style={{
       background: '#F3F4F6', border: '1.5px solid #DEDFE5', borderRadius: '14px',
       overflow: 'hidden', display: 'flex', flexDirection: 'column',
-      ...(isWide
+      ...(inWork
+        ? { flex: '1 1 50%', height: '100%', minWidth: 0 }
+        : isWide
         // A true HALF of the screen for the scan, and taller: the owner reads the
         // document while typing, so this pane is the working surface.
         ? { flex: '1 1 50%', position: 'sticky' as const, top: '8px', height: 'calc(100vh - 96px)' }
@@ -546,10 +559,15 @@ export function InvoiceDetail({
         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
         padding: '8px 12px', background: '#FAFAFC', borderBottom: '1px solid #E2E4E9', flexShrink: 0,
       }}>
-        <span style={{ fontSize: '13px', fontWeight: 600, color: '#6B7280' }}>מסמך מקור</span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <span style={{ fontSize: '13px', fontWeight: 600, color: '#6B7280' }}>מסמך מקור</span>
+          {DEMO_MODE && !inWork && <WorkModeButton onClick={() => setWorkOpen(true)} />}
+        </span>
         {docSrc && (
           <div style={{ display: 'flex', gap: '6px' }}>
-            <button
+            {/* Not inside "מצב עבודה": the preview modal sits below the overlay,
+                and the overlay already IS the large view. */}
+            {!inWork && <button
               type="button"
               onClick={() => setDocPreview(docSrc)}
               title="הגדל למסך מלא"
@@ -561,7 +579,7 @@ export function InvoiceDetail({
             >
               <Eye size={13} />
               הגדל
-            </button>
+            </button>}
             {/* The month folder used to be an editable URL field down in the
                 form. It is a place to GO, not a value to type, so it lives here
                 beside the other two ways out of this pane. */}
@@ -613,128 +631,12 @@ export function InvoiceDetail({
     </div>
   )
 
-  // Near-full width on a wide screen: the old 1480px cap left a broad empty
-  // margin on either side while the document pane stayed small.
-  return (
-    <div dir="rtl" style={{ maxWidth: isWide ? '100%' : '800px', margin: '0 auto' }}>
-
-      {/* Low-confidence review banner — prominent, at the very top. Clears the
-          red list border once the manager confirms the invoice was checked. */}
-      {needsReviewConfirm && (
-        <div
-          style={{
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px',
-            background: STATUS.red.bg, border: `1.5px solid ${STATUS.red.fg}`, borderRadius: '12px',
-            padding: '12px 16px', marginBottom: '16px',
-          }}
-        >
-          <span style={{ fontSize: '14px', fontWeight: 600, color: STATUS.red.fg }}>
-            חשבונית זו סומנה בוודאות פענוח נמוכה — ייתכן שהתאריך או הסכום שגויים. בדקי ואשרי.
-          </span>
-          <Button variant="primary" onClick={markReviewed} disabled={reviewing} style={{ flexShrink: 0 }}>
-            <CheckCircle size={16} />
-            {reviewing ? 'שומר…' : 'אישור — נבדק'}
-          </Button>
-        </div>
-      )}
-
-      {/* Top bar — three groups that sit together rather than three groups pushed
-          into three corners. `space-between` on a wide desktop reads as deliberate
-          spacing; on a tablet it is an empty middle with controls stranded at the
-          edges, which is exactly how it looked on the shop's screen. Below the
-          desktop width the row wraps into tidy lines instead. */}
-      <div style={{
-        display: 'flex',
-        justifyContent: isWide ? 'space-between' : 'flex-start',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: '10px',
-        marginBottom: '20px',
-      }}>
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          <Button variant="primary" onClick={() => onSave(form)}>
-            <Save size={16} />
-            שמור
-          </Button>
-          <Button
-            variant="ghost"
-            onClick={() => setConfirmCredit(true)}
-            title={isCredit
-              ? 'החזרת המסמך לחשבונית חיוב — הסכומים יחזרו לחיוביים'
-              : 'המסמך הוא למעשה זיכוי — הסכומים יהפכו לשליליים ויקזזו את יתרת הספק'}
-          >
-            <RotateCcw size={16} />
-            {isCredit ? 'סמן כחשבונית חיוב' : 'סמן כזיכוי'}
-          </Button>
-          {onDelete && (
-            <Button variant="danger" onClick={() => setConfirmDelete(true)}>
-              <Trash2 size={16} />
-              מחק
-            </Button>
-          )}
-        </div>
-
-        <div style={{ textAlign: isWide ? 'center' : 'right', flex: isWide ? 1 : undefined }}>
-          <div style={{
-            display: 'flex', alignItems: 'center', gap: '10px',
-            justifyContent: isWide ? 'center' : 'flex-start',
-          }}>
-            <StatusBadge status={internalStatus} style={{ fontWeight: 600, padding: '4px 12px' }} />
-            {/* Headline is the SUPPLIER's invoice number — that's what the owner
-                matches against the paper document. The system id stays visible
-                next to it, in a lighter weight, for support/lookup. */}
-            <h2 style={{ margin: 0, fontSize: '19px', fontWeight: 600, color: '#1F2937' }}>
-              {form.invoiceNumber || form.id}
-            </h2>
-            {form.invoiceNumber && (
-              <span style={{ fontSize: '13px', color: '#9CA3AF' }} title="מספר במערכת">
-                {form.id}
-              </span>
-            )}
-          </div>
-          {form.supplier && form.supplierId && onOpenSupplier ? (
-            <button
-              type="button"
-              onClick={() => onOpenSupplier(form.supplierId)}
-              style={{
-                margin: '3px 0 0', padding: 0, fontSize: '13px', color: 'var(--brand-primary)',
-                background: 'transparent', border: 'none', cursor: 'pointer',
-                textDecoration: 'underline', fontFamily: 'inherit',
-              }}
-              title="פתח כרטיס ספק"
-            >
-              {form.supplier}
-            </button>
-          ) : (
-            <p style={{ margin: '3px 0 0', fontSize: '13px', color: '#9CA3AF' }}>{form.supplier}</p>
-          )}
-        </div>
-
-        <button
-          onClick={onBack}
-          style={{
-            background: 'white', border: '1.5px solid #DEDFE5', borderRadius: '12px',
-            padding: '10px 16px', fontSize: '14px', color: '#6B7280', cursor: 'pointer',
-            display: 'flex', alignItems: 'center', gap: '6px',
-          }}
-        >
-          <ChevronRight size={16} />
-          חזרה
-        </button>
-      </div>
-
-      {/* Two panes: document (right, first in RTL source order) + fields (left). */}
-      <div style={{
-        display: 'flex', gap: '20px', alignItems: 'flex-start',
-        flexDirection: isWide ? 'row' : 'column',
-      }}>
-
-        {documentPane}
-
-      {/* Groups */}
+  const renderFields = (inWork: boolean) => (
       <div style={{
         display: 'flex', flexDirection: 'column', gap: '14px',
-        ...(isWide ? { flex: '1 1 50%', minWidth: 0 } : { width: '100%' }),
+        ...(inWork
+          ? { flex: '1 1 50%', minWidth: 0, height: '100%', overflowY: 'auto' as const }
+          : isWide ? { flex: '1 1 50%', minWidth: 0 } : { width: '100%' }),
       }}>
 
         {/* 1 – פרטי חשבונית */}
@@ -991,10 +893,144 @@ export function InvoiceDetail({
                 : 'השליחה תופעל בהמשך'}
             </span>
           </div>
+          {/* The record's note thread (demo): the conversation about THIS
+              invoice, the field above shown first as its opening entry. */}
+          {DEMO_MODE && (
+            <div style={{ marginTop: '12px', paddingTop: '10px', borderTop: '1px solid #EEEEF2' }}>
+              <RecordNotesThread supplierId={invoice.supplierId || null} recordType="invoice" recordId={invoice.id} legacy={invoice.notes} />
+            </div>
+          )}
+        </div>
+      </div>
+  )
+
+  // Near-full width on a wide screen: the old 1480px cap left a broad empty
+  // margin on either side while the document pane stayed small.
+  return (
+    <div dir="rtl" style={{ maxWidth: isWide ? '100%' : '800px', margin: '0 auto' }}>
+
+      {/* Low-confidence review banner — prominent, at the very top. Clears the
+          red list border once the manager confirms the invoice was checked. */}
+      {needsReviewConfirm && (
+        <div
+          style={{
+            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px',
+            background: STATUS.red.bg, border: `1.5px solid ${STATUS.red.fg}`, borderRadius: '12px',
+            padding: '12px 16px', marginBottom: '16px',
+          }}
+        >
+          <span style={{ fontSize: '14px', fontWeight: 600, color: STATUS.red.fg }}>
+            חשבונית זו סומנה בוודאות פענוח נמוכה — ייתכן שהתאריך או הסכום שגויים. בדקי ואשרי.
+          </span>
+          <Button variant="primary" onClick={markReviewed} disabled={reviewing} style={{ flexShrink: 0 }}>
+            <CheckCircle size={16} />
+            {reviewing ? 'שומר…' : 'אישור — נבדק'}
+          </Button>
+        </div>
+      )}
+
+      {/* Top bar — three groups that sit together rather than three groups pushed
+          into three corners. `space-between` on a wide desktop reads as deliberate
+          spacing; on a tablet it is an empty middle with controls stranded at the
+          edges, which is exactly how it looked on the shop's screen. Below the
+          desktop width the row wraps into tidy lines instead. */}
+      <div style={{
+        display: 'flex',
+        justifyContent: isWide ? 'space-between' : 'flex-start',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: '10px',
+        marginBottom: '20px',
+      }}>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <Button variant="primary" onClick={() => onSave(form)}>
+            <Save size={16} />
+            שמור
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={() => setConfirmCredit(true)}
+            title={isCredit
+              ? 'החזרת המסמך לחשבונית חיוב — הסכומים יחזרו לחיוביים'
+              : 'המסמך הוא למעשה זיכוי — הסכומים יהפכו לשליליים ויקזזו את יתרת הספק'}
+          >
+            <RotateCcw size={16} />
+            {isCredit ? 'סמן כחשבונית חיוב' : 'סמן כזיכוי'}
+          </Button>
+          {onDelete && (
+            <Button variant="danger" onClick={() => setConfirmDelete(true)}>
+              <Trash2 size={16} />
+              מחק
+            </Button>
+          )}
         </div>
 
+        <div style={{ textAlign: isWide ? 'center' : 'right', flex: isWide ? 1 : undefined }}>
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: '10px',
+            justifyContent: isWide ? 'center' : 'flex-start',
+          }}>
+            <StatusBadge status={internalStatus} style={{ fontWeight: 600, padding: '4px 12px' }} />
+            {/* Headline is the SUPPLIER's invoice number — that's what the owner
+                matches against the paper document. The system id stays visible
+                next to it, in a lighter weight, for support/lookup. */}
+            <h2 style={{ margin: 0, fontSize: '19px', fontWeight: 600, color: '#1F2937' }}>
+              {form.invoiceNumber || form.id}
+            </h2>
+            {form.invoiceNumber && (
+              <span style={{ fontSize: '13px', color: '#9CA3AF' }} title="מספר במערכת">
+                {form.id}
+              </span>
+            )}
+          </div>
+          {form.supplier && form.supplierId && onOpenSupplier ? (
+            <button
+              type="button"
+              onClick={() => onOpenSupplier(form.supplierId)}
+              style={{
+                margin: '3px 0 0', padding: 0, fontSize: '13px', color: 'var(--brand-primary)',
+                background: 'transparent', border: 'none', cursor: 'pointer',
+                textDecoration: 'underline', fontFamily: 'inherit',
+              }}
+              title="פתח כרטיס ספק"
+            >
+              {form.supplier}
+            </button>
+          ) : (
+            <p style={{ margin: '3px 0 0', fontSize: '13px', color: '#9CA3AF' }}>{form.supplier}</p>
+          )}
+        </div>
+
+        <button
+          onClick={onBack}
+          style={{
+            background: 'white', border: '1.5px solid #DEDFE5', borderRadius: '12px',
+            padding: '10px 16px', fontSize: '14px', color: '#6B7280', cursor: 'pointer',
+            display: 'flex', alignItems: 'center', gap: '6px',
+          }}
+        >
+          <ChevronRight size={16} />
+          חזרה
+        </button>
       </div>
+
+      {/* Two panes: document (right, first in RTL source order) + fields (left). */}
+      <div style={{
+        display: 'flex', gap: '20px', alignItems: 'flex-start',
+        flexDirection: isWide ? 'row' : 'column',
+      }}>
+
+        {!workOpen && renderDocPane(false)}
+        {!workOpen && renderFields(false)}
       </div>
+
+      <WorkMode open={workOpen} onClose={() => setWorkOpen(false)} title={`${form.supplier || ''} · חשבונית ${form.invoiceNumber || form.id}`}>
+        <div dir="rtl" style={{ display: 'flex', gap: '14px', padding: '12px', height: '100%', boxSizing: 'border-box' }}>
+          {renderDocPane(true)}
+          {renderFields(true)}
+        </div>
+      </WorkMode>
+
 
       {/* Delete confirmation — Drive file is removed too, hence the explicit warning.
           Deletes by the ORIGINAL invoice.id, never form.id — belt-and-braces now
@@ -1135,11 +1171,79 @@ export interface DuplicateResolution {
   fromAlert: boolean
 }
 
-export default function Invoices({
+// ── Payment ↔ invoice matching on the list (DEMO, 31.10.2026) ──────────────
+// Production renders the screen exactly as before and never reads
+// `invoice_payments` (the table exists only in the demo so far).
+interface MatchingData {
+  links: InvoicePaymentLink[]
+  startDate: string | null
+  payments: Payment[]
+  link: (invoiceId: string, paymentId: string) => Promise<unknown>
+  unlink: (invoiceId: string, paymentId: string) => Promise<unknown>
+}
+
+export default function Invoices(props: InvoicesProps) {
+  return DEMO_MODE ? <InvoicesWithMatching {...props} /> : <InvoicesScreen {...props} />
+}
+
+function InvoicesWithMatching(props: InvoicesProps) {
+  const { links, link, unlink } = useInvoicePayments()
+  const { startDate } = useMatchingStart()
+  const { data: payments } = usePayments()
+  const matching = useMemo<MatchingData>(
+    () => ({ links, startDate, payments, link, unlink }),
+    // link/unlink are plain wrappers over api; they never change meaning.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [links, startDate, payments])
+  return <InvoicesScreen {...props} matching={matching} />
+}
+
+const isoDay = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : iso)
+const PRE_TRACKING_BG = '#5B21B6'
+const PRE_TRACKING_STRIPE = 'repeating-linear-gradient(135deg, #F5F3FF 0 10px, #FFFFFF 10px 20px)'
+
+/** The payment-status cell: unpaid / paid (and how) / before tracking / nothing for a credit. */
+function PayCell({ state, onUnlink }: { state: PaidState | undefined; onUnlink: (paymentId: string) => Promise<unknown> }) {
+  const [busy, setBusy] = useState(false)
+  if (!state || state.kind === 'credit') return <span style={{ fontSize: '12px', color: '#D1D5DB' }}>—</span>
+  const chip: React.CSSProperties = { fontSize: '12px', fontWeight: 700, padding: '3px 9px', borderRadius: '7px', whiteSpace: 'nowrap' }
+  if (state.kind === 'pre_tracking') {
+    return (
+      <span title="החשבונית מתוארכת לפני תאריך תחילת מעקב ההתאמות — לא נבדקה מול תשלומים"
+        style={{ ...chip, background: PRE_TRACKING_BG, color: 'white', boxShadow: '0 0 0 2px #DDD6FE' }}>
+        לפני תחילת המעקב
+      </span>
+    )
+  }
+  if (state.kind === 'unpaid') return <span style={{ ...chip, background: STATUS.orange.bg, color: STATUS.orange.fg }}>לא שולמה</span>
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }} onClick={e => e.stopPropagation()}>
+      <span style={{ ...chip, background: STATUS.green.bg, color: STATUS.green.fg }}>
+        שולמה · {state.paymentIds.join(', ')}
+      </span>
+      {state.auto && <span style={{ fontSize: '11px', fontWeight: 700, color: STATUS.blue.fg }}>אוטומטית</span>}
+      <button
+        type="button"
+        disabled={busy}
+        title="ביטול השיוך — החשבונית תחזור ל״לא שולמה״"
+        onClick={async e => {
+          e.stopPropagation()
+          setBusy(true)
+          try { for (const id of state.paymentIds) await onUnlink(id) } finally { setBusy(false) }
+        }}
+        style={{ fontSize: '11.5px', color: '#6B7280', textDecoration: 'underline', background: 'none', border: 'none', cursor: 'pointer', minHeight: 44, minWidth: 44, padding: '0 4px', fontFamily: 'inherit' }}
+      >
+        ביטול
+      </button>
+    </div>
+  )
+}
+
+function InvoicesScreen({
   initialFilter = 'all', alerts = [], controlledSelectedId, initialDuplicateInvoiceId,
   onOpenInvoice, onCloseInvoice, onOpenSupplier, onOpenDelivery,
-  onDuplicateResolved, onDuplicateDismissed,
-}: InvoicesProps) {
+  onDuplicateResolved, onDuplicateDismissed, matching,
+}: InvoicesProps & { matching?: MatchingData }) {
   const { data: serverInvoices, loading, error, update: updateInvoice, updateStatus, remove: removeInvoice, openPipeline, saveLineItems } = useInvoices()
   // Read-only: which pipeline (if any) this invoice already belongs to.
   // `reload` matters: opening a pipeline writes a delivery row, and without
@@ -1203,6 +1307,46 @@ export default function Invoices({
     return m
   }, [invoices, alerts])
   const statusFor = (inv: Invoice) => statusOf.get(inv.id) ?? deriveInvoiceStatus(inv, alerts)
+
+  // ── Matching (demo) ──────────────────────────────────────────────────────
+  const startDate = matching?.startDate ?? null
+  const payStateOf = useMemo(() => {
+    const m = new Map<string, PaidState>()
+    if (!matching) return m
+    for (const inv of invoices) m.set(inv.id, paidState(invoiceRow(inv), matching.links, matching.startDate))
+    return m
+  }, [invoices, matching])
+  const decisions = useMemo<PaymentDecision[]>(
+    () => matching
+      ? unmatchedPayments(matching.payments.map(paymentRow), invoices.map(invoiceRow), matching.links, matching.startDate)
+      : [],
+    [invoices, matching])
+  const [payFilter, setPayFilter] = useState<'unpaid' | 'unmatched' | 'pre' | null>(null)
+  const [pickFor, setPickFor] = useState<PaymentDecision | null>(null)
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [linkBusy, setLinkBusy] = useState(false)
+  const [linkErr, setLinkErr] = useState<string | null>(null)
+  const decisionSuppliers = new Set(decisions.map(d => String(d.payment.supplier_id ?? '')))
+  const isUnpaid = (inv: Invoice) => payStateOf.get(inv.id)?.kind === 'unpaid' && !inv.isDuplicate
+  const matchesPayFilter = (inv: Invoice) =>
+    !payFilter ? true
+      : payFilter === 'unpaid' ? isUnpaid(inv)
+      : payFilter === 'pre' ? payStateOf.get(inv.id)?.kind === 'pre_tracking'
+      : isUnpaid(inv) && decisionSuppliers.has(inv.supplierId)
+  const linkMany = async (paymentId: string, invoiceIds: string[]) => {
+    if (!matching) return
+    setLinkBusy(true)
+    setLinkErr(null)
+    try {
+      for (const id of invoiceIds) await matching.link(id, paymentId)
+      setPickFor(null)
+      setPicked(new Set())
+    } catch (e) {
+      setLinkErr(e instanceof Error ? e.message : 'השיוך נכשל')
+    } finally {
+      setLinkBusy(false)
+    }
+  }
 
   // ── duplicate helpers ────────────────────────────────────────────────────
   // A blank number is not a number: two numberless invoices of one supplier are
@@ -1402,7 +1546,7 @@ export default function Invoices({
         : filter === 'כפילויות'
           ? dupIds.has(inv.id)
           : statusFor(inv) === filter
-      return matchSearch && matchFilter
+      return matchSearch && matchFilter && matchesPayFilter(inv)
     })
     // Newest INGESTED first: order by created_at (ingestion time), falling back
     // to email-received time then invoice date. All are ISO strings (full ISO
@@ -1421,12 +1565,23 @@ export default function Invoices({
   // The demo shows the delivery note each invoice points at (the 21.10
   // prototype's two-way link; 26.10.2026, demo only).
   const showNoteCol = DEMO_MODE && !isMobile && !isTablet
+  // The payment-status column (demo). On a phone the chip rides under the
+  // supplier's name instead of taking a column of its own.
+  const showPayCol = !!matching && !isMobile
+  const PAY_W = '190px'
   const COL = isMobile
     ? '1fr 110px 90px'
     : isTablet
-      ? '1.5fr 1fr 110px 100px'
-      : showNoteCol ? '1.5fr 1fr 1fr 130px 120px 100px' : '1.5fr 1fr 1fr 120px 100px'
-  const MIN_W = isMobile ? '360px' : isTablet ? '620px' : showNoteCol ? '950px' : '820px'
+      ? `1.5fr 1fr 110px 100px${showPayCol ? ` ${PAY_W}` : ''}`
+      : showNoteCol ? `1.5fr 1fr 1fr 130px 120px 100px${showPayCol ? ` ${PAY_W}` : ''}` : '1.5fr 1fr 1fr 120px 100px'
+  const MIN_W = isMobile ? '360px'
+    : isTablet ? (showPayCol ? '810px' : '620px')
+    : showNoteCol ? (showPayCol ? '1140px' : '950px') : '820px'
+
+  const unpaidList = invoices.filter(isUnpaid)
+  const unpaidTotal = unpaidList.reduce((a, i) => a + (Number(i.amount) || 0), 0)
+  const preCount = invoices.filter(i => payStateOf.get(i.id)?.kind === 'pre_tracking').length
+  const supplierName = (id: unknown) => suppliersData.find(sp => sp.id === String(id ?? ''))?.name ?? ''
 
   const counts = invoices.reduce(
     (acc, inv) => {
@@ -1464,6 +1619,87 @@ export default function Invoices({
           {invoices.length} חשבוניות במערכת
         </p>
       </div>
+
+      {matching && !startDate && (
+        <div className="rounded-xl p-3 text-sm text-right" style={{ background: '#FEF9C3', color: '#92400E' }}>
+          לא נקבע תאריך תחילת מעקב התאמות (בהגדרות) — עד שייקבע, שום תשלום לא משויך לחשבונית.
+        </div>
+      )}
+      {matching && startDate && (
+        <>
+          <div className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))' }}>
+            {([
+              { key: 'unpaid' as const, label: `לא שולמו (מאז ${isoDay(startDate)})`, value: String(unpaidList.length), sub: formatILS(unpaidTotal), tone: STATUS.orange.fg },
+              { key: 'unmatched' as const, label: 'תשלומים שלא הותאמו', value: String(decisions.length), sub: decisions.length ? 'מחכים להחלטה שלך — למטה' : 'הכול הותאם', tone: '#A16207' },
+              { key: 'pre' as const, label: 'לפני תחילת המעקב', value: String(preCount), sub: 'לא נבדקו מול תשלומים', tone: PRE_TRACKING_BG },
+            ]).map(t => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setPayFilter(payFilter === t.key ? null : t.key)}
+                className="bg-white rounded-2xl border p-4 text-right"
+                style={{ borderColor: payFilter === t.key ? t.tone : '#EEEEF2', boxShadow: payFilter === t.key ? `inset 0 0 0 1px ${t.tone}` : undefined, minHeight: 44, cursor: 'pointer' }}
+              >
+                <div style={{ fontSize: '13px', fontWeight: 600, color: '#4B5563' }}>{t.label}</div>
+                <div style={{ fontSize: '24px', fontWeight: 800, color: t.tone, marginTop: '2px' }}>{t.value}</div>
+                <div style={{ fontSize: '12px', color: '#6B7280' }}>{t.sub}</div>
+              </button>
+            ))}
+          </div>
+          {payFilter && (
+            <div className="text-sm" style={{ color: '#4B5563' }}>
+              {payFilter === 'unmatched' ? 'מוצגות חשבוניות פתוחות של ספקים שיש להם תשלום שלא הותאם.' : 'הרשימה מסוננת לפי האריח שנבחר.'}{' '}
+              <button type="button" onClick={() => setPayFilter(null)} style={{ color: 'var(--brand-primary)', textDecoration: 'underline', background: 'none', border: 'none', cursor: 'pointer', minHeight: 44, fontFamily: 'inherit' }}>הצג הכול</button>
+            </div>
+          )}
+
+          {decisions.length > 0 && (
+            <div className="bg-white rounded-2xl border" style={{ borderColor: '#FCD34D', padding: '14px 16px' }}>
+              <div className="flex items-center gap-2" style={{ marginBottom: '8px' }}>
+                <AlertTriangle className="w-5 h-5" style={{ color: '#D97706' }} />
+                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: '#92400E' }}>צריך החלטה שלך</h3>
+                <span style={{ fontSize: '12px', color: '#6B7280' }}>
+                  {decisions.length} תשלומים מאז {isoDay(startDate)} שלא שויכו אוטומטית — כי יש יותר מחשבונית אחת באותו סכום, או אף אחת
+                </span>
+              </div>
+              <div className="flex flex-col" style={{ gap: '8px' }}>
+                {decisions.map(d => {
+                  const p = d.payment
+                  const pid = String(p.id)
+                  return (
+                    <div key={pid} className="flex items-center flex-wrap rounded-xl" style={{ gap: '8px', padding: '8px 10px', background: '#FFFBEB' }}>
+                      <div style={{ fontSize: '13.5px', flex: '1 1 260px', minWidth: 0 }}>
+                        <b>{supplierName(p.supplier_id)}</b> · תשלום {pid} · <b>{formatILS(Number(p.amount) || 0)}</b> · {isoDay(String(p.payment_date ?? ''))}
+                        {p.payment_type ? <span style={{ color: '#6B7280' }}> · {String(p.payment_type)}</span> : null}
+                        <div style={{ fontSize: '12px', color: '#6B7280' }}>
+                          {d.candidates.length >= 2
+                            ? `${d.candidates.length} חשבוניות פתוחות באותו סכום — לאיזו שייך?`
+                            : d.candidates.length === 1
+                              ? 'חשבונית אחת מתאימה — תשויך בהרצה הבאה, או עכשיו'
+                              : 'אין חשבונית באותו סכום — אולי תשלום על כמה חשבוניות, או תשלום חלקי'}
+                        </div>
+                      </div>
+                      {d.candidates.map(c => (
+                        <Button key={String(c.id)} size="sm" style={{ minHeight: 44 }} disabled={linkBusy}
+                          onClick={() => void linkMany(pid, [String(c.id)])}>
+                          שייך ל-{String(c.invoice_number || c.id)}
+                        </Button>
+                      ))}
+                      {d.candidates.length === 0 && (
+                        <Button size="sm" variant="outline" style={{ minHeight: 44 }} disabled={linkBusy}
+                          onClick={() => { setPicked(new Set()); setLinkErr(null); setPickFor(d) }}>
+                          בחירת חשבוניות…
+                        </Button>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+              {linkErr && !pickFor && <p style={{ margin: '8px 0 0', fontSize: '12.5px', color: '#B91C1C' }}>{linkErr}</p>}
+            </div>
+          )}
+        </>
+      )}
 
       {/* Stats */}
       <SummaryCards items={[
@@ -1561,6 +1797,7 @@ export default function Invoices({
               {showNoteCol && <span style={tableHeadCell}>תעודת משלוח</span>}
               <span style={tableHeadCell}>סכום</span>
               <span className="text-center" style={tableHeadCell}>סטטוס</span>
+              {showPayCol && <span style={tableHeadCell}>תשלום</span>}
             </div>
 
             {/* Data rows */}
@@ -1572,6 +1809,9 @@ export default function Invoices({
                 inv.hasError         && { label: 'שגיאה',         bg: '#FEE2E2', color: '#DC2626' },
                 inv.sentToAccountant && { label: 'הועבר לרו״ח', bg: '#F0FDF4', color: '#166534' },
               ].filter(Boolean) as { label: string; bg: string; color: string }[]
+              const payState = payStateOf.get(inv.id)
+              const pre = payState?.kind === 'pre_tracking'
+              const rowBg = pre ? PRE_TRACKING_STRIPE : 'transparent'
 
               return (
                 <div
@@ -1584,10 +1824,13 @@ export default function Invoices({
                     minWidth: MIN_W,
                     // Low parse-confidence → full fixed-red border to flag for review.
                     ...(lowConf ? { border: `2px solid ${STATUS.red.fg}`, borderRadius: 8 } : {}),
+                    // Before the matching start date (demo): lightly striped, so the
+                    // row cannot be mistaken for one the system has checked.
+                    ...(pre ? { background: rowBg } : {}),
                   }}
                   onClick={() => openInvoice(inv)}
                   onMouseEnter={e => ((e.currentTarget as HTMLElement).style.background = TABLE_HOVER)}
-                  onMouseLeave={e => ((e.currentTarget as HTMLElement).style.background = 'transparent')}
+                  onMouseLeave={e => ((e.currentTarget as HTMLElement).style.background = rowBg)}
                 >
                   {/* Col 1: ספק. Eye icon FIRST in document order = rightmost
                       in RTL, so the preview button stays at the right edge of
@@ -1635,6 +1878,11 @@ export default function Invoices({
                         </button>
                       )}
                     </div>
+                    {matching && isMobile && (
+                      <div style={{ marginTop: '4px' }}>
+                        <PayCell state={payState} onUnlink={pid => matching.unlink(inv.id, pid)} />
+                      </div>
+                    )}
                     {flags.length > 0 && (
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '4px' }}>
                         {flags.map(fl => (
@@ -1711,12 +1959,61 @@ export default function Invoices({
                       </span>
                     )}
                   </div>
+                  {showPayCol && matching && (
+                    <PayCell state={payState} onUnlink={pid => matching.unlink(inv.id, pid)} />
+                  )}
                 </div>
               )
             })}
           </div>
         )}
       </div>
+
+      {/* "בחירת חשבוניות…" — one payment across one or more open invoices of its
+          supplier (demo). Several picks = several rows in invoice_payments. */}
+      {pickFor && matching && (() => {
+        const p = pickFor.payment
+        const pid = String(p.id)
+        const open = invoices
+          .filter(i => i.supplierId === String(p.supplier_id ?? '') && isUnpaid(i))
+          .sort((a, b) => (a.invoiceDate || '').localeCompare(b.invoiceDate || ''))
+        const sum = open.filter(i => picked.has(i.id)).reduce((a, i) => a + (Number(i.amount) || 0), 0)
+        const payAmt = Number(p.amount) || 0
+        return (
+          <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}
+            onClick={() => setPickFor(null)}>
+            <div dir="rtl" style={{ background: 'white', borderRadius: '18px', width: '100%', maxWidth: '560px', maxHeight: '88vh', overflowY: 'auto', padding: '20px' }}
+              onClick={e => e.stopPropagation()}>
+              <h3 style={{ margin: '0 0 4px', fontSize: '17px', fontWeight: 800 }}>שיוך תשלום {pid} — {supplierName(p.supplier_id)}</h3>
+              <p style={{ margin: '0 0 12px', fontSize: '13px', color: '#6B7280' }}>
+                {formatILS(payAmt)} · {isoDay(String(p.payment_date ?? ''))}. סמני את החשבוניות שהתשלום הזה משלם — אחת או כמה.
+              </p>
+              {open.length === 0 && <p style={{ fontSize: '13px', color: '#9CA3AF' }}>אין לספק הזה חשבוניות פתוחות מאז תחילת המעקב.</p>}
+              <div className="flex flex-col" style={{ gap: '6px' }}>
+                {open.map(i => (
+                  <label key={i.id} className="flex items-center rounded-xl border" style={{ gap: '10px', padding: '8px 12px', minHeight: 44, borderColor: picked.has(i.id) ? 'var(--brand-primary)' : '#E2E4E9', cursor: 'pointer' }}>
+                    <input type="checkbox" checked={picked.has(i.id)} style={{ width: 20, height: 20 }}
+                      onChange={() => setPicked(prev => { const n = new Set(prev); if (n.has(i.id)) n.delete(i.id); else n.add(i.id); return n })} />
+                    <span style={{ fontSize: '13.5px', flex: 1 }}><b>{i.invoiceNumber || i.id}</b> · {i.date}</span>
+                    <b style={{ fontSize: '13.5px' }}>{formatILS(i.amount)}</b>
+                  </label>
+                ))}
+              </div>
+              <p style={{ margin: '12px 0 0', fontSize: '13px', fontWeight: 700, color: Math.abs(sum - payAmt) < 0.005 ? '#166534' : '#92400E' }}>
+                נבחרו {formatILS(sum)} מתוך תשלום של {formatILS(payAmt)}
+                {picked.size > 0 && Math.abs(sum - payAmt) >= 0.005 && ' — הסכומים לא שווים (תשלום חלקי או עודף)'}
+              </p>
+              {linkErr && <p style={{ margin: '6px 0 0', fontSize: '12.5px', color: '#B91C1C' }}>{linkErr}</p>}
+              <div className="flex" style={{ gap: '8px', marginTop: '14px' }}>
+                <Button variant="primary" disabled={linkBusy || picked.size === 0} onClick={() => void linkMany(pid, [...picked])}>
+                  {linkBusy ? 'משייכת…' : `שיוך ${picked.size || ''} חשבוניות`}
+                </Button>
+                <Button variant="ghost" onClick={() => setPickFor(null)}>ביטול</Button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
 
       {/* Duplicate comparison modal — drops below the doc preview (z-50) when it opens */}
       {dupModal && (

@@ -184,3 +184,20 @@ export function usePayments() {
 
   return { data, loading, error, create, update, cancel, remove, markBizboxExported }
 }
+
+/**
+ * A payment as the row `lib/matching` reads (snake_case, the DB's names). The
+ * hook spreads the raw row into each Payment, so any other column the rule
+ * looks at (`cancelled_at`) rides along untouched.
+ */
+export function paymentRow(p: Payment): Record<string, unknown> {
+  return {
+    ...(p as unknown as Record<string, unknown>),
+    id: p.id,
+    supplier_id: p.supplier_id,
+    amount: p.amount,
+    payment_date: p.date,
+    status: p.status,
+    created_at: p.createdAt,
+  }
+}

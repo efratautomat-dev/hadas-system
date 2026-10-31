@@ -1,0 +1,20 @@
+import type { CSSProperties } from 'react'
+import type { StatementState } from '../../lib/matching'
+
+// The statement-check chip's words and colours — kept out of the component file
+// so the card, the supplier list and the home screen import one definition.
+
+const GREEN  = { background: '#DCFCE7', color: '#166534', border: '1px solid #BBF7D0' }
+const ORANGE = { background: '#FFEDD5', color: '#9A3412', border: '1px solid #FED7AA' }
+const GRAY   = { background: '#F3F4F6', color: '#6B7280', border: '1px solid #E5E7EB' }
+
+/** The chip's words and colours for one state — one place, so the card, the
+ *  supplier list and the home screen say the same thing. */
+export function statementChipView(state: StatementState): { label: string; style: CSSProperties } {
+  switch (state.kind) {
+    case 'match':    return { label: 'תואם', style: GREEN }
+    case 'mismatch': return { label: 'לא תואם', style: ORANGE }
+    case 'stale':    return { label: `לא תואם · ${state.newRows.length} ${state.newRows.length === 1 ? 'תנועה חדשה' : 'תנועות חדשות'}`, style: ORANGE }
+    default:         return { label: 'לא נבדק', style: GRAY }
+  }
+}

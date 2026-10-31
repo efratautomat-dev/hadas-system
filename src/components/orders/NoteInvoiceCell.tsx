@@ -8,10 +8,12 @@ import type { NoteMatching } from './useNoteMatching'
 const fmt = (n: number) => '₪' + Math.abs(n).toLocaleString('he-IL')
 
 /**
- * The invoice a delivery note points at, in one of three states — locked, a
- * suggestion with its reasons, or nothing found — and the actions for each:
- * "נעל התאמה", "פתח נעילה", "בחר/החלף חשבונית". Used on the delivery-notes page
- * and in the note's popup, so both say the same thing about the same pair.
+ * The invoice a delivery note points at, under the matching rule (31.10.2026):
+ * linked ("סגורה", tagged "קושר אוטומטית" when the rule made it), a unique
+ * candidate the next run will link, several candidates with a button each, or
+ * open. The old score-based suggestion only orders the manual picker now. Used
+ * on the delivery-notes page and in the note's popup, so both say the same thing
+ * about the same pair. (The whole orders area is demo-only.)
  */
 export default function NoteInvoiceCell({ note, m, onOpenInvoice, compact = false }: {
   note: DeliveryNote
@@ -21,44 +23,76 @@ export default function NoteInvoiceCell({ note, m, onOpenInvoice, compact = fals
 }) {
   const [picking, setPicking] = useState(false)
   const [busy, setBusy] = useState(false)
+  // The picker still uses the old ranking (with its reasons) to order the list.
   const locked = m.lockedInvoice(note.id)
-  const sug = m.suggestion(note)
-  const shown = locked ?? sug?.invoice ?? null
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true)
     try { await fn() } finally { setBusy(false) }
   }
 
+  const st = m.matchState(note)
+  const T = { minHeight: 44 } as const
+  const invLink = (inv: { id: string; invoiceNumber?: string }) => (
+    <button type="button" className="font-bold underline text-sm" style={{ color: 'var(--brand-primary)', minHeight: 32 }}
+      onClick={() => onOpenInvoice?.(inv.id)}>
+      חשבונית {inv.invoiceNumber || '—'}
+    </button>
+  )
+
   return (
     <div className="flex flex-col gap-1.5" onClick={e => e.stopPropagation()}>
-      {shown ? (
-        <div className="flex items-center gap-2 flex-wrap">
-          <button type="button" className="font-bold underline text-sm" style={{ color: 'var(--brand-primary)' }}
-            onClick={() => onOpenInvoice?.(shown.id)}>
-            חשבונית {shown.invoiceNumber || '—'}
-          </button>
-          {locked
-            ? <span className="text-xs font-bold rounded-md px-1.5 py-0.5 inline-flex items-center gap-1" style={{ background: STATUS.green.bg, color: STATUS.green.fg }}><Lock size={11} />נעולה</span>
-            : <span className="text-xs font-bold rounded-md px-1.5 py-0.5" style={{ background: STATUS.blue.bg, color: STATUS.blue.fg }}>הצעה אוטומטית</span>}
-        </div>
+      {/* The matching rule's view (31.10.2026): a link is made automatically only
+          when exactly one invoice fits; anything else waits for her. */}
+      {st.kind === 'linked' ? (
+        <>
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs font-bold rounded-md px-1.5 py-0.5 inline-flex items-center gap-1" style={{ background: STATUS.green.bg, color: STATUS.green.fg }}>
+              <Lock size={11} />סגורה
+            </span>
+            {st.invoice ? invLink(st.invoice) : <span className="text-sm font-bold">חשבונית</span>}
+            {st.auto && (
+              <span className="text-xs font-bold rounded-md px-1.5 py-0.5" style={{ background: STATUS.blue.bg, color: STATUS.blue.fg }}>קושר אוטומטית</span>
+            )}
+          </div>
+          {st.invoice && <span className="text-xs text-gray-500">{fmt(Number(st.invoice.amount) || 0)} · {st.invoice.date}</span>}
+        </>
+      ) : st.kind === 'unique' ? (
+        <>
+          <div className="flex items-center gap-2 flex-wrap">
+            {invLink(st.invoice)}
+            <span className="text-xs font-bold rounded-md px-1.5 py-0.5" style={{ background: STATUS.blue.bg, color: STATUS.blue.fg }}>מועמדת יחידה</span>
+          </div>
+          <span className="text-xs text-gray-500">אותו ספק ואותו סכום, ואין אחרת — תקושר אוטומטית בהרצת ההתאמות הבאה</span>
+        </>
+      ) : st.kind === 'ambiguous' ? (
+        <>
+          <span className="text-sm font-bold" style={{ color: STATUS.orange.fg }}>
+            {st.candidates.length > 1 ? `${st.candidates.length} חשבוניות מתאימות — צריך לבחור` : 'עוד תעודה באותו סכום — צריך לבחור'}
+          </span>
+        </>
+      ) : st.kind === 'untracked' ? (
+        <span className="text-sm" style={{ color: '#9CA3AF' }}>לפני תחילת המעקב</span>
       ) : (
-        <span className="text-sm" style={{ color: '#9CA3AF' }}>לא נמצאה חשבונית מתאימה{compact ? '' : ' — עוד לא הגיעה?'}</span>
+        <span className="text-sm" style={{ color: '#9CA3AF' }}>פתוחה · עוד אין חשבונית{compact ? '' : ' — עוד לא הגיעה?'}</span>
       )}
-      {!locked && sug && <span className="text-xs text-gray-500">{sug.reasons.join(' · ')}</span>}
-      {locked && <span className="text-xs text-gray-500">{fmt(Number(locked.amount) || 0)} · {locked.date}</span>}
 
       <div className="flex gap-1.5 flex-wrap">
-        {!locked && sug && (
-          <Button size="sm" disabled={busy} onClick={() => void run(() => m.lock(note.id, sug.invoice.id))}>נעל התאמה</Button>
+        {st.kind === 'ambiguous' && st.candidates.map(c => (
+          <Button key={c.id} size="sm" style={T} disabled={busy} onClick={() => void run(() => m.lock(note.id, c.id))}>
+            שייך ל-{c.invoiceNumber || c.date}
+          </Button>
+        ))}
+        {st.kind === 'unique' && (
+          <Button size="sm" style={T} disabled={busy} onClick={() => void run(() => m.lock(note.id, st.invoice.id))}>קשר עכשיו</Button>
         )}
-        {locked && (
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => m.unlock(note.id))}>
-            <Unlock size={13} className="inline ml-1" />פתח נעילה
+        {st.kind === 'linked' && (
+          <Button size="sm" variant="outline" style={T} disabled={busy} onClick={() => void run(() => m.unlock(note.id))}>
+            <Unlock size={13} className="inline ml-1" />ביטול קישור
           </Button>
         )}
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => setPicking(true)}>
-          {shown ? 'החלף חשבונית' : 'בחר חשבונית'}
+        <Button size="sm" variant="outline" style={T} disabled={busy} onClick={() => setPicking(true)}>
+          {st.kind === 'linked' ? 'החלף חשבונית' : 'בחר חשבונית'}
         </Button>
       </div>
 

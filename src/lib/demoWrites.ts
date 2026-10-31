@@ -1,4 +1,5 @@
 import { demoTables, demoUser } from '../data/demoData'
+import { todayIso } from './clock'
 import { matchDeliveries, matchPayments, returnForCredit, MATCHING_START_KEY, type DnLink, type InvoicePaymentLink } from './matching'
 
 /**
@@ -233,7 +234,9 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
       supplier_id:    String(b.supplier_id ?? ''),
       supplier_name:  String(b.supplier_name ?? ''),
       description:    String(b.description ?? ''),
-      date:           nowIso().slice(0, 10),
+      // The demo's own today, so a new order sits in the story's June rather than
+      // months after every other row.
+      date:           todayIso(),
       expected_date:  b.expected_date ?? null,
       status:         'order_waiting',
       arrived_at:     null,
@@ -721,7 +724,7 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
       return { success: false, error: 'INVOICE_BEFORE_ORDER' } as unknown as Row
     }
     if (!links.some(l => l.delivery_note_id === note.id && l.invoice_id === invoiceId)) {
-      links.push({ delivery_note_id: note.id, invoice_id: invoiceId, created_at: nowIso() })
+      links.push({ delivery_note_id: note.id, invoice_id: invoiceId, created_at: nowIso(), matched_by: 'manual' })
     }
     note.invoice_id = invoiceId
     note.status = 'linked'

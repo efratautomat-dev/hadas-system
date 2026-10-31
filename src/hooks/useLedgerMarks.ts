@@ -3,7 +3,14 @@ import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
 import { subscribe } from '../lib/dataBus'
 
-// ── ✓ on our ledger ──────────────────────────────────────────────────────────
+// ── ✓ on our ledger — "נבדק ומתאים" ──────────────────────────────────────────
+//
+// What the tick MEANS, in the owner's words (31.10): "נבדק ומתאים" — checked,
+// and it matches. That is the label wherever the ✓ is shown in the ledger. The
+// same marks serve the enriched ledger on the supplier card (demo), where a row
+// need not be money: a delivery, a return, an order or a note is keyed
+// `<kind>:<id>` beside the invoice and payment ids, so one set still answers for
+// the whole supplier.
 //
 // "This movement of ours appears on the supplier's statement too." The owner's
 // rule (21.10): a tick is certain and it STAYS — it belongs to the ledger row

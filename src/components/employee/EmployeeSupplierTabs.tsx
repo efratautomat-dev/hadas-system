@@ -1,0 +1,426 @@
+import { useState } from 'react'
+import { ChevronDown, Eye, Plus, Search } from 'lucide-react'
+import { StatusBadge } from '../StatusBadge'
+import CustomerOrdersBook from '../pipeline/CustomerOrdersBook'
+import { RecordNotesThread } from '../shared/RecordNotesThread'
+import { useDeliveryLinks } from '../../hooks/useDeliveryLinks'
+import { intakeShort } from '../../lib/intakeSource'
+import { invoiceStatusKey } from '../../lib/invoiceStatus'
+import { newestFirst, enteredAt } from '../../lib/recency'
+import { STATUS } from '../../theme/status'
+import type { Invoice, DeliveryNote } from '../../data/mockData'
+import type { Order, CustomerStatus } from '../../hooks/useOrders'
+import type { ReturnEntry } from '../../hooks/useReturns'
+
+// ── The employee's supplier card, as five tabs (DEMO ONLY, 31.10.2026) ───────
+//
+// The owner's approved design: a tab bar like the manager's supplier card, one
+// list per tab, NO amounts anywhere (the `_v` views already NULL them; leaving the
+// column out keeps an empty cell from reading as ₪0). A row opens in place and
+// shows its note thread with a box to add one — employees have no notes tab.
+// Newest first everywhere. Touch targets ≥ 44px.
+//
+// The customer-orders tab IS the notebook (`CustomerOrdersBook`), filtered to
+// this supplier — one source of truth for buckets, editing and notes.
+
+export type EmployeeTab = 'invoices' | 'deliveries' | 'supplierOrders' | 'customerOrders' | 'returns'
+
+const MIN = 44
+const HAIR = '#EEEEF2'
+const NO_ALERTS: never[] = []
+
+const returnStatusStyle: Record<string, { bg: string; color: string }> = {
+  'אושר':   { bg: STATUS.green.bg,  color: STATUS.green.fg },
+  'בטיפול': { bg: STATUS.orange.bg, color: STATUS.orange.fg },
+  'נדחה':   { bg: STATUS.red.bg,    color: STATUS.red.fg },
+}
+
+/** A credit note — by its sub-type, or by sign where the amount is visible. */
+function isCredit(inv: Invoice): boolean {
+  return inv.invoice_type === 'זיכוי' || (typeof inv.amount === 'number' && inv.amount < 0)
+}
+
+export interface EmployeeSupplierTabsProps {
+  supplier: { id: string; name: string }
+  invoices: Invoice[]
+  deliveries: DeliveryNote[]
+  /** Every order of this supplier (any state). */
+  orders: Order[]
+  returns: ReturnEntry[]
+  onOpenInvoice: (inv: Invoice) => void
+  onOpenDelivery?: (deliveryNoteId: string) => void
+  onArriveOrder?: (orderId: string) => void
+  onOpenDoc: (driveLink?: string, storagePath?: string) => void
+  onIntake: () => void
+  onNewCustomerOrder: () => void
+  onAddReturn: () => void
+  onSetCustomerStatus: (orderId: string, next: CustomerStatus) => Promise<void>
+  onCancelOrder: (orderId: string, reason: string) => Promise<void>
+  onUncancelOrder: (orderId: string) => Promise<void>
+  onUpdateOrder: (orderId: string, body: { description: string; customerName: string; customerPhone: string; expectedDate: string }) => Promise<void>
+  /** Inline forms (intake / customer order) rendered above the tab's list. */
+  children?: React.ReactNode
+  tab: EmployeeTab
+  onTab: (t: EmployeeTab) => void
+}
+
+function TabButton({ label, count, selected, onClick }: { label: string; count: number; selected: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={selected}
+      onClick={onClick}
+      className="inline-flex items-center gap-1.5 whitespace-nowrap"
+      style={{
+        background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit',
+        padding: '11px 14px', minHeight: MIN, marginBottom: '-2px',
+        fontSize: '14.5px', fontWeight: selected ? 800 : 600,
+        color: selected ? 'var(--brand-primary)' : '#4B5563',
+        borderBottom: `3px solid ${selected ? 'var(--brand-primary)' : 'transparent'}`,
+      }}
+    >
+      {label}
+      <span style={{ fontSize: '12px', color: '#9CA3AF', fontWeight: 600 }}>{count}</span>
+    </button>
+  )
+}
+
+function ActionButton({ onClick, children, primary = false }: { onClick: () => void; children: React.ReactNode; primary?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="inline-flex items-center gap-1.5 font-bold"
+      style={{
+        minHeight: MIN, padding: '0 16px', fontSize: '14px', fontFamily: 'inherit', cursor: 'pointer', borderRadius: '10px',
+        border: primary ? 'none' : '1px solid var(--brand-primary)',
+        background: primary ? 'var(--brand-primary)' : 'white',
+        color: primary ? 'white' : 'var(--brand-primary)',
+      }}
+    >{children}</button>
+  )
+}
+
+/** One row of a tab: a summary line that opens in place. */
+function Row({ title, sub, badge, open, onToggle, children }: {
+  title: React.ReactNode
+  sub?: React.ReactNode
+  badge?: React.ReactNode
+  open: boolean
+  onToggle: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <div style={{ borderBottom: `1px solid ${HAIR}`, background: open ? '#FCFCFD' : 'white' }}>
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        onClick={onToggle}
+        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } }}
+        className="flex items-center justify-between gap-3"
+        style={{ padding: '10px 16px', minHeight: 56, cursor: 'pointer' }}
+      >
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div className="font-bold text-gray-800" style={{ fontSize: '14px' }}>{title}</div>
+          {sub && <div style={{ fontSize: '12.5px', color: '#6B7280', marginTop: 2 }}>{sub}</div>}
+        </div>
+        <div className="flex items-center gap-2" style={{ flex: 'none' }}>
+          {badge}
+          <ChevronDown className="w-4 h-4" style={{ color: '#9CA3AF', transform: open ? 'rotate(180deg)' : undefined }} />
+        </div>
+      </div>
+      {open && <div style={{ padding: '4px 16px 16px', display: 'grid', gap: '12px' }}>{children}</div>}
+    </div>
+  )
+}
+
+function Notes(props: React.ComponentProps<typeof RecordNotesThread>) {
+  return (
+    <div>
+      <div className="text-xs font-bold" style={{ color: '#6B6E73', marginBottom: 6 }}>הערות</div>
+      <RecordNotesThread {...props} />
+    </div>
+  )
+}
+
+function Empty({ text }: { text: string }) {
+  return <p className="text-center text-gray-400" style={{ fontSize: '15px', padding: '36px 12px', margin: 0 }}>{text}</p>
+}
+
+function Chips<K extends string>({ value, onChange, items }: { value: K; onChange: (k: K) => void; items: [K, string, number][] }) {
+  return (
+    <div className="flex gap-2 flex-wrap" style={{ padding: '10px 14px', borderBottom: `1px solid ${HAIR}` }}>
+      {items.map(([k, label, n]) => {
+        const on = value === k
+        return (
+          <button
+            key={k}
+            type="button"
+            onClick={() => onChange(k)}
+            className="rounded-full font-bold"
+            style={{
+              minHeight: MIN, padding: '0 16px', fontSize: '13.5px', cursor: 'pointer', fontFamily: 'inherit',
+              border: `1px solid ${on ? 'var(--brand-primary)' : '#E2E4E9'}`,
+              background: on ? 'var(--brand-primary)' : 'white',
+              color: on ? 'white' : '#4B5563',
+            }}
+          >{label} · {n}</button>
+        )
+      })}
+    </div>
+  )
+}
+
+export default function EmployeeSupplierTabs(p: EmployeeSupplierTabsProps) {
+  const { supplier, tab, onTab } = p
+  const { invoicesFor, deliveriesFor } = useDeliveryLinks()
+  const [openKey, setOpenKey] = useState<string | null>(null)
+  const [q, setQ] = useState('')
+  const [orderView, setOrderView] = useState<'open' | 'arrived'>('open')
+  const toggle = (k: string) => setOpenKey(openKey === k ? null : k)
+
+  const invoices = p.invoices.filter(i => !isCredit(i)).sort(newestFirst)
+  // A credit note already matched to a return shows ON that return, not twice.
+  const matchedCredits = new Set(p.returns.map(r => r.creditInvoiceId).filter(Boolean) as string[])
+  const credits = p.invoices.filter(i => isCredit(i) && !matchedCredits.has(i.id))
+  const deliveries = p.deliveries
+    .filter(n => n.stage !== 'awaiting_goods' && !n.isDuplicate)
+    .sort(newestFirst)
+  const noteById = new Map(p.deliveries.map(n => [n.id, n]))
+  const invById = new Map(p.invoices.map(i => [i.id, i]))
+  const live = p.orders.filter(o => !o.cancelledAt)
+  const supplierOrders = live.filter(o => !o.carriedBy)
+  const openOrders = supplierOrders.filter(o => o.status !== 'order_arrived')
+    .sort((a, b) => (b.isoDate || '').localeCompare(a.isoDate || ''))
+  const arrivedOrders = supplierOrders.filter(o => o.status === 'order_arrived')
+    .sort((a, b) => (b.arrivedAt || b.isoDate || '').localeCompare(a.arrivedAt || a.isoDate || ''))
+  const customerOrders = p.orders.filter(o => !!o.customerName)
+  const orderOfNote = (noteId: string) =>
+    p.orders.find(o => o.deliveryNoteId === noteId && !o.customerName) ?? p.orders.find(o => o.deliveryNoteId === noteId)
+
+  // Returns and credit notes, one list, newest first.
+  type RC = { kind: 'return'; r: ReturnEntry; at: string } | { kind: 'credit'; inv: Invoice; at: string }
+  const returnsAndCredits: RC[] = [
+    ...p.returns.map(r => ({ kind: 'return' as const, r, at: enteredAt(r as unknown as { createdAt?: string; dateIso?: string }) })),
+    ...credits.map(inv => ({ kind: 'credit' as const, inv, at: enteredAt(inv) })),
+  ].sort((a, b) => (b.at || '').localeCompare(a.at || ''))
+
+  const qq = q.trim().toLowerCase()
+  const shownInvoices = qq
+    ? invoices.filter(i => `${i.invoiceNumber ?? ''} ${i.id}`.toLowerCase().includes(qq))
+    : invoices
+
+  const tabs: [EmployeeTab, string, number][] = [
+    ['invoices', 'חשבוניות', invoices.length],
+    ['deliveries', 'תעודות משלוח', deliveries.length],
+    ['supplierOrders', 'הזמנות מספקים', openOrders.length],
+    ['customerOrders', 'הזמנות לקוחות', customerOrders.filter(o => !o.cancelledAt && o.customerStatus !== 'customer_delivered').length],
+    ['returns', 'זיכויים וחזרות', returnsAndCredits.length],
+  ]
+
+  const action = tab === 'deliveries'
+    ? <ActionButton primary onClick={p.onIntake}><Plus className="w-4 h-4" />קליטת סחורה</ActionButton>
+    : tab === 'customerOrders'
+      ? <ActionButton onClick={p.onNewCustomerOrder}><Plus className="w-4 h-4" />הזמנה ללקוחה</ActionButton>
+      : tab === 'returns'
+        ? <ActionButton primary onClick={p.onAddReturn}><Plus className="w-4 h-4" />הוסף חזרה</ActionButton>
+        : null
+
+  return (
+    <div className="space-y-3" dir="rtl">
+      <div role="tablist" aria-label="אזורי הספק" className="flex flex-wrap" style={{ borderBottom: '2px solid #E2E4E9', gap: '2px' }}>
+        {tabs.map(([k, label, n]) => (
+          <TabButton key={k} label={label} count={n} selected={tab === k} onClick={() => { onTab(k); setOpenKey(null) }} />
+        ))}
+      </div>
+
+      {action && <div className="flex justify-end">{action}</div>}
+      {p.children}
+
+      {tab === 'invoices' && (
+        <div className="bg-white rounded-2xl border overflow-hidden" style={{ borderColor: HAIR }}>
+          <div style={{ padding: '10px 14px', borderBottom: `1px solid ${HAIR}` }}>
+            <div className="flex items-center gap-2 rounded-xl border px-3" style={{ borderColor: HAIR, minHeight: MIN }}>
+              <Search className="w-4 h-4 text-gray-400 flex-shrink-0" />
+              <input
+                value={q}
+                onChange={e => setQ(e.target.value)}
+                placeholder="חיפוש לפי מספר חשבונית"
+                style={{ border: 'none', outline: 'none', width: '100%', fontSize: '14px', background: 'transparent', direction: 'rtl', minHeight: 40 }}
+              />
+            </div>
+          </div>
+          {shownInvoices.length === 0 && <Empty text="אין חשבוניות עבור ספק זה" />}
+          {shownInvoices.map(inv => {
+            const k = `inv:${inv.id}`
+            const notes = deliveriesFor(inv.id).map(id => noteById.get(id)).filter(Boolean) as DeliveryNote[]
+            return (
+              <Row
+                key={k}
+                open={openKey === k}
+                onToggle={() => toggle(k)}
+                title={`חשבונית ${inv.invoiceNumber || inv.id}`}
+                sub={[inv.date, notes.length > 0 && `תעודת משלוח ${notes.map(n => n.noteNumber || n.date).join(', ')}`].filter(Boolean).join(' · ')}
+                badge={<StatusBadge status={invoiceStatusKey(inv, NO_ALERTS)} />}
+              >
+                <div className="flex gap-2 flex-wrap">
+                  <ActionButton primary onClick={() => p.onOpenInvoice(inv)}><Eye className="w-4 h-4" />פתיחת החשבונית</ActionButton>
+                  {notes.map(n => (
+                    <ActionButton key={n.id} onClick={() => p.onOpenDelivery?.(n.id)}>תעודת משלוח {n.noteNumber || n.date} ←</ActionButton>
+                  ))}
+                </div>
+                <Notes supplierId={supplier.id} recordType="invoice" recordId={inv.id} legacy={inv.notes} />
+              </Row>
+            )
+          })}
+        </div>
+      )}
+
+      {tab === 'deliveries' && (
+        <div className="bg-white rounded-2xl border overflow-hidden" style={{ borderColor: HAIR }}>
+          {deliveries.length === 0 && <Empty text="אין תעודות משלוח עבור ספק זה" />}
+          {deliveries.map(n => {
+            const k = `dn:${n.id}`
+            const o = orderOfNote(n.id)
+            const linked = invoicesFor(n.id).map(id => invById.get(id)).filter(Boolean) as Invoice[]
+            const lines = (n.lineItems ?? '').split('\n').map(l => l.trim()).filter(Boolean)
+            const hasDoc = !!(n.driveFileLink || n.storageUrl)
+            return (
+              <Row
+                key={k}
+                open={openKey === k}
+                onToggle={() => toggle(k)}
+                title={n.noteNumber ? `תעודה ${n.noteNumber}` : 'תעודה ללא מספר'}
+                sub={[
+                  n.date, intakeShort(n.intakeSource),
+                  o ? `הזמנה: ${o.description || o.date}` : 'בלי הזמנה',
+                  linked.length > 0 ? `חשבונית ${linked.map(i => i.invoiceNumber || '—').join(', ')}` : 'עוד בלי חשבונית',
+                ].join(' · ')}
+                badge={n.stage ? <StatusBadge status={n.stage} /> : undefined}
+              >
+                <div className="rounded-xl p-3 text-sm" style={{ background: '#F9FAFB', border: `1px solid ${HAIR}` }}>
+                  {lines.length > 0
+                    ? <ul className="list-disc pr-5 space-y-0.5" style={{ margin: 0 }}>{lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+                    : <span className="text-gray-400">לא נרשמו פריטים</span>}
+                </div>
+                <div className="flex gap-2 flex-wrap">
+                  <ActionButton primary onClick={() => p.onOpenDelivery?.(n.id)}>פתיחת תעודת המשלוח</ActionButton>
+                  {hasDoc && <ActionButton onClick={() => p.onOpenDoc(n.driveFileLink, n.storageUrl)}><Eye className="w-4 h-4" />המסמך המקורי</ActionButton>}
+                  {linked.map(i => (
+                    <ActionButton key={i.id} onClick={() => p.onOpenInvoice(i)}>חשבונית {i.invoiceNumber || '—'} ←</ActionButton>
+                  ))}
+                </div>
+                <Notes supplierId={supplier.id} recordType="delivery_note" recordId={n.id} legacy={n.notes} />
+              </Row>
+            )
+          })}
+        </div>
+      )}
+
+      {tab === 'supplierOrders' && (
+        <div className="bg-white rounded-2xl border overflow-hidden" style={{ borderColor: HAIR }}>
+          <Chips value={orderView} onChange={v => { setOrderView(v); setOpenKey(null) }}
+            items={[['open', 'בדרך', openOrders.length], ['arrived', 'הגיעו', arrivedOrders.length]]} />
+          {(orderView === 'open' ? openOrders : arrivedOrders).length === 0 && (
+            <Empty text={orderView === 'open' ? 'אין הזמנות פתוחות לספק זה' : 'עוד לא הגיעו הזמנות'} />
+          )}
+          {(orderView === 'open' ? openOrders : arrivedOrders).map(o => {
+            const k = `ord:${o.id}`
+            const riders = [...(o.customerName ? [o] : []), ...live.filter(c => c.carriedBy === o.id)]
+            const note = o.deliveryNoteId ? noteById.get(o.deliveryNoteId) : undefined
+            const hasGoods = !!note && note.stage !== 'awaiting_goods'
+            return (
+              <Row
+                key={k}
+                open={openKey === k}
+                onToggle={() => toggle(k)}
+                title={o.description || 'הזמנה'}
+                sub={[
+                  `הוזמן ${o.date}`, o.expectedDate && `צפי ${o.expectedDate}`,
+                  riders.length > 0 && `עבור ${riders.map(c => c.customerName).join(', ')}`,
+                ].filter(Boolean).join(' · ')}
+                badge={<StatusBadge status={o.status} />}
+              >
+                <div className="flex gap-2 flex-wrap">
+                  {o.status !== 'order_arrived' && p.onArriveOrder && (
+                    <ActionButton primary onClick={() => p.onArriveOrder!(o.id)}>הסחורה הגיעה</ActionButton>
+                  )}
+                  {hasGoods && <ActionButton onClick={() => p.onOpenDelivery?.(note!.id)}>תעודת משלוח ←</ActionButton>}
+                  {riders.length > 0 && <ActionButton onClick={() => onTab('customerOrders')}>להזמנות הלקוחות ←</ActionButton>}
+                </div>
+                <Notes supplierId={supplier.id} recordType="order" recordId={o.id} />
+              </Row>
+            )
+          })}
+        </div>
+      )}
+
+      {tab === 'customerOrders' && (
+        <CustomerOrdersBook
+          orders={customerOrders}
+          hideSupplier
+          onOpen={p.onOpenDelivery}
+          onSetStatus={p.onSetCustomerStatus}
+          onCancel={p.onCancelOrder}
+          onUncancel={p.onUncancelOrder}
+          onUpdate={p.onUpdateOrder}
+        />
+      )}
+
+      {tab === 'returns' && (
+        <div className="bg-white rounded-2xl border overflow-hidden" style={{ borderColor: HAIR }}>
+          {returnsAndCredits.length === 0 && <Empty text="אין זיכויים או חזרות עבור ספק זה" />}
+          {returnsAndCredits.map(item => {
+            if (item.kind === 'credit') {
+              const inv = item.inv
+              const k = `cr:${inv.id}`
+              return (
+                <Row
+                  key={k}
+                  open={openKey === k}
+                  onToggle={() => toggle(k)}
+                  title={`זיכוי ${inv.invoiceNumber || inv.id}`}
+                  sub={inv.date}
+                  badge={<span className="rounded-lg font-bold" style={{ background: '#FDF2F4', color: '#8C1733', fontSize: '12px', padding: '4px 8px' }}>זיכוי</span>}
+                >
+                  <div className="flex gap-2 flex-wrap">
+                    <ActionButton primary onClick={() => p.onOpenInvoice(inv)}><Eye className="w-4 h-4" />פתיחת הזיכוי</ActionButton>
+                  </div>
+                  <Notes supplierId={supplier.id} recordType="invoice" recordId={inv.id} legacy={inv.notes} />
+                </Row>
+              )
+            }
+            const r = item.r
+            const k = `ret:${r.id}`
+            const st = returnStatusStyle[r.status] ?? { bg: '#F3F4F6', color: '#6B7280' }
+            return (
+              <Row
+                key={k}
+                open={openKey === k}
+                onToggle={() => toggle(k)}
+                title={r.reason || 'החזרה'}
+                sub={[`חזרה · ${r.date}`, r.creditInvoiceId && invById.get(r.creditInvoiceId) && `זיכוי ${invById.get(r.creditInvoiceId)!.invoiceNumber || ''}`].filter(Boolean).join(' · ')}
+                badge={<span className="rounded-lg font-bold" style={{ background: st.bg, color: st.color, fontSize: '12px', padding: '4px 8px' }}>{r.status}</span>}
+              >
+                {r.detail?.trim() && (
+                  <div className="rounded-xl p-3 text-sm whitespace-pre-wrap" style={{ background: '#F9FAFB', border: `1px solid ${HAIR}` }}>{r.detail}</div>
+                )}
+                {(r.driveFileLink || (r.creditInvoiceId && invById.get(r.creditInvoiceId))) && (
+                  <div className="flex gap-2 flex-wrap">
+                    {r.driveFileLink && <ActionButton onClick={() => p.onOpenDoc(r.driveFileLink)}><Eye className="w-4 h-4" />מסמך הזיכוי</ActionButton>}
+                    {r.creditInvoiceId && invById.get(r.creditInvoiceId) && (
+                      <ActionButton onClick={() => p.onOpenInvoice(invById.get(r.creditInvoiceId!)!)}>זיכוי {invById.get(r.creditInvoiceId)!.invoiceNumber || ''} ←</ActionButton>
+                    )}
+                  </div>
+                )}
+                <Notes supplierId={supplier.id} recordType="return" recordId={r.id} />
+              </Row>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}

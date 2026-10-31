@@ -39,7 +39,7 @@ const KIND_STYLE: Record<RecentDoc['kind'], { color: string; background: string 
 
 const SOURCE: Record<string, string> = { email: 'מהמייל', photo: 'צולמה', manual: 'הוקלדה', sheet: 'דף בכתב יד' }
 
-export function useRecentDocuments(supplierId?: string | null): RecentDoc[] {
+function useRecentDocuments(supplierId?: string | null): RecentDoc[] {
   const { data: invoices } = useInvoices()
   const { data: notes } = useDeliveryNotes()
   return useMemo(() => {

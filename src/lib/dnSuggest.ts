@@ -66,3 +66,38 @@ export function bestSuggestion(list: Suggestion[]): Suggestion | null {
   // Same supplier alone is not evidence: it needs an amount or the number.
   return top && top.reasons.some(r => r.startsWith('סכום') || r.startsWith('מס׳')) ? top : null
 }
+
+// ── The screens' shapes → the rows `lib/matching` reads ─────────────────────
+//
+// The matching rules are written against database rows (snake_case), because the
+// server job will run them on database rows. The screens hold the hooks' mapped
+// shapes. These two adapters are the only translation, so a screen never
+// re-derives a field the rule reads.
+
+type Row = Record<string, unknown>
+
+export function invoiceRow(inv: Invoice): Row {
+  return {
+    id: inv.id,
+    supplier_id: inv.supplierId,
+    invoice_number: inv.invoiceNumber,
+    invoice_date: inv.invoiceDate,
+    total_amount: Number(inv.amount) || 0,
+    is_duplicate: inv.isDuplicate,
+    has_error: inv.hasError,
+    received_at: inv.emailReceivedAt || inv.createdAt || null,
+  }
+}
+
+export function noteRow(n: DeliveryNote): Row {
+  return {
+    id: n.id,
+    supplier_id: n.supplierId,
+    date: n.isoDate,
+    amount: Number(n.amount) || 0,
+    intake_source: n.intakeSource ?? null,
+    is_duplicate: !!n.isDuplicate,
+    invoice_id: n.linkedInvoiceId ?? null,
+    receipt_settled_at: n.receiptSettledAt ?? null,
+  }
+}

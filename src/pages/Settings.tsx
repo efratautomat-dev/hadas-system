@@ -16,6 +16,9 @@ import { inspectTemplateFile, TEMPLATE_BUCKET, TEMPLATE_PATH, BUNDLED_TEMPLATE_U
 import AlertSettingsPanel from '../components/AlertSettingsPanel'
 import VatControlPanel from '../components/VatControlPanel'
 import { DEMO_MODE } from '../lib/demo'
+import { useMatchingStart } from '../hooks/useMatchingStart'
+import { useInvoices } from '../hooks/useInvoices'
+import { api } from '../lib/api'
 
 function useIsTablet() {
   const [v] = useState(
@@ -422,6 +425,77 @@ function CategoriesManager() {
   )
 }
 
+// ── תאריך תחילת מעקב התאמות (DEMO, 31.10.2026) ──────────────────────────────
+// The day the matching rules start counting. Before it: invoices read "לפני
+// תחילת המעקב", deliveries are never "open", nothing is linked and nothing asks
+// for work. No date = nothing is matched at all.
+function MatchingStartPanel() {
+  const { startDate, save } = useMatchingStart()
+  const { data: invoices } = useInvoices()
+  const [draft, setDraft] = useState<string | null>(null)
+  const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const [err, setErr] = useState('')
+  const [run, setRun] = useState<{ busy: boolean; msg: string }>({ busy: false, msg: '' })
+  const value = draft ?? startDate ?? ''
+  const before = value
+    ? invoices.filter(i => (Number(i.amount) || 0) > 0 && i.invoiceDate && i.invoiceDate.slice(0, 10) < value).length
+    : 0
+
+  async function onSave() {
+    setState('saving'); setErr('')
+    try { await save(value); setDraft(null); setState('saved') }
+    catch (e) { setErr(errMessage(e, 'השמירה נכשלה')); setState('error') }
+  }
+  async function onRun() {
+    setRun({ busy: true, msg: '' })
+    try {
+      const res = await api.post('/matching/run', {}) as { linked?: number; reason?: string } | null
+      setRun({ busy: false, msg: res?.reason === 'no_start_date'
+        ? 'לא נקבע תאריך תחילה — לא הותאם דבר'
+        : `ההרצה הסתיימה — ${res?.linked ?? 0} התאמות חדשות` })
+    } catch (e) {
+      setRun({ busy: false, msg: errMessage(e, 'ההרצה נכשלה') })
+    }
+  }
+
+  return (
+    <SectionCard title="תאריך תחילת מעקב התאמות">
+      <p className="text-sm text-gray-500 mb-3" style={{ lineHeight: 1.6 }}>
+        מהתאריך הזה המערכת מתאימה תשלומים לחשבוניות, תעודות משלוח לחשבוניות וזיכויים להחזרות.
+        חשבונית מתאריך מוקדם יותר מסומנת <b>"לפני תחילת המעקב"</b> — לא נחשבת "לא שולמה" ולא מבקשת טיפול,
+        ותעודת משלוח מוקדמת יותר לא נספרת כפתוחה. בלי תאריך — לא מתבצעת שום התאמה.
+      </p>
+      <div className="flex items-end gap-3 flex-wrap">
+        <div>
+          <FieldLabel>תאריך תחילה</FieldLabel>
+          <input
+            type="date"
+            value={value}
+            onChange={e => { setDraft(e.target.value); setState('idle') }}
+            className="rounded-xl border px-3 text-sm"
+            style={{ borderColor: '#E2E4E9', minHeight: 44, direction: 'ltr' }}
+          />
+        </div>
+        <Button variant="primary" style={{ minHeight: 44 }} disabled={!value || state === 'saving' || value === startDate} onClick={() => void onSave()}>
+          {state === 'saving' ? 'שומרת…' : 'שמירה'}
+        </Button>
+        <Button variant="outline" style={{ minHeight: 44 }} disabled={run.busy} onClick={() => void onRun()}>
+          <RefreshCw className="w-4 h-4" />
+          {run.busy ? 'מריצה…' : 'הרץ התאמות עכשיו'}
+        </Button>
+      </div>
+      <p className="text-sm mt-3" style={{ color: '#374151' }}>
+        {value
+          ? <>{before} חשבוניות במערכת מתוארכות לפני התאריך הזה — יסומנו "לפני תחילת המעקב".</>
+          : 'עוד לא נקבע תאריך.'}
+      </p>
+      {state === 'saved' && <p className="text-sm mt-1" style={{ color: '#166534' }}>התאריך נשמר</p>}
+      {state === 'error' && <p className="text-sm mt-1" style={{ color: '#B91C1C' }}>{err}</p>}
+      {run.msg && <p className="text-sm mt-1" style={{ color: '#374151' }}>{run.msg}</p>}
+    </SectionCard>
+  )
+}
+
 export default function Settings() {
   const isTablet = useIsTablet()
   const [activeTab, setActiveTab] = useState<Tab>('profile')
@@ -733,6 +807,7 @@ export default function Settings() {
 
     preferences: (
       <div className="space-y-5">
+        {DEMO_MODE && <MatchingStartPanel />}
         <SectionCard title="סף אישור לחשבונית גדולה">
           <p className="text-sm text-gray-500 mb-3">
             חשבונית שסכומה <b>לפני מע״מ</b> עובר את הסף לא תאושר אוטומטית: היא נכנסת

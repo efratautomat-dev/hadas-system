@@ -1,8 +1,11 @@
 import { useState } from 'react'
-import { Phone, User, Check, Ban } from 'lucide-react'
+import { RecordNotesThread } from '../shared/RecordNotesThread'
+import { DateField } from '../ui/form'
+import { Phone, User, Check, Ban, Pencil, ChevronDown } from 'lucide-react'
 import { StatusBadge } from '../StatusBadge'
 import type { Order } from '../../hooks/useOrders'
 import { CUSTOMER_STATUS_FLOW, CUSTOMER_STATUS_LABEL, type CustomerStatus } from '../../lib/customerStatus'
+import { DEMO_MODE } from '../../lib/demo'
 
 // ── מחברת ההזמנות ────────────────────────────────────────────────────────────
 //
@@ -34,9 +37,7 @@ function dayLabel(iso: string) {
   return d.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long' })
 }
 
-export default function CustomerOrdersBook({
-  orders, onOpen, onSetStatus, onCancel, onUncancel, delivered = 'bottom',
-}: {
+export interface CustomerOrdersBookProps {
   orders: Order[]
   /** Jump to the goods chain this order became, when it has one. */
   onOpen?: (deliveryNoteId: string) => void
@@ -60,7 +61,24 @@ export default function CustomerOrdersBook({
    *            stop competing for the top.
    */
   delivered?: 'hide' | 'bottom'
-}) {
+  /**
+   * DEMO ONLY (31.10) — edit the words on an order (description, customer,
+   * phone, expected date). Absent = no edit form.
+   */
+  onUpdate?: (orderId: string, body: { description: string; customerName: string; customerPhone: string; expectedDate: string }) => Promise<void>
+  /** DEMO ONLY — inside a supplier's card the supplier name on every line is noise. */
+  hideSupplier?: boolean
+}
+
+// The 31.10 notebook (three buckets, inline edit, a note thread per entry) is
+// demo-only; production keeps the classic notebook below, unchanged.
+export default function CustomerOrdersBook(props: CustomerOrdersBookProps) {
+  return DEMO_MODE ? <BucketBook {...props} /> : <ClassicBook {...props} />
+}
+
+function ClassicBook({
+  orders, onOpen, onSetStatus, onCancel, onUncancel, delivered = 'bottom',
+}: CustomerOrdersBookProps) {
   const all = orders
     .filter(o => !!o.customerName)
     .sort((a, b) => (b.isoDate || '').localeCompare(a.isoDate || ''))
@@ -333,6 +351,250 @@ export default function CustomerOrdersBook({
   )
 }
 
+
+// ── The 31.10 notebook (DEMO ONLY) ───────────────────────────────────────────
+//
+// The owner's three buckets, as chips with counts:
+//   פעילות        — still in motion; the sub-stage (ממתינה / הוזמנה מהספק /
+//                   הגיעה לחנות / נמסרה הודעה) stays visible as the badge
+//   נמסרו         — customer_status === 'customer_delivered'
+//   לא רלוונטיות  — crossed out (`cancelledAt`), with "החזרה לפעילות"
+// Newest first. A line opens in place: the edit form and the note thread.
+
+type Bucket = 'active' | 'delivered' | 'cancelled'
+const BTN_H = 44
+
+function toIso(display: string): string {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(display || '')
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : ''
+}
+
+function BucketBook({ orders, onOpen, onSetStatus, onCancel, onUncancel, onUpdate, hideSupplier }: CustomerOrdersBookProps) {
+  const all = orders
+    .filter(o => !!o.customerName)
+    .sort((a, b) => (b.isoDate || '').localeCompare(a.isoDate || ''))
+  const bucketOf = (o: Order): Bucket =>
+    o.cancelledAt ? 'cancelled' : o.customerStatus === 'customer_delivered' ? 'delivered' : 'active'
+  const [bucket, setBucket] = useState<Bucket>('active')
+  const [openId, setOpenId] = useState<string | null>(null)
+  const shown = all.filter(o => bucketOf(o) === bucket)
+
+  const chips: [Bucket, string][] = [['active', 'פעילות'], ['delivered', 'נמסרו'], ['cancelled', 'לא רלוונטיות']]
+
+  return (
+    <div className="bg-white border rounded-2xl overflow-hidden" style={{ borderColor: '#EEEEF2' }} dir="rtl">
+      <div className="flex gap-2 flex-wrap" style={{ padding: '10px 14px', borderBottom: '1px solid #EEEEF2' }}>
+        {chips.map(([k, label]) => {
+          const n = all.filter(o => bucketOf(o) === k).length
+          const on = bucket === k
+          return (
+            <button
+              key={k}
+              type="button"
+              onClick={() => { setBucket(k); setOpenId(null) }}
+              className="rounded-full font-bold"
+              style={{
+                minHeight: BTN_H, padding: '0 16px', fontSize: '13.5px', cursor: 'pointer', fontFamily: 'inherit',
+                border: `1px solid ${on ? 'var(--brand-primary)' : '#E2E4E9'}`,
+                background: on ? 'var(--brand-primary)' : 'white',
+                color: on ? 'white' : '#4B5563',
+              }}
+            >{label} · {n}</button>
+          )
+        })}
+      </div>
+
+      {shown.length === 0 && (
+        <div className="text-center" style={{ padding: '34px 16px', fontSize: '14px', color: '#9CA3AF' }}>
+          {bucket === 'active' ? 'אין הזמנות לקוחות פעילות' : bucket === 'delivered' ? 'עוד לא נמסרו הזמנות' : 'אין הזמנות שסומנו לא רלוונטיות'}
+        </div>
+      )}
+
+      {shown.map(o => (
+        <BucketRow
+          key={o.id}
+          order={o}
+          open={openId === o.id}
+          onToggle={() => setOpenId(openId === o.id ? null : o.id)}
+          hideSupplier={hideSupplier}
+          onOpen={onOpen}
+          onSetStatus={onSetStatus}
+          onCancel={onCancel}
+          onUncancel={onUncancel}
+          onUpdate={onUpdate}
+        />
+      ))}
+    </div>
+  )
+}
+
+function BucketRow({ order: o, open, onToggle, hideSupplier, onOpen, onSetStatus, onCancel, onUncancel, onUpdate }: {
+  order: Order
+  open: boolean
+  onToggle: () => void
+  hideSupplier?: boolean
+} & Pick<CustomerOrdersBookProps, 'onOpen' | 'onSetStatus' | 'onCancel' | 'onUncancel' | 'onUpdate'>) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const [cancelling, setCancelling] = useState(false)
+  const [reason, setReason] = useState('')
+  const [editing, setEditing] = useState(false)
+  const [form, setForm] = useState({ description: '', customerName: '', customerPhone: '', expectedDate: '' })
+  const done = o.customerStatus === 'customer_delivered'
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true); setErr(null)
+    try { await fn() } catch (e) { setErr(e instanceof Error ? e.message : String(e)) } finally { setBusy(false) }
+  }
+  const startEdit = () => {
+    setForm({
+      description: o.description ?? '', customerName: o.customerName ?? '',
+      customerPhone: o.customerPhone ?? '', expectedDate: toIso(o.expectedDate),
+    })
+    setEditing(true)
+  }
+
+  const btn = (primary = false): React.CSSProperties => ({
+    minHeight: BTN_H, padding: '0 14px', fontSize: '13.5px', fontWeight: 700, fontFamily: 'inherit',
+    cursor: busy ? 'wait' : 'pointer', borderRadius: '10px',
+    border: primary ? 'none' : '1px solid #DEDFE5',
+    background: primary ? 'var(--brand-primary)' : 'white',
+    color: primary ? 'white' : 'var(--brand-primary)',
+  })
+  const input: React.CSSProperties = {
+    width: '100%', minHeight: BTN_H, border: '1px solid #DEDFE5', borderRadius: '10px',
+    padding: '0 12px', fontSize: '14px', fontFamily: 'inherit', background: 'white',
+  }
+
+  return (
+    <div style={{ borderBottom: '1px solid #F1F2F4', background: open ? '#FCFCFD' : 'white' }}>
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        onClick={onToggle}
+        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } }}
+        className="flex items-start justify-between gap-3 flex-wrap"
+        style={{ padding: '12px 16px', cursor: 'pointer', minHeight: 56, opacity: done && !open ? 0.75 : 1 }}
+      >
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <p className="flex items-center gap-2 font-bold text-gray-800 flex-wrap" style={{ fontSize: '14.5px', margin: 0 }}>
+            <User className="w-3.5 h-3.5" style={{ color: 'var(--brand-primary)', flex: 'none' }} />
+            {o.customerName}
+            {o.customerPhone && (
+              <span className="inline-flex items-center gap-1" style={{ fontSize: '12.5px', color: '#6B6E73', fontWeight: 400 }}>
+                <Phone className="w-3 h-3" style={{ color: '#9CA3AF' }} />
+                <span dir="ltr">{o.customerPhone}</span>
+              </span>
+            )}
+          </p>
+          <p style={{
+            fontSize: '13.5px', color: o.cancelledAt ? '#9CA3AF' : '#4B5563', margin: '3px 0 0',
+            textDecoration: o.cancelledAt ? 'line-through' : undefined,
+          }}>{o.description || '—'}</p>
+          <p style={{ fontSize: '12px', color: '#9CA3AF', margin: '2px 0 0' }}>
+            {[!hideSupplier && o.supplierName, `הוזמן ${o.date}`, o.expectedDate && `צפי ${o.expectedDate}`].filter(Boolean).join(' · ')}
+          </p>
+          {o.cancelledAt && (
+            <p style={{ fontSize: '12px', color: '#92400E', margin: '3px 0 0', fontWeight: 600 }}>
+              לא רלוונטית · {o.cancelReason || 'ללא סיבה'}
+            </p>
+          )}
+        </div>
+        <div className="flex items-center gap-2" style={{ flex: 'none' }}>
+          {!o.cancelledAt && <StatusBadge status={o.customerStatus ?? 'customer_waiting'} />}
+          <ChevronDown className="w-4 h-4" style={{ color: '#9CA3AF', transform: open ? 'rotate(180deg)' : undefined }} />
+        </div>
+      </div>
+
+      {open && (
+        <div style={{ padding: '4px 16px 16px', display: 'grid', gap: '12px' }}>
+          {/* ── Actions for this bucket ── */}
+          <div className="flex gap-2 flex-wrap">
+            {!o.cancelledAt && !done && onSetStatus && (
+              <button type="button" disabled={busy} style={btn(true)}
+                onClick={() => void run(() => onSetStatus(o.id, 'customer_delivered'))}>
+                <Check className="w-4 h-4 inline ml-1" />נמסר ללקוחה
+              </button>
+            )}
+            {o.cancelledAt && onUncancel && (
+              <button type="button" disabled={busy} style={btn(true)}
+                onClick={() => void run(() => onUncancel(o.id))}>החזרה לפעילות</button>
+            )}
+            {onUpdate && !editing && (
+              <button type="button" disabled={busy} style={btn()} onClick={startEdit}>
+                <Pencil className="w-4 h-4 inline ml-1" />עריכה
+              </button>
+            )}
+            {!o.cancelledAt && !done && onCancel && !cancelling && (
+              <button type="button" disabled={busy} style={{ ...btn(), color: '#6B7280' }}
+                onClick={() => { setCancelling(true); setReason('') }}>
+                <Ban className="w-4 h-4 inline ml-1" />לא רלוונטית
+              </button>
+            )}
+            {o.deliveryNoteId && onOpen && (
+              <button type="button" style={btn()} onClick={() => onOpen(o.deliveryNoteId!)}>לתעודת המשלוח ←</button>
+            )}
+          </div>
+
+          {/* The finer step stays changeable — the badge is the five-step line. */}
+          {!o.cancelledAt && onSetStatus && (
+            <div className="flex items-center gap-2 flex-wrap">
+              <span style={{ fontSize: '12.5px', color: '#6B7280' }}>שלב:</span>
+              <CustomerStatusControl order={o} onSet={onSetStatus} />
+            </div>
+          )}
+
+          {cancelling && (
+            <div className="flex items-center gap-2 flex-wrap">
+              <input value={reason} onChange={e => setReason(e.target.value)} autoFocus
+                placeholder="למה? למשל: אזל אצל הספק" style={{ ...input, flex: '1 1 200px', width: 'auto' }} />
+              <button type="button" disabled={busy || !reason.trim()} style={{ ...btn(true), opacity: reason.trim() ? 1 : 0.5 }}
+                onClick={() => void run(async () => { await onCancel!(o.id, reason.trim()); setCancelling(false) })}>סימון</button>
+              <button type="button" style={{ ...btn(), color: '#6B7280' }} onClick={() => setCancelling(false)}>ביטול</button>
+            </div>
+          )}
+
+          {editing && onUpdate && (
+            <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
+              <label className="text-xs font-bold" style={{ color: '#6B6E73' }}>שם הלקוחה
+                <input value={form.customerName} onChange={e => setForm({ ...form, customerName: e.target.value })} style={{ ...input, marginTop: 4 }} />
+              </label>
+              <label className="text-xs font-bold" style={{ color: '#6B6E73' }}>טלפון
+                <input value={form.customerPhone} dir="ltr" inputMode="tel" onChange={e => setForm({ ...form, customerPhone: e.target.value })} style={{ ...input, marginTop: 4, textAlign: 'right' }} />
+              </label>
+              <label className="text-xs font-bold" style={{ color: '#6B6E73', gridColumn: '1 / -1' }}>מה הוזמן
+                <input value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} style={{ ...input, marginTop: 4 }} />
+              </label>
+              <label className="text-xs font-bold" style={{ color: '#6B6E73' }}>צפי הגעה
+                <DateField value={form.expectedDate} onChange={e => setForm({ ...form, expectedDate: e.target.value })} style={{ ...input, marginTop: 4 }} />
+              </label>
+              <div className="flex items-end gap-2">
+                <button type="button" disabled={busy || !form.description.trim() || !form.customerName.trim()}
+                  style={{ ...btn(true), opacity: form.description.trim() && form.customerName.trim() ? 1 : 0.5 }}
+                  onClick={() => void run(async () => {
+                    await onUpdate(o.id, {
+                      description: form.description.trim(), customerName: form.customerName.trim(),
+                      customerPhone: form.customerPhone.trim(), expectedDate: form.expectedDate,
+                    })
+                    setEditing(false)
+                  })}>{busy ? 'שומרת…' : 'שמירה'}</button>
+                <button type="button" style={{ ...btn(), color: '#6B7280' }} onClick={() => setEditing(false)}>ביטול</button>
+              </div>
+            </div>
+          )}
+
+          {err && <p style={{ margin: 0, fontSize: '12.5px', color: '#DC2626' }}>{err}</p>}
+
+          <div>
+            <div className="text-xs font-bold" style={{ color: '#6B6E73', marginBottom: 6 }}>הערות</div>
+            <RecordNotesThread supplierId={o.supplierId || null} recordType="order" recordId={o.id} />
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
 
 // ── Moving the customer line ─────────────────────────────────────────────────
 // A click opens the five steps, in order, with the current one marked. Not a

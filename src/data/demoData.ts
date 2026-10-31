@@ -497,6 +497,16 @@ pendingPayments.push(
     reference: '', notes: '', status: 'paid', bizbox_exported_at: null, created_at: '2026-06-12T08:00:00' },
 )
 
+// A delivery with TWO same-amount invoices (inv_036, inv_042) — the delivery
+// side of "צריך לבחור", which no other seed row produces.
+delivery_notes.push(
+  { id: 'dn_10', supplier_id: 'sup_09', supplier_name: 'מכבסת היוקרה', date: '2026-06-11', amount: 49370, status: 'pending_match', invoice_id: null, drive_file_link: null, storage_url: DOC_URL, note_number: '61190', stage: 'awaiting_invoice', intake_source: 'email', gmail_message_id: 'demo-msg-dn-10' },
+)
+// A return still waiting for its credit note, so "צירוף ידני" has a row to sit on.
+returns.push(
+  { id: 'ret_open', supplier_id: 'sup_07', date: '2026-06-13', amount: 980, reason: 'גוון לא תואם — 2 סלילים', detail: '', invoice_id: null, status: 'בטיפול', employee_id: null, created_by: 'נועה כהן', drive_file_link: '', supplier_credit_note_number: null, supplier_credit_note_date: null, supplier_credit_note_amount: null },
+)
+
 // The weekly job, as if every run since the start date had happened.
 const invoice_payments: Row[] = matchPayments({
   payments: [...payments, ...pendingPayments],

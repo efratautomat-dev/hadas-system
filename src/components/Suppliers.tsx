@@ -15,6 +15,9 @@ import { SummaryCards } from './ui/SummaryCards'
 import { SectionCard, Field, FieldRow, TextInput, Select, Textarea } from './ui/form'
 import { FilterTabs } from './ui/FilterTabs'
 import PartialReturnBulk from './PartialReturnBulk'
+import { DEMO_MODE } from '../lib/demo'
+import type { NoteOpenIntent } from '../lib/noteSources'
+import { SupplierListActivity, ActivityLine, type ListActivity } from './ledger/SupplierListActivity'
 
 // Active/inactive uses the FIXED functional tokens (green = active, gray = inactive),
 // never the brand palette — so the state reads the same after any reskin.
@@ -386,6 +389,8 @@ interface SuppliersProps {
   onOpenDelivery?: (deliveryNoteId: string) => void
   onOpenRow?: OpenLedgerRow
   onOpenStatement?: (statementId: string) => void
+  /** A return or an order, opened from the supplier card's enriched ledger (demo). */
+  onNavigate?: (intent: NoteOpenIntent) => void
   prefillForAlert?: AlertPrefill | null
   onAlertSupplierCreated?: (supplierId: string, alertId: string, payload: Record<string, unknown>) => Promise<void>
   onCancelAlertPrefill?: () => void
@@ -401,6 +406,7 @@ export default function Suppliers({
   onOpenDelivery,
   onOpenRow,
   onOpenStatement,
+  onNavigate,
   prefillForAlert,
   onAlertSupplierCreated,
   onCancelAlertPrefill,
@@ -623,6 +629,7 @@ export default function Suppliers({
           onOpenDelivery={onOpenDelivery}
           onOpenRow={onOpenRow}
           onOpenStatement={onOpenStatement}
+          onNavigate={onNavigate}
           onToggleActive={async (nextActive: boolean) => {
             try {
               await updateSupplier(sup.id, { active: nextActive })
@@ -667,6 +674,193 @@ export default function Suppliers({
   const activeCount  = suppliers.filter((s) => s.status === 'פעיל').length
   const totalBalance = suppliers.reduce((sum, s) => sum + (Number(s.balance) || 0), 0)
   const today = todayHe()
+
+  // The list itself, cards or table. A function so the demo can hand it the
+  // supplier activity (ordering + "what happened · when") and production can
+  // render it with none — the markup exists once.
+  const renderList = (act: ListActivity | null) => {
+    const ordered = act ? [...filtered].sort(act.compare) : filtered
+    return (
+      <>
+          {/* List — empty state, else the chosen view. The add/edit form is no longer
+              part of either view: it opens as a centred column OVER the list (see the
+              overlay at the end of this component), so both views stay intact. */}
+          {filtered.length === 0 ? (
+            <div className="py-16 text-center text-gray-400">
+              <Users className="w-10 h-10 mx-auto mb-3 opacity-30" />
+              <p style={{ fontSize: '16px' }}>לא נמצאו ספקים</p>
+            </div>
+          ) : view === 'cards' ? (
+
+            /* ─────────── CARD VIEW ─────────── */
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {ordered.map((sup) => {
+                const contactLine = [sup.contact, sup.phone].filter(Boolean).join(' · ') || '—'
+                return (
+                  <div
+                    key={sup.id}
+                    onClick={() => openDetail(sup.id)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => { if (e.key === 'Enter') openDetail(sup.id) }}
+                    className="bg-white flex flex-col transition-all"
+                    style={{ border: '1px solid #EEEEF2', borderRadius: '16px', boxShadow: '0 1px 2px rgba(16,17,21,.04), 0 4px 16px rgba(16,17,21,.05)', position: 'relative', overflow: 'hidden', cursor: 'pointer' }}
+                    onMouseEnter={(e) => { const el = e.currentTarget as HTMLElement; el.style.boxShadow = '0 2px 6px rgba(16,17,21,.06), 0 12px 28px rgba(16,17,21,.10)'; el.style.borderColor = '#E4E5EA' }}
+                    onMouseLeave={(e) => { const el = e.currentTarget as HTMLElement; el.style.boxShadow = '0 1px 2px rgba(16,17,21,.04), 0 4px 16px rgba(16,17,21,.05)'; el.style.borderColor = '#EEEEF2' }}
+                  >
+                    {/* Accent strip on the RTL right edge — subtle BRAND accent (not status) */}
+                    <span aria-hidden style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: '4px', background: 'var(--brand-primary)' }} />
+
+                    <div className="flex-1 flex flex-col gap-4" style={{ padding: '20px 22px 20px 20px' }}>
+                      {/* status + category */}
+                      <div className="flex items-center justify-between gap-2" style={{ minHeight: '28px' }}>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {/* Same dot the employee's picker carries, same rule file.
+                              The manager was the one person who could NOT see at a
+                              glance which suppliers had work waiting — she had to open
+                              the goods screen and read it the other way round. */}
+                          <AttentionDot supplierId={sup.id} />
+                          <StatusPill status={sup.status} />
+                          {sup.paymentArrangement && <ArrangementPill />}
+                          {sup.partialReturn && <PartialPill />}
+                        </div>
+                        <span className="min-w-0" style={{ maxWidth: '58%' }}><CategoryChip category={sup.category} /></span>
+                      </div>
+                      {/* name + contact */}
+                      <div className="text-right" style={{ minHeight: isTablet ? '52px' : '46px' }}>
+                        <h3 className="truncate flex items-center gap-1.5" style={{ color: '#12131A', fontSize: isTablet ? '20px' : '18px', fontWeight: 700, letterSpacing: '-0.01em' }}>
+                          <span className="truncate">{sup.name}</span>
+                          {/* Something is written about this supplier. The ICON only —
+                              the text belongs in the panel, and a preview here would
+                              be a second copy to keep in step. */}
+                          {(notedSuppliers.has(sup.id) || (sup.notes ?? '').trim()) && (
+                            <span title="יש הערות על הספק" style={{ display: 'flex', flexShrink: 0, color: 'var(--brand-primary)' }}>
+                              <StickyNote size={15} />
+                            </span>
+                          )}
+                        </h3>
+                        <p className="text-gray-400 mt-1 truncate" style={{ fontSize: isTablet ? '14px' : '13px' }}>{contactLine}</p>
+                        {act && <ActivityLine act={act} supplierId={sup.id} />}
+                      </div>
+                      {/* current balance, stamped with today's date */}
+                      <div style={{ background: '#F7F7FA', borderRadius: '14px', padding: '14px 16px' }}>
+                        <div className="flex items-center justify-between">
+                          <span style={{ fontSize: '11px', color: '#9CA3AF' }}>נכון ל־{today}</span>
+                          <span style={{ fontSize: '12px', color: '#9CA3AF', fontWeight: 500 }}>יתרה עדכנית</span>
+                        </div>
+                        <p className="text-right mt-1" style={{ fontSize: isTablet ? '26px' : '23px', fontWeight: 700, color: '#12131A', letterSpacing: '-0.02em' }}>
+                          {formatILS(Number(sup.balance) || 0)}
+                        </p>
+                      </div>
+                    </div>
+                    {/* actions — lighter now that the whole card is clickable */}
+                    <div className="flex gap-2 mt-auto" style={{ padding: '0 22px 20px 20px' }}>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); openDetail(sup.id) }}
+                        className="flex-1 flex items-center justify-center gap-1.5 rounded-xl font-semibold transition-all"
+                        style={{ minHeight: '38px', fontSize: '13px', background: 'var(--brand-active-bg)', color: 'var(--brand-primary)' }}
+                        onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#FAE6E9')}
+                        onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--brand-active-bg)')}
+                      >
+                        פרטים
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); startEdit(sup) }}
+                        className="flex items-center justify-center rounded-xl transition-all"
+                        title="עריכה"
+                        style={{ minHeight: '38px', width: '44px', background: 'white', border: '1px solid #E7E8EC', color: 'var(--brand-primary)' }}
+                        onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#F7F7FA')}
+                        onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'white')}
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+
+          ) : (
+
+            /* ─────────── TABLE VIEW ─────────── */
+            <div className="space-y-4">
+              <div className="bg-white overflow-x-auto" style={{ border: '1px solid #EEEEF2', borderRadius: '16px', boxShadow: '0 1px 2px rgba(16,17,21,.04), 0 4px 16px rgba(16,17,21,.05)' }}>
+                <div style={{ minWidth: '640px' }}>
+                  {/* header */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '2fr 1.3fr 1.1fr 1fr 92px', gap: '12px', padding: '13px 20px', borderBottom: '1px solid #EEEEF2', background: '#FAFAFC' }}>
+                    {['ספק', 'קטגוריה', `יתרה · ${today}`, 'סטטוס', ''].map((h, i) => (
+                      <span key={i} className="text-right" style={{ fontSize: '12px', fontWeight: 700, color: '#8A8D94', letterSpacing: '0.01em' }}>{h}</span>
+                    ))}
+                  </div>
+                  {/* rows */}
+                  {filtered.length === 0 ? (
+                    <p className="text-center text-gray-400" style={{ padding: '40px', fontSize: '15px' }}>לא נמצאו ספקים</p>
+                  ) : ordered.map((sup, idx) => {
+                    const contactLine = [sup.contact, sup.phone].filter(Boolean).join(' · ')
+                    return (
+                      <div
+                        key={sup.id}
+                        onClick={() => openDetail(sup.id)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => { if (e.key === 'Enter') openDetail(sup.id) }}
+                        className="items-center transition-colors"
+                        style={{ display: 'grid', gridTemplateColumns: '2fr 1.3fr 1.1fr 1fr 92px', gap: '12px', padding: '12px 20px', borderTop: idx === 0 ? 'none' : '1px solid #F1F2F4', cursor: 'pointer' }}
+                        onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#FAFAFC')}
+                        onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'transparent')}
+                      >
+                        <div className="min-w-0 text-right">
+                          <p className="truncate flex items-center gap-1.5" style={{ fontSize: '15px', fontWeight: 600, color: '#12131A' }}>
+                            <span className="truncate">{sup.name}</span>
+                            {(notedSuppliers.has(sup.id) || (sup.notes ?? '').trim()) && (
+                              <span title="יש הערות על הספק" style={{ display: 'flex', flexShrink: 0, color: 'var(--brand-primary)' }}>
+                                <StickyNote size={13} />
+                              </span>
+                            )}
+                          </p>
+                          {contactLine && <p className="truncate text-gray-400" style={{ fontSize: '12px', marginTop: '2px' }}>{contactLine}</p>}
+                          {act && <ActivityLine act={act} supplierId={sup.id} compact />}
+                        </div>
+                        <div className="min-w-0 text-right"><CategoryChip category={sup.category} /></div>
+                        <div className="text-right" style={{ fontSize: '15px', fontWeight: 600, color: '#12131A' }}>{formatILS(Number(sup.balance) || 0)}</div>
+                        <div className="text-right flex flex-col items-end gap-1">
+                          <StatusPill status={sup.status} />
+                          {sup.paymentArrangement && <ArrangementPill />}
+                          {sup.partialReturn && <PartialPill />}
+                        </div>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={(e) => { e.stopPropagation(); openDetail(sup.id) }}
+                            title="פרטים"
+                            className="flex items-center justify-center rounded-lg transition-colors"
+                            style={{ width: '34px', height: '34px', background: 'var(--brand-active-bg)', color: 'var(--brand-primary)' }}
+                            onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#FAE6E9')}
+                            onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--brand-active-bg)')}
+                          >
+                            <ChevronLeft className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={(e) => { e.stopPropagation(); startEdit(sup) }}
+                            title="עריכה"
+                            className="flex items-center justify-center rounded-lg transition-colors"
+                            style={{ width: '34px', height: '34px', background: 'white', border: '1px solid #E7E8EC', color: 'var(--brand-primary)' }}
+                            onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#F7F7FA')}
+                            onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'white')}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+      </>
+    )
+  }
 
   // ── Render ─────────────────────────────────────────────────────────────────
   if (loading && suppliers.length === 0) {
@@ -764,180 +958,11 @@ export default function Suppliers({
         </div>
       </div>
 
-      {/* List — empty state, else the chosen view. The add/edit form is no longer
-          part of either view: it opens as a centred column OVER the list (see the
-          overlay at the end of this component), so both views stay intact. */}
-      {filtered.length === 0 ? (
-        <div className="py-16 text-center text-gray-400">
-          <Users className="w-10 h-10 mx-auto mb-3 opacity-30" />
-          <p style={{ fontSize: '16px' }}>לא נמצאו ספקים</p>
-        </div>
-      ) : view === 'cards' ? (
-
-        /* ─────────── CARD VIEW ─────────── */
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filtered.map((sup) => {
-            const contactLine = [sup.contact, sup.phone].filter(Boolean).join(' · ') || '—'
-            return (
-              <div
-                key={sup.id}
-                onClick={() => openDetail(sup.id)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => { if (e.key === 'Enter') openDetail(sup.id) }}
-                className="bg-white flex flex-col transition-all"
-                style={{ border: '1px solid #EEEEF2', borderRadius: '16px', boxShadow: '0 1px 2px rgba(16,17,21,.04), 0 4px 16px rgba(16,17,21,.05)', position: 'relative', overflow: 'hidden', cursor: 'pointer' }}
-                onMouseEnter={(e) => { const el = e.currentTarget as HTMLElement; el.style.boxShadow = '0 2px 6px rgba(16,17,21,.06), 0 12px 28px rgba(16,17,21,.10)'; el.style.borderColor = '#E4E5EA' }}
-                onMouseLeave={(e) => { const el = e.currentTarget as HTMLElement; el.style.boxShadow = '0 1px 2px rgba(16,17,21,.04), 0 4px 16px rgba(16,17,21,.05)'; el.style.borderColor = '#EEEEF2' }}
-              >
-                {/* Accent strip on the RTL right edge — subtle BRAND accent (not status) */}
-                <span aria-hidden style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: '4px', background: 'var(--brand-primary)' }} />
-
-                <div className="flex-1 flex flex-col gap-4" style={{ padding: '20px 22px 20px 20px' }}>
-                  {/* status + category */}
-                  <div className="flex items-center justify-between gap-2" style={{ minHeight: '28px' }}>
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {/* Same dot the employee's picker carries, same rule file.
-                          The manager was the one person who could NOT see at a
-                          glance which suppliers had work waiting — she had to open
-                          the goods screen and read it the other way round. */}
-                      <AttentionDot supplierId={sup.id} />
-                      <StatusPill status={sup.status} />
-                      {sup.paymentArrangement && <ArrangementPill />}
-                      {sup.partialReturn && <PartialPill />}
-                    </div>
-                    <span className="min-w-0" style={{ maxWidth: '58%' }}><CategoryChip category={sup.category} /></span>
-                  </div>
-                  {/* name + contact */}
-                  <div className="text-right" style={{ minHeight: isTablet ? '52px' : '46px' }}>
-                    <h3 className="truncate flex items-center gap-1.5" style={{ color: '#12131A', fontSize: isTablet ? '20px' : '18px', fontWeight: 700, letterSpacing: '-0.01em' }}>
-                      <span className="truncate">{sup.name}</span>
-                      {/* Something is written about this supplier. The ICON only —
-                          the text belongs in the panel, and a preview here would
-                          be a second copy to keep in step. */}
-                      {(notedSuppliers.has(sup.id) || (sup.notes ?? '').trim()) && (
-                        <span title="יש הערות על הספק" style={{ display: 'flex', flexShrink: 0, color: 'var(--brand-primary)' }}>
-                          <StickyNote size={15} />
-                        </span>
-                      )}
-                    </h3>
-                    <p className="text-gray-400 mt-1 truncate" style={{ fontSize: isTablet ? '14px' : '13px' }}>{contactLine}</p>
-                  </div>
-                  {/* current balance, stamped with today's date */}
-                  <div style={{ background: '#F7F7FA', borderRadius: '14px', padding: '14px 16px' }}>
-                    <div className="flex items-center justify-between">
-                      <span style={{ fontSize: '11px', color: '#9CA3AF' }}>נכון ל־{today}</span>
-                      <span style={{ fontSize: '12px', color: '#9CA3AF', fontWeight: 500 }}>יתרה עדכנית</span>
-                    </div>
-                    <p className="text-right mt-1" style={{ fontSize: isTablet ? '26px' : '23px', fontWeight: 700, color: '#12131A', letterSpacing: '-0.02em' }}>
-                      {formatILS(Number(sup.balance) || 0)}
-                    </p>
-                  </div>
-                </div>
-                {/* actions — lighter now that the whole card is clickable */}
-                <div className="flex gap-2 mt-auto" style={{ padding: '0 22px 20px 20px' }}>
-                  <button
-                    onClick={(e) => { e.stopPropagation(); openDetail(sup.id) }}
-                    className="flex-1 flex items-center justify-center gap-1.5 rounded-xl font-semibold transition-all"
-                    style={{ minHeight: '38px', fontSize: '13px', background: 'var(--brand-active-bg)', color: 'var(--brand-primary)' }}
-                    onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#FAE6E9')}
-                    onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--brand-active-bg)')}
-                  >
-                    פרטים
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <button
-                    onClick={(e) => { e.stopPropagation(); startEdit(sup) }}
-                    className="flex items-center justify-center rounded-xl transition-all"
-                    title="עריכה"
-                    style={{ minHeight: '38px', width: '44px', background: 'white', border: '1px solid #E7E8EC', color: 'var(--brand-primary)' }}
-                    onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#F7F7FA')}
-                    onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'white')}
-                  >
-                    <Pencil className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            )
-          })}
-        </div>
-
-      ) : (
-
-        /* ─────────── TABLE VIEW ─────────── */
-        <div className="space-y-4">
-          <div className="bg-white overflow-x-auto" style={{ border: '1px solid #EEEEF2', borderRadius: '16px', boxShadow: '0 1px 2px rgba(16,17,21,.04), 0 4px 16px rgba(16,17,21,.05)' }}>
-            <div style={{ minWidth: '640px' }}>
-              {/* header */}
-              <div style={{ display: 'grid', gridTemplateColumns: '2fr 1.3fr 1.1fr 1fr 92px', gap: '12px', padding: '13px 20px', borderBottom: '1px solid #EEEEF2', background: '#FAFAFC' }}>
-                {['ספק', 'קטגוריה', `יתרה · ${today}`, 'סטטוס', ''].map((h, i) => (
-                  <span key={i} className="text-right" style={{ fontSize: '12px', fontWeight: 700, color: '#8A8D94', letterSpacing: '0.01em' }}>{h}</span>
-                ))}
-              </div>
-              {/* rows */}
-              {filtered.length === 0 ? (
-                <p className="text-center text-gray-400" style={{ padding: '40px', fontSize: '15px' }}>לא נמצאו ספקים</p>
-              ) : filtered.map((sup, idx) => {
-                const contactLine = [sup.contact, sup.phone].filter(Boolean).join(' · ')
-                return (
-                  <div
-                    key={sup.id}
-                    onClick={() => openDetail(sup.id)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => { if (e.key === 'Enter') openDetail(sup.id) }}
-                    className="items-center transition-colors"
-                    style={{ display: 'grid', gridTemplateColumns: '2fr 1.3fr 1.1fr 1fr 92px', gap: '12px', padding: '12px 20px', borderTop: idx === 0 ? 'none' : '1px solid #F1F2F4', cursor: 'pointer' }}
-                    onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#FAFAFC')}
-                    onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'transparent')}
-                  >
-                    <div className="min-w-0 text-right">
-                      <p className="truncate flex items-center gap-1.5" style={{ fontSize: '15px', fontWeight: 600, color: '#12131A' }}>
-                        <span className="truncate">{sup.name}</span>
-                        {(notedSuppliers.has(sup.id) || (sup.notes ?? '').trim()) && (
-                          <span title="יש הערות על הספק" style={{ display: 'flex', flexShrink: 0, color: 'var(--brand-primary)' }}>
-                            <StickyNote size={13} />
-                          </span>
-                        )}
-                      </p>
-                      {contactLine && <p className="truncate text-gray-400" style={{ fontSize: '12px', marginTop: '2px' }}>{contactLine}</p>}
-                    </div>
-                    <div className="min-w-0 text-right"><CategoryChip category={sup.category} /></div>
-                    <div className="text-right" style={{ fontSize: '15px', fontWeight: 600, color: '#12131A' }}>{formatILS(Number(sup.balance) || 0)}</div>
-                    <div className="text-right flex flex-col items-end gap-1">
-                      <StatusPill status={sup.status} />
-                      {sup.paymentArrangement && <ArrangementPill />}
-                      {sup.partialReturn && <PartialPill />}
-                    </div>
-                    <div className="flex items-center justify-end gap-1.5">
-                      <button
-                        onClick={(e) => { e.stopPropagation(); openDetail(sup.id) }}
-                        title="פרטים"
-                        className="flex items-center justify-center rounded-lg transition-colors"
-                        style={{ width: '34px', height: '34px', background: 'var(--brand-active-bg)', color: 'var(--brand-primary)' }}
-                        onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#FAE6E9')}
-                        onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--brand-active-bg)')}
-                      >
-                        <ChevronLeft className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={(e) => { e.stopPropagation(); startEdit(sup) }}
-                        title="עריכה"
-                        className="flex items-center justify-center rounded-lg transition-colors"
-                        style={{ width: '34px', height: '34px', background: 'white', border: '1px solid #E7E8EC', color: 'var(--brand-primary)' }}
-                        onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#F7F7FA')}
-                        onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'white')}
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Demo: ordered by what happened last, with a line saying what and when
+          (owner, 31.10). Production renders the list exactly as before. */}
+      {DEMO_MODE
+        ? <SupplierListActivity>{act => renderList(act)}</SupplierListActivity>
+        : renderList(null)}
 
       {/* Possible-duplicate prompt on manual add — never silently drop the create. */}
       {dupPrompt && (

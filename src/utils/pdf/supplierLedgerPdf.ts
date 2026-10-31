@@ -15,6 +15,13 @@ export interface SupplierLedgerPrintRow {
   credit: number
   runningBalance: number
   isReset: boolean
+  /**
+   * A row that moves no balance — a delivery note, a return, an order, a
+   * statement, a note (the enriched ledger, demo). Printed with its date and
+   * description, '—' in both money columns and no balance of its own, so the
+   * balance column stays the ledger's and nothing reads as a movement.
+   */
+  infoOnly?: boolean
 }
 
 const typeBadge: Record<string, { bg: string; color: string }> = {
@@ -22,6 +29,12 @@ const typeBadge: Record<string, { bg: string; color: string }> = {
   'חשבונית': { bg: '#FEF9C3', color: '#A16207' },
   'תשלום':   { bg: '#DCFCE7', color: '#166534' },
   'זיכוי':   { bg: '#DBEAFE', color: '#1E40AF' },
+  'תעודת משלוח': { bg: '#FDF1D8', color: '#7A4B00' },
+  'חזרה':        { bg: '#FDEEEC', color: '#9B2C2C' },
+  'הזמנה מהספק': { bg: '#EDE9FE', color: '#5B21B6' },
+  'הזמנת לקוחה': { bg: '#EDE9FE', color: '#5B21B6' },
+  'כרטסת ספק':   { bg: '#FEF3C7', color: '#92400E' },
+  'הערה כללית':  { bg: '#F3F4F6', color: '#4B5563' },
 }
 
 function formatILS(n: number | null | undefined) {
@@ -38,6 +51,8 @@ export function printSupplierLedger(data: {
   /** The balance at the end of what is printed. */
   finalBalance: number
   logoUrl: string
+  /** What the print is limited to — the enriched ledger's chips. '' / absent = everything. */
+  scopeNote?: string
 }): void {
   const today = new Date().toLocaleDateString('he-IL', { year: 'numeric', month: 'long', day: 'numeric' })
 
@@ -50,12 +65,24 @@ export function printSupplierLedger(data: {
   // exactly what the reset declared. `rows` is chronological, so that is a suffix.
   const lastReset = data.rows.map(r => r.isReset).lastIndexOf(true)
   const printRows = lastReset === -1 ? data.rows : data.rows.slice(lastReset + 1)
-  const printDebit  = printRows.reduce((sum, r) => sum + r.debit, 0)
-  const printCredit = printRows.reduce((sum, r) => sum + r.credit, 0)
+  const printDebit  = printRows.reduce((sum, r) => sum + (r.infoOnly ? 0 : r.debit), 0)
+  const printCredit = printRows.reduce((sum, r) => sum + (r.infoOnly ? 0 : r.credit), 0)
 
   const rowsHtml = printRows.map(row => {
     const bs = typeBadge[row.type] ?? typeBadge['פתיחה']
     const isOpening = row.type === 'פתיחה'
+    if (row.infoOnly) {
+      return `<tr style="border-bottom:1px solid #EEEEF2;background:white;color:#6B7280">
+      <td style="padding:9px 12px">${escHtml(row.displayDate)}</td>
+      <td style="padding:9px 12px">${escHtml(row.description)}</td>
+      <td style="padding:9px 6px;text-align:center">
+        <span style="display:inline-block;padding:2px 8px;border-radius:6px;font-size:11px;background:${bs.bg};color:${bs.color}">${escHtml(row.type)}</span>
+      </td>
+      <td style="padding:9px 12px;text-align:left">—</td>
+      <td style="padding:9px 12px;text-align:left">—</td>
+      <td style="padding:9px 12px;text-align:left"></td>
+    </tr>`
+    }
     return `<tr style="border-bottom:1px solid #EEEEF2;background:${isOpening ? PDF_BRAND_LIGHT : 'white'}">
       <td style="padding:9px 12px">${escHtml(row.displayDate)}</td>
       <td style="padding:9px 12px">${escHtml(row.description)}</td>
@@ -97,6 +124,7 @@ export function printSupplierLedger(data: {
   <div style="text-align:left;font-size:12px;color:#6B7280;line-height:2">
     <div>תאריך הפקה: <strong>${today}</strong></div>
     <div>טווח תאריכים: <strong>${escHtml(range)}</strong></div>
+    ${data.scopeNote ? `<div>מוצג: <strong>${escHtml(data.scopeNote)}</strong></div>` : ''}
   </div>
   <div style="text-align:right">
     <div style="font-size:12px;color:#9CA3AF;margin-bottom:4px">כרטסת ספק</div>

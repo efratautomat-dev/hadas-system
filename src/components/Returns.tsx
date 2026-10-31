@@ -17,6 +17,7 @@ import { tableWrap, tableHeadRow, tableHeadCell, tableRow, TABLE_HOVER } from '.
 import { isoToDisplay } from '../lib/dates'
 import { useNotesTarget } from '../lib/notesTargetContext'
 import { DateField } from './ui/form'
+import { DEMO_MODE } from '../lib/demo'
 
 export type ReturnStatus = 'אושר' | 'בטיפול' | 'נדחה'
 
@@ -40,6 +41,18 @@ interface ReturnEntry {
   source?: string | null
   gmailMessageId?: string | null
   messageLink?: string | null
+  creditInvoiceId?: string | null
+  matchedBy?: string | null
+  openedByCredit?: boolean
+}
+
+// How a closed return got its credit note (matching, 31.10.2026 — demo).
+function closedHow(r: ReturnEntry): string | null {
+  if (returnStatusInternal(r) !== 'closed') return null
+  if (r.openedByCredit) return 'נפתחה מהזיכוי'
+  if (r.matchedBy === 'auto') return 'נצמדה אוטומטית'
+  if (r.matchedBy === 'manual') return 'צורפה ידנית'
+  return null
 }
 
 export interface FormState {
@@ -311,7 +324,7 @@ interface ReturnsProps {
 
 export default function Returns({ initialEditId }: ReturnsProps = {}) {
   const isTablet = useIsTablet()
-  const { data: serverReturns, loading, error, create: createReturn, update: updateReturn } = useReturns()
+  const { data: serverReturns, loading, error, create: createReturn, update: updateReturn, attachCredit } = useReturns()
   const { data: suppliersData } = useSuppliers()
   const { data: invoicesData } = useInvoices()
   const { data: employees } = useEmployees()
@@ -331,6 +344,10 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
   useNotesTarget(showForm ? (form.supplierId || null) : null, suppliersData.find(sp => sp.id === form.supplierId)?.name ?? '')
   const [justSaved, setJustSaved] = useState<ReturnPDFData | null>(null)
   const [autoOpenedEditId, setAutoOpenedEditId] = useState<string | null>(null)
+  // "צירוף ידני": the open return she is attaching a credit note to (demo).
+  const [attachFor, setAttachFor] = useState<ReturnEntry | null>(null)
+  const [attachBusy, setAttachBusy] = useState(false)
+  const [attachErr, setAttachErr] = useState<string | null>(null)
 
   useEffect(() => {
     setReturns(serverReturns as ReturnEntry[])
@@ -464,10 +481,34 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
 
   const hasFilter = filterSupplier !== 'all' || filterMonth !== '' || filterStatus !== 'all' || filterEmployee !== 'all'
 
-  const COL = isTablet
-    ? '95px 1fr 100px 2fr 130px 105px 100px'
-    : '95px 1fr 110px 2fr 150px 110px 105px 110px 88px'
-  const MIN_W = isTablet ? '680px' : '1020px'
+  // The demo adds the "how it closed" column and widens the credit-note cell,
+  // which now says the credit is ALSO a negative invoice.
+  const COL = DEMO_MODE
+    ? (isTablet
+      ? '95px 1fr 100px 1.5fr 190px 105px 130px 100px'
+      : '95px 1fr 110px 1.6fr 210px 110px 130px 105px 110px 88px')
+    : isTablet
+      ? '95px 1fr 100px 2fr 130px 105px 100px'
+      : '95px 1fr 110px 2fr 150px 110px 105px 110px 88px'
+  const MIN_W = DEMO_MODE ? (isTablet ? '900px' : '1250px') : isTablet ? '680px' : '1020px'
+
+  // Credit notes are negative invoices; the ones of a supplier no return holds yet.
+  const takenCredits = new Set(returns.map(r => r.creditInvoiceId).filter(Boolean) as string[])
+  const creditsFor = (supplierId: string) => invoicesData.filter(i =>
+    i.supplierId === supplierId && (Number(i.amount) || 0) < 0 && !i.isDuplicate && !takenCredits.has(i.id))
+  async function doAttach(invoiceId: string) {
+    if (!attachFor) return
+    setAttachBusy(true)
+    setAttachErr(null)
+    try {
+      await attachCredit(attachFor.id, invoiceId)
+      setAttachFor(null)
+    } catch (e) {
+      setAttachErr(e instanceof Error ? e.message : 'הצירוף נכשל')
+    } finally {
+      setAttachBusy(false)
+    }
+  }
 
   if (loading && returns.length === 0) {
     return (
@@ -488,7 +529,13 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="text-right">
-          <p className="text-gray-500 text-sm mt-0.5">ניהול החזרות וזיכויים מול ספקים</p>
+          {DEMO_MODE ? (
+            <p className="text-sm mt-0.5 font-semibold" style={{ color: '#374151' }}>
+              האזור הזה לתיעוד בלבד — לא נכנס ליתרה ולא למע״מ. הזיכוי נספר פעם אחת, כחשבונית במינוס.
+            </p>
+          ) : (
+            <p className="text-gray-500 text-sm mt-0.5">ניהול החזרות וזיכויים מול ספקים</p>
+          )}
         </div>
         <Button variant="primary" onClick={openAdd}>
           <Plus className="w-4 h-4" />
@@ -554,6 +601,19 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
 
       {view === 'manual' && (
       <>
+      {DEMO_MODE && (
+        <div className="flex gap-1.5 flex-wrap">
+          {([['all', 'הכול'], ['new', 'ממתינות לזיכוי'], ['closed', 'נסגרו']] as const).map(([k, l]) => (
+            <button key={k} type="button" onClick={() => setFilterStatus(k)}
+              className="text-sm rounded-full px-4"
+              style={filterStatus === k
+                ? { background: 'var(--brand-primary)', color: 'white', border: '1px solid var(--brand-primary)', minHeight: 44 }
+                : { background: 'white', color: '#374151', border: '1px solid #D1D5DB', minHeight: 44 }}>
+              {l} · {k === 'all' ? manualReturns.length : k === 'new' ? countOpen : countClosed}
+            </button>
+          ))}
+        </div>
+      )}
       {/* Filters */}
       <div className="bg-white rounded-2xl shadow-sm border p-4" style={{ borderColor: '#E2E4E9' }}>
         {/* auto-FIT, not auto-fill: fill keeps empty tracks at the end of the row,
@@ -650,6 +710,7 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
             <span style={tableHeadCell}>תעודת זיכוי מספק</span>
             <span style={tableHeadCell}>סכום זיכוי</span>
             <span style={tableHeadCell}>סטטוס</span>
+            {DEMO_MODE && <span style={tableHeadCell}>איך נסגרה</span>}
             {!isTablet && <span style={tableHeadCell}>נוצר ע"י</span>}
             {!isTablet && <span className="text-center" style={tableHeadCell}>פעולות</span>}
           </div>
@@ -673,7 +734,28 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
                 <span className="text-sm font-semibold text-gray-800">{r.supplier}</span>
                 <span className="text-sm font-bold" style={{ color: '#7C3AED' }}>{fmtILS(r.amount)}</span>
                 <span className="text-sm text-gray-600 truncate" title={r.reason} style={{ paddingLeft: '8px' }}>{r.reason}</span>
-                {returnStatusInternal(r) === 'closed' && creditNoteDocUrl(r) ? (
+                {DEMO_MODE && returnStatusInternal(r) === 'closed' && r.supplierCreditNoteNumber ? (
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); const u = creditNoteDocUrl(r); if (u) setCreditDoc(u) }}
+                    className="inline-flex items-center gap-1 text-xs font-semibold rounded-lg text-right"
+                    style={{ color: '#166534', background: '#F0FDF4', border: '1px solid #BBF7D0', padding: '4px 8px', minHeight: 32 }}
+                    title="חשבונית הזיכוי — רשומה גם ברשימת החשבוניות, בסכום שלילי"
+                  >
+                    <Link2 className="w-3.5 h-3.5 flex-shrink-0" />
+                    {r.supplierCreditNoteNumber} · נרשם גם כחשבונית <bdi dir="ltr" style={{ whiteSpace: 'nowrap' }}>-{fmtILS(Math.abs(r.supplierCreditNoteAmount ?? r.amount))}</bdi>
+                  </button>
+                ) : DEMO_MODE && returnStatusInternal(r) === 'new' ? (
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); setAttachErr(null); setAttachFor(r) }}
+                    className="inline-flex items-center gap-1 text-xs font-bold rounded-lg"
+                    style={{ color: 'var(--brand-primary)', background: 'white', border: '1px solid #D1D5DB', padding: '0 10px', minHeight: 44 }}
+                  >
+                    <Link2 className="w-3.5 h-3.5 flex-shrink-0" />
+                    צירוף ידני
+                  </button>
+                ) : returnStatusInternal(r) === 'closed' && creditNoteDocUrl(r) ? (
                   <button
                     onClick={(e) => { e.stopPropagation(); setCreditDoc(creditNoteDocUrl(r)) }}
                     className="inline-flex items-center gap-1 text-xs font-semibold rounded-lg"
@@ -699,6 +781,11 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
                   {r.supplierCreditNoteAmount != null ? fmtILS(r.supplierCreditNoteAmount) : '—'}
                 </span>
                 <StatusBadge status={returnStatusInternal(r)} />
+                {DEMO_MODE && (
+                  <span className="text-xs font-semibold" style={{ color: closedHow(r) ? '#374151' : '#9CA3AF' }}>
+                    {closedHow(r) ?? (returnStatusInternal(r) === 'new' ? 'ממתינה לזיכוי' : '—')}
+                  </span>
+                )}
                 {!isTablet && <span className="text-sm text-gray-500">{r.createdBy}</span>}
                 {!isTablet && (
                   <div
@@ -832,6 +919,36 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
           invoices={invoicesData}
           employees={employees}
         />
+      )}
+
+      {/* "צירוף ידני" — pick one of this supplier's credit notes (demo). */}
+      {attachFor && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center p-4" style={{ background: 'rgba(17,24,39,.45)' }}
+          onClick={() => setAttachFor(null)}>
+          <div className="bg-white rounded-2xl w-full p-5 flex flex-col gap-3" dir="rtl" style={{ maxWidth: 520, maxHeight: '85vh', overflowY: 'auto' }}
+            onClick={e => e.stopPropagation()}>
+            <h2 className="text-lg font-extrabold">צירוף זיכוי — {attachFor.supplier}</h2>
+            <p className="text-sm text-gray-500">
+              החזרה מ-{attachFor.date} על {fmtILS(attachFor.amount)}. חשבוניות הזיכוי של הספק שעוד לא צורפו להחזרה:
+            </p>
+            {creditsFor(attachFor.supplierId).length === 0 && (
+              <p className="text-sm text-gray-400">אין לספק הזה חשבוניות זיכוי פנויות. כשתגיע אחת, היא תיצמד לבד אם הסכום זהה.</p>
+            )}
+            {creditsFor(attachFor.supplierId).map(c => (
+              <div key={c.id} className="flex items-center justify-between gap-3 rounded-xl border p-3" style={{ borderColor: '#E2E4E9' }}>
+                <div className="text-sm">
+                  <b>{c.invoiceNumber || c.id}</b> · {c.date} · <bdi dir="ltr">-{fmtILS(Math.abs(Number(c.amount) || 0))}</bdi>
+                  {Math.abs(Number(c.amount) || 0) !== Math.abs(attachFor.amount) && (
+                    <div className="text-xs" style={{ color: '#C2410C' }}>סכום שונה מההחזרה</div>
+                  )}
+                </div>
+                <Button size="sm" style={{ minHeight: 44 }} disabled={attachBusy} onClick={() => void doAttach(c.id)}>צירוף</Button>
+              </div>
+            ))}
+            {attachErr && <p className="text-sm" style={{ color: '#B91C1C' }}>{attachErr}</p>}
+            <div className="flex justify-start"><Button variant="ghost" style={{ minHeight: 44 }} onClick={() => setAttachFor(null)}>ביטול</Button></div>
+          </div>
+        </div>
       )}
 
       {/* Linked credit-note document — opened in the app's in-page preview modal */}

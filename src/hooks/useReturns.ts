@@ -28,6 +28,12 @@ export interface ReturnEntry {
   source?:                  string | null  // DB: source (manual | email) — may be absent
   gmailMessageId?:          string | null  // DB: gmail_message_id
   messageLink?:             string | null  // DB: message_link
+  // ── Matching (31.10.2026) — the credit note recorded as a negative invoice ──
+  creditInvoiceId?:         string | null  // DB: credit_invoice_id
+  /** 'auto' = the credit note found this open return; 'manual' = she attached it. */
+  matchedBy?:               string | null  // DB: matched_by
+  /** The return was CREATED by a credit note that found no open return. */
+  openedByCredit?:          boolean        // DB: opened_by_credit
 }
 
 
@@ -78,6 +84,9 @@ export function useReturns() {
           source:                    r.source          ?? null,
           gmailMessageId:            r.gmail_message_id ?? null,
           messageLink:               r.message_link     ?? null,
+          creditInvoiceId:           r.credit_invoice_id ?? null,
+          matchedBy:                 r.matched_by       ?? null,
+          openedByCredit:            !!r.opened_by_credit,
         })) as ReturnEntry[])
         setError(null)
       } else {
@@ -143,5 +152,11 @@ export function useReturns() {
     }
   }
 
-  return { data, loading, error, create, update, updateStatus }
+  /** Attach a credit note (a negative invoice) to an open return by hand. */
+  const attachCredit = async (id: string, invoiceId: string) => {
+    await api.put(`/returns/${encodeURIComponent(id)}/credit`, { invoiceId })
+    await load()
+  }
+
+  return { data, loading, error, create, update, updateStatus, attachCredit }
 }

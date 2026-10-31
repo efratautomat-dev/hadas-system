@@ -8,6 +8,13 @@ import { useStatements } from '../../hooks/useStatements'
 import { useOrders } from '../../hooks/useOrders'
 import { useOpenNotes, type OpenNote } from '../../hooks/useOpenNotes'
 import { useTasks } from '../../hooks/useTasks'
+import { useInvoicePayments } from '../../hooks/useInvoicePayments'
+import { useMatchingStart } from '../../hooks/useMatchingStart'
+import { useDeliveryLinks } from '../../hooks/useDeliveryLinks'
+import { useStatementChecks } from '../../hooks/useStatementChecks'
+import { paidState, isOpenDelivery, statementState } from '../../lib/matching'
+import { invoiceAsRow, paymentAsRow, deliveryAsRow, deliveryLinksAsDn } from '../../lib/supplierTimeline'
+import { RecentDocuments } from '../shared/RecentDocuments'
 import { resolveAlertDestination, getAlertTypeConf } from '../Alerts'
 import type { Alert } from '../../data/mockData'
 import type { NoteOpenIntent } from '../../lib/noteSources'
@@ -134,6 +141,10 @@ export default function Home(props: HomeProps) {
   const { data: orders }     = useOrders()
   const { notes, markHandled }       = useOpenNotes()
   const { tasks, add: addTask, setDone, remove: removeTask } = useTasks()
+  const { links: invoicePayments } = useInvoicePayments()
+  const { startDate } = useMatchingStart()
+  const { data: deliveryLinks } = useDeliveryLinks()
+  const { checks } = useStatementChecks()
 
   const today = todayIso()
   const scope = {
@@ -154,6 +165,28 @@ export default function Home(props: HomeProps) {
   // A note whose record sits on a screen outside the tier cannot be opened, so it
   // is not offered — the same rule as every other pointer on this screen.
   const boardNotes = notes.filter(n => tierAllows(n.open.page))
+
+  // ── Three counts, each a door to its screen (owner, 31.10) ────────────────
+  // Counted from the matching start date — before it nothing asks for work.
+  // Silent at zero, like every other block here.
+  const counts = useMemo(() => {
+    const unpaid = startDate
+      ? invoices.filter(i => !i.isDuplicate && !i.hasError &&
+          paidState(invoiceAsRow(i), invoicePayments, startDate).kind === 'unpaid').length
+      : 0
+    const dnLinks = deliveryLinksAsDn(deliveryLinks)
+    const openDn = deliveries.filter(n => isOpenDelivery(deliveryAsRow(n), dnLinks, startDate)).length
+    const invRows = invoices.map(invoiceAsRow)
+    const payRows = payments.map(paymentAsRow)
+    const stale = [...new Set(checks.map(c => c.supplier_id))]
+      .filter(id => statementState(id, checks, invRows, payRows).kind === 'stale').length
+    return { unpaid, openDn, stale }
+  }, [invoices, invoicePayments, startDate, deliveries, deliveryLinks, payments, checks])
+  const tiles = [
+    { key: 'unpaid', label: 'חשבוניות שלא שולמו', n: counts.unpaid, page: 'invoices', show: scope.payments },
+    { key: 'openDn', label: 'תעודות פתוחות', n: counts.openDn, page: 'delivery-notes', show: scope.deliveries },
+    { key: 'stale', label: 'כרטסות עם תנועות חדשות', n: counts.stale, page: 'reconciliation', show: scope.statements },
+  ].filter(t => t.show && t.n > 0 && tierAllows(t.page))
 
   const [showAllSuppliers, setShowAllSuppliers] = useState(false)
   const [showAllNotes, setShowAllNotes]         = useState(false)
@@ -199,9 +232,30 @@ export default function Home(props: HomeProps) {
           the one failure the system cannot report on any other screen. */}
       <ParkedDocuments />
 
+      {tiles.length > 0 && (
+        <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
+          {tiles.map(t => (
+            <button
+              key={t.key} type="button" onClick={() => onPageChange(t.page)}
+              className="bg-white rounded-2xl text-right px-4 py-3 flex items-center gap-3"
+              style={{ border: `1px solid ${BORDER}`, boxShadow: SHADOW, minHeight: '64px' }} {...rowHover}
+            >
+              <span className="text-2xl font-extrabold" style={{ color: 'var(--brand-primary)', fontVariantNumeric: 'tabular-nums' }}>{t.n}</span>
+              <span className="text-sm font-bold" style={{ color: '#1F2125' }}>{t.label}</span>
+              <ArrowLeft className="w-4 h-4 mr-auto" style={{ color: '#9CA3AF' }} />
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="grid gap-4 items-start lg:grid-cols-[minmax(0,1fr)_300px]">
         {/* ── The work ───────────────────────────────────────────────────── */}
         <div className="space-y-4 min-w-0">
+          <RecentDocuments
+            hideAmounts={false}
+            onOpen={d => (d.kind === 'delivery' ? onOpenDeliveryNote(d.id) : onOpenInvoice(d.id))}
+          />
+
           {workEmpty && (
             <div className="bg-white rounded-2xl text-center px-6 py-12" style={{ border: `1px solid ${BORDER}`, boxShadow: SHADOW }}>
               <p className="text-base font-extrabold" style={{ color: STATUS.green.fg }}>אין מה לטפל הבוקר</p>
