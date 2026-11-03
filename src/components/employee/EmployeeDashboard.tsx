@@ -7,7 +7,7 @@ import OrdersRail from '../pipeline/OrdersRail'
 import CustomerOrdersBook from '../pipeline/CustomerOrdersBook'
 import OrderForm from '../pipeline/OrderForm'
 import { FilterTabs } from '../ui/FilterTabs'
-import { useOrders, type ArrivalCandidate } from '../../hooks/useOrders'
+import { useOrders, upcomingOrders, type ArrivalCandidate } from '../../hooks/useOrders'
 import ArrivalChoice from '../pipeline/ArrivalChoice'
 import DeliveryPage from '../pipeline/DeliveryPage'
 import SupplierPicker from '../pipeline/SupplierPicker'
@@ -98,6 +98,8 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
   const [activeSection, setActiveSection] = useState<EmployeeSection>('invoices')
   const [showCapture, setShowCapture] = useState(false)
   const [newCustomerOrder, setNewCustomerOrder] = useState(false)
+  // DEMO (03.11): the upcoming supplier orders sit in the action row, folded by default.
+  const [upcomingOpen, setUpcomingOpen] = useState(false)
   // Folded on a tablet, remembered for the visit: a board she opened once should
   // not close itself behind her back on the next screen.
   const [boardOpen, setBoardOpen] = useState(
@@ -359,6 +361,19 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
           {/* DEMO (31.10): the orders board left the home screen; the one thing
               from it she needs here — taking a customer's order on the phone —
               stays as a button, with the supplier picked from the list. */}
+          {DEMO_MODE && (
+            <button
+              type="button"
+              aria-expanded={upcomingOpen}
+              onClick={() => setUpcomingOpen(!upcomingOpen)}
+              className="flex items-center gap-2 rounded-2xl font-bold"
+              style={{ minHeight: '52px', padding: '0 18px', background: upcomingOpen ? ACCENT_BG : 'white', color: '#374151', border: '1.5px solid #DEDFE5', fontSize: '15px', cursor: 'pointer', fontFamily: 'inherit' }}
+            >
+              <span aria-hidden style={{ fontSize: '11px', color: ACCENT, display: 'inline-block', transform: upcomingOpen ? 'rotate(-90deg)' : undefined, transition: 'transform .15s' }}>◀</span>
+              <Truck className="w-5 h-5" style={{ color: ACCENT }} />
+              הזמנות מספקים קרובות · {upcomingOrders(orders).length}
+            </button>
+          )}
           {DEMO_MODE && !newCustomerOrder && (
             <button
               onClick={() => setNewCustomerOrder(true)}
@@ -380,6 +395,14 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
             צלמי מסמך
           </button>
         </div>
+
+        {DEMO_MODE && upcomingOpen && (
+          <UpcomingOrders
+            orders={orders}
+            onLike={likeArrived}
+            onOpenSupplier={id => { setSelectedSupplierId(id); setUpcomingOpen(false); go('invoices') }}
+          />
+        )}
 
         {DEMO_MODE && newCustomerOrder && (
           <div className="mb-5">
@@ -408,13 +431,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
             orders={orders}
             value={selectedSupplierId}
             onChange={v => { setSelectedSupplierId(v); go('invoices') }}
-          >
-            <UpcomingOrders
-              orders={orders}
-              onLike={likeArrived}
-              onOpenSupplier={id => { setSelectedSupplierId(id); go('invoices') }}
-            />
-          </EmployeeSupplierPicker>
+          />
         )}
 
         {/* Supplier search */}

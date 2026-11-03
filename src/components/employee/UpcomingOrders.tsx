@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Truck, ThumbsUp, ChevronLeft } from 'lucide-react'
-import type { Order } from '../../hooks/useOrders'
+import { upcomingOrders, type Order } from '../../hooks/useOrders'
 
 // ── הזמנות מספקים קרובות — the employee's home (DEMO ONLY, 03.11.2026) ─────────
 //
@@ -33,8 +33,7 @@ export default function UpcomingOrders({ orders, onLike, onOpenSupplier }: {
   const [busy, setBusy] = useState<string | null>(null)
 
   const live = orders.filter(o => !o.cancelledAt)
-  const upcoming = live
-    .filter(o => !o.carriedBy && o.status !== 'order_arrived')
+  const upcoming = upcomingOrders(orders)
     .sort((a, b) => {
       const ea = isoOf(a.expectedDate), eb = isoOf(b.expectedDate)
       if (ea && eb && ea !== eb) return ea.localeCompare(eb)

@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect } from 'react'
 import { User, Phone, Mail, Hash, Tag, MessageSquare, FileText, Truck, RotateCcw, Plus, Search, Eye, ChevronRight, List, X } from 'lucide-react'
+import { SupplierInfoStrip } from '../shared/SupplierInfoStrip'
 import { useInvoices } from '../../hooks/useInvoices'
 import { useDeliveryNotes } from '../../hooks/useDeliveryNotes'
 import { useReturns } from '../../hooks/useReturns'
@@ -45,6 +46,7 @@ interface SupplierLike {
   email?: string
   hp?: string
   category?: string
+  paymentTerms?: string
   notes?: string
 }
 
@@ -641,7 +643,8 @@ export default function EmployeeSupplierView({ supplier, activeSection, onOpenPi
         />
       )}
 
-      {/* ── Contact details (always visible) ── */}
+      {/* Contact details — the manager's own strip (the owner, 03.11: same system). */}
+      {DEMO_MODE ? <SupplierInfoStrip supplier={supplier} /> : (
       <div className="bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: '#EEEEF2' }}>
         <div className="flex items-center gap-2 border-b" style={{ padding: '14px 24px', borderColor: '#EEEEF2', background: '#FAFAFC' }}>
           <h2 className="font-bold text-gray-800" style={{ fontSize: '15px' }}>פרטי קשר</h2>
@@ -691,6 +694,7 @@ export default function EmployeeSupplierView({ supplier, activeSection, onOpenPi
           </div>
         )}
       </div>
+      )}
 
       {DEMO_MODE && (
         <EmployeeSupplierTabs

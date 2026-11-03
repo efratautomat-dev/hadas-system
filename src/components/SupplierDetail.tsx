@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { ledgerRowProps, type OpenLedgerRow } from '../lib/ledgerOpen'
-import { FileText, CreditCard, Pencil, BookOpen, User, Phone, Mail, Hash, Tag, MessageSquare, Trash2, AlertCircle, AlertTriangle, Power, GitMerge, Truck, RotateCcw, Plus, PackageCheck, Printer } from 'lucide-react'
+import { SupplierInfoStrip } from './shared/SupplierInfoStrip'
+import { FileText, CreditCard, Pencil, BookOpen, Trash2, AlertCircle, AlertTriangle, Power, GitMerge, Truck, RotateCcw, Plus, PackageCheck, Printer } from 'lucide-react'
 import { useInvoices } from '../hooks/useInvoices'
 import { computedAmountNotes } from '../lib/computedAmount'
 import { useDeliveryLinks } from '../hooks/useDeliveryLinks'
@@ -593,39 +594,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
           between them) and four large money cards. The six section cards —
           the thing this screen exists for — started below the fold.
           Borrowed from the employee view: say it once, say it tightly. */}
-      <div className="bg-white rounded-2xl shadow-sm border" style={{ borderColor: '#E2E4E9', padding: '14px 18px' }}>
-        <div className="flex flex-wrap items-center" style={{ gap: '8px 26px' }}>
-          {[
-            { Icon: Hash,          label: 'ח.פ / ע.מ',   value: supplier.hp ?? '' },
-            { Icon: Tag,           label: 'קטגוריה',      value: supplier.category },
-            { Icon: User,          label: 'איש קשר',      value: supplier.contact },
-            { Icon: Phone,         label: 'טלפון',         value: supplier.phone },
-            { Icon: Mail,          label: 'מייל',          value: supplier.email ?? '' },
-            { Icon: CreditCard,    label: 'תנאי תשלום',   value: supplier.paymentTerms },
-          ].filter(f => (f.value ?? '').toString().trim()).map(({ Icon, label, value }) => (
-            <span key={label} className="inline-flex items-center gap-2" style={{ minWidth: 0 }}>
-              <Icon className="w-3.5 h-3.5 flex-shrink-0" style={{ color: '#9CA3AF' }} />
-              <span style={{ fontSize: '12px', color: '#9CA3AF' }}>{label}</span>
-              <span className="font-semibold truncate" style={{ fontSize: '14px', color: '#1F2937' }} title={String(value)}>
-                {value}
-              </span>
-            </span>
-          ))}
-          <span className="inline-flex items-center gap-2">
-            <span style={{ fontSize: '12px', color: '#9CA3AF' }}>מזהה</span>
-            <span className="font-semibold" style={{ fontSize: '13px', color: '#9CA3AF' }}>{supplier.id}</span>
-          </span>
-        </div>
-        {/* Notes only when there ARE notes — an empty labelled row is pure noise. */}
-        {supplier.notes?.trim() && (
-          <div className="flex items-start gap-2 mt-3 pt-3" style={{ borderTop: '1px solid #F1F2F4' }}>
-            <MessageSquare className="w-3.5 h-3.5 flex-shrink-0" style={{ color: '#9CA3AF', marginTop: '3px' }} />
-            <span className="text-right" style={{ fontSize: '13px', color: '#4B5563', whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>
-              {supplier.notes}
-            </span>
-          </div>
-        )}
-      </div>
+      <SupplierInfoStrip supplier={supplier} />
 
       {/* Money — one strip, not four big cards. The current balance keeps the
           emphasis; the opening balance rides along instead of on its own line. */}

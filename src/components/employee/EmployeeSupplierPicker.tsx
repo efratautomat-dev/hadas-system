@@ -26,14 +26,12 @@ const ACCENT = 'var(--brand-primary)'
 const ACCENT_BG = 'var(--brand-active-bg)'
 const FIRST = 12
 
-export default function EmployeeSupplierPicker({ suppliers, invoices, deliveryNotes, orders, value, onChange, children }: {
+export default function EmployeeSupplierPicker({ suppliers, invoices, deliveryNotes, orders, value, onChange }: {
   suppliers: { id: string; name: string; hp?: string }[]
   invoices: Invoice[]
   deliveryNotes: DeliveryNote[]
   /** Every order — only to flag suppliers with customer orders waiting. */
   orders: Order[]
-  /** Shown between the search box and the supplier list (the upcoming orders). */
-  children?: React.ReactNode
   value: string
   onChange: (supplierId: string) => void
 }) {
@@ -100,8 +98,6 @@ export default function EmployeeSupplierPicker({ suppliers, invoices, deliveryNo
         />
       </div>
 
-      {!value && children}
-
       {!value && (
         <div className="bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: '#EEEEF2' }}>
           <div className="border-b" style={{ padding: '12px 16px', borderColor: '#EEEEF2', background: '#FAFAFC' }}>
@@ -123,19 +119,16 @@ export default function EmployeeSupplierPicker({ suppliers, invoices, deliveryNo
                 <span title={d.title} style={{ width: 10, height: 10, borderRadius: 999, background: d.color, flex: 'none' }} />
                 <span style={{ minWidth: 0, flex: 1 }}>
                   <span className="block font-bold text-gray-800" style={{ fontSize: '14.5px' }}>{s.name}</span>
-                  <span className="block" style={{ fontSize: '12.5px', color: '#6B7280', marginTop: 2 }}>
-                    {line(s.id) || 'אין פעילות אחרונה'}
-                  </span>
+                  {/* The owner (03.11): no "last activity" line — the list's order
+                      already says that. The one thing worth a line is customer
+                      orders waiting at this supplier. */}
+                  {waiting.has(s.id) && (
+                    <span className="inline-flex items-center gap-1 font-bold" style={{ fontSize: '12.5px', color: STATUS.orange.fg, marginTop: 2 }}>
+                      <Users className="w-3.5 h-3.5" />
+                      קיימות הזמנות לקוחות
+                    </span>
+                  )}
                 </span>
-                {waiting.has(s.id) && (
-                  <span
-                    className="inline-flex items-center gap-1 rounded-full font-bold"
-                    style={{ flex: 'none', fontSize: '12px', padding: '3px 10px', background: STATUS.orange.bg, color: STATUS.orange.fg }}
-                  >
-                    <Users className="w-3.5 h-3.5" />
-                    קיימות הזמנות לקוחות
-                  </span>
-                )}
                 <ChevronLeft className="w-4 h-4" style={{ color: '#9CA3AF', flex: 'none' }} />
               </button>
             )

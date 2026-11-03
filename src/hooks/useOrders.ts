@@ -73,6 +73,10 @@ export interface Order {
 export const isWaitingCustomerOrder = (o: Order) =>
   !!o.customerName && !o.cancelledAt && o.customerStatus !== 'customer_delivered'
 
+/** Supplier orders still on their way — the employee's "upcoming" list and its count. */
+export const upcomingOrders = (orders: Order[]) =>
+  orders.filter(o => !o.cancelledAt && !o.carriedBy && o.status !== 'order_arrived')
+
 export function useOrders() {
   const [data, setData]       = useState<Order[]>([])
   const [loading, setLoading] = useState(true)
