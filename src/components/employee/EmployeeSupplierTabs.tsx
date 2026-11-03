@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronDown, Eye, Plus, Search } from 'lucide-react'
+import { ChevronDown, Eye, Plus, Search, Users } from 'lucide-react'
 import { StatusBadge } from '../StatusBadge'
 import CustomerOrdersBook from '../pipeline/CustomerOrdersBook'
 import { RecordNotesThread } from '../shared/RecordNotesThread'
@@ -9,7 +9,8 @@ import { invoiceStatusKey } from '../../lib/invoiceStatus'
 import { newestFirst, enteredAt } from '../../lib/recency'
 import { STATUS } from '../../theme/status'
 import type { Invoice, DeliveryNote } from '../../data/mockData'
-import type { Order, CustomerStatus } from '../../hooks/useOrders'
+import { isWaitingCustomerOrder, type Order, type CustomerStatus } from '../../hooks/useOrders'
+import { LikeButton } from './UpcomingOrders'
 import type { ReturnEntry } from '../../hooks/useReturns'
 
 // ── The employee's supplier card, as five tabs (DEMO ONLY, 31.10.2026) ───────
@@ -197,6 +198,7 @@ export default function EmployeeSupplierTabs(p: EmployeeSupplierTabsProps) {
   const arrivedOrders = supplierOrders.filter(o => o.status === 'order_arrived')
     .sort((a, b) => (b.arrivedAt || b.isoDate || '').localeCompare(a.arrivedAt || a.isoDate || ''))
   const customerOrders = p.orders.filter(o => !!o.customerName)
+  const waitingCustomers = customerOrders.filter(isWaitingCustomerOrder).length
   const orderOfNote = (noteId: string) =>
     p.orders.find(o => o.deliveryNoteId === noteId && !o.customerName) ?? p.orders.find(o => o.deliveryNoteId === noteId)
 
@@ -216,7 +218,7 @@ export default function EmployeeSupplierTabs(p: EmployeeSupplierTabsProps) {
     ['invoices', 'חשבוניות', invoices.length],
     ['deliveries', 'תעודות משלוח', deliveries.length],
     ['supplierOrders', 'הזמנות מספקים', openOrders.length],
-    ['customerOrders', 'הזמנות לקוחות', customerOrders.filter(o => !o.cancelledAt && o.customerStatus !== 'customer_delivered').length],
+    ['customerOrders', 'הזמנות לקוחות', waitingCustomers],
     ['returns', 'זיכויים וחזרות', returnsAndCredits.length],
   ]
 
@@ -235,6 +237,24 @@ export default function EmployeeSupplierTabs(p: EmployeeSupplierTabsProps) {
           <TabButton key={k} label={label} count={n} selected={tab === k} onClick={() => { onTab(k); setOpenKey(null) }} />
         ))}
       </div>
+
+      {/* The owner (03.11): a small banner so she knows to look in before she
+          goes hunting — by supplier only, not tied to a particular order. */}
+      {waitingCustomers > 0 && tab !== 'customerOrders' && (
+        <button
+          type="button"
+          onClick={() => { onTab('customerOrders'); setOpenKey(null) }}
+          className="w-full flex items-center gap-2 rounded-xl text-right font-bold"
+          style={{
+            minHeight: MIN, padding: '8px 14px', fontFamily: 'inherit', fontSize: '13.5px', cursor: 'pointer',
+            background: STATUS.orange.bg, color: STATUS.orange.fg, border: `1px solid ${STATUS.orange.fg}33`,
+          }}
+        >
+          <Users className="w-4 h-4" style={{ flex: 'none' }} />
+          <span style={{ flex: 1 }}>שימי לב: {waitingCustomers === 1 ? 'הזמנת לקוחה ממתינה' : `${waitingCustomers} הזמנות לקוחות ממתינות`}</span>
+          <span style={{ fontWeight: 500 }}>לצפייה ←</span>
+        </button>
+      )}
 
       {action && <div className="flex justify-end">{action}</div>}
       {p.children}
@@ -322,7 +342,7 @@ export default function EmployeeSupplierTabs(p: EmployeeSupplierTabsProps) {
       {tab === 'supplierOrders' && (
         <div className="bg-white rounded-2xl border overflow-hidden" style={{ borderColor: HAIR }}>
           <Chips value={orderView} onChange={v => { setOrderView(v); setOpenKey(null) }}
-            items={[['open', 'בדרך', openOrders.length], ['arrived', 'הגיעו', arrivedOrders.length]]} />
+            items={[['open', 'בדרך', openOrders.length], ['arrived', 'הזמנות שהגיעו', arrivedOrders.length]]} />
           {(orderView === 'open' ? openOrders : arrivedOrders).length === 0 && (
             <Empty text={orderView === 'open' ? 'אין הזמנות פתוחות לספק זה' : 'עוד לא הגיעו הזמנות'} />
           )}
@@ -341,12 +361,11 @@ export default function EmployeeSupplierTabs(p: EmployeeSupplierTabsProps) {
                   `הוזמן ${o.date}`, o.expectedDate && `צפי ${o.expectedDate}`,
                   riders.length > 0 && `עבור ${riders.map(c => c.customerName).join(', ')}`,
                 ].filter(Boolean).join(' · ')}
-                badge={<StatusBadge status={o.status} />}
+                badge={o.status !== 'order_arrived' && p.onArriveOrder
+                  ? <LikeButton onClick={() => p.onArriveOrder!(o.id)} />
+                  : <StatusBadge status={o.status} />}
               >
                 <div className="flex gap-2 flex-wrap">
-                  {o.status !== 'order_arrived' && p.onArriveOrder && (
-                    <ActionButton primary onClick={() => p.onArriveOrder!(o.id)}>הסחורה הגיעה</ActionButton>
-                  )}
                   {hasGoods && <ActionButton onClick={() => p.onOpenDelivery?.(note!.id)}>תעודת משלוח ←</ActionButton>}
                   {riders.length > 0 && <ActionButton onClick={() => onTab('customerOrders')}>להזמנות הלקוחות ←</ActionButton>}
                 </div>

@@ -64,6 +64,15 @@ export interface Order {
   carriedBy?: string | null
 }
 
+/**
+ * A customer order still waiting for its customer — not delivered to her, not
+ * crossed out. The owner (03.11): a supplier with any of these is flagged in the
+ * employee's supplier list and on the supplier's page. By supplier only — no
+ * attempt to tie it to a particular supplier order.
+ */
+export const isWaitingCustomerOrder = (o: Order) =>
+  !!o.customerName && !o.cancelledAt && o.customerStatus !== 'customer_delivered'
+
 export function useOrders() {
   const [data, setData]       = useState<Order[]>([])
   const [loading, setLoading] = useState(true)

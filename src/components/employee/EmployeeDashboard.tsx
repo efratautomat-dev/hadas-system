@@ -21,6 +21,7 @@ import { useSuppliers } from '../../hooks/useSuppliers'
 import { tierAllows } from '../../lib/tiers'
 import EmployeeSupplierView, { type EmployeeSection } from './EmployeeSupplierView'
 import EmployeeSupplierPicker from './EmployeeSupplierPicker'
+import UpcomingOrders from './UpcomingOrders'
 import { DEMO_MODE } from '../../lib/demo'
 
 // Time-based greeting WITHOUT a name (managers' header says "בוקר טוב הדס";
@@ -85,6 +86,13 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
     // Same as the manager's board: arrival opens the chain rather than leaving the
     // employee to go looking for what the order became.
     if (res.deliveryNoteId) { await reloadNotes(); setOpenNoteId(res.deliveryNoteId) }
+  }
+  // DEMO (03.11): the 👍 on an upcoming order — mark it arrived and let it leave
+  // the list, without opening the delivery page over what she was doing. Only a
+  // supplier with deliveries already waiting stops to ask which one it was.
+  const likeArrived = async (id: string) => {
+    const res = await markArrived(id, false)
+    if (res.needsChoice) setArrival({ orderId: id, partial: false, candidates: res.candidates ?? [] })
   }
   const [selectedSupplierId, setSelectedSupplierId] = useState('')
   const [activeSection, setActiveSection] = useState<EmployeeSection>('invoices')
@@ -397,9 +405,16 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
             suppliers={suppliers.map(s => ({ id: s.id, name: s.name, hp: (s as { hp?: string }).hp }))}
             invoices={allInv}
             deliveryNotes={allNotes}
+            orders={orders}
             value={selectedSupplierId}
             onChange={v => { setSelectedSupplierId(v); go('invoices') }}
-          />
+          >
+            <UpcomingOrders
+              orders={orders}
+              onLike={likeArrived}
+              onOpenSupplier={id => { setSelectedSupplierId(id); go('invoices') }}
+            />
+          </EmployeeSupplierPicker>
         )}
 
         {/* Supplier search */}
@@ -484,7 +499,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
             onOpenPipeline={setOpenNoteId}
             userEmail={userEmail}
             onFullPage={setFullPage}
-            onArriveOrder={DEMO_MODE ? id => { void arrive(id, false) } : undefined}
+            onArriveOrder={DEMO_MODE ? id => { void likeArrived(id) } : undefined}
             />
           </div>
         ) : DEMO_MODE ? null : (

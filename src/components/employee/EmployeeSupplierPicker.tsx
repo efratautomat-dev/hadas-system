@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Search, ChevronLeft } from 'lucide-react'
+import { Search, ChevronLeft, Users } from 'lucide-react'
 import { SearchableSelect } from '../SearchableSelect'
 import { supabase } from '../../lib/supabase'
 import { useRecordNotes } from '../../hooks/useRecordNotes'
@@ -7,6 +7,8 @@ import { supplierAttention, ATTENTION_COLOR } from '../../lib/supplierAttention'
 import { pendingPairCount } from '../../lib/deliveryPairs'
 import { lastActivityBySupplier, byLastActivity, activityWhen } from '../../lib/supplierActivity'
 import type { Invoice, DeliveryNote } from '../../data/mockData'
+import { isWaitingCustomerOrder, type Order } from '../../hooks/useOrders'
+import { STATUS } from '../../theme/status'
 
 // ── Supplier search, ordered by what happened last (DEMO ONLY, 31.10.2026) ───
 //
@@ -24,10 +26,14 @@ const ACCENT = 'var(--brand-primary)'
 const ACCENT_BG = 'var(--brand-active-bg)'
 const FIRST = 12
 
-export default function EmployeeSupplierPicker({ suppliers, invoices, deliveryNotes, value, onChange }: {
+export default function EmployeeSupplierPicker({ suppliers, invoices, deliveryNotes, orders, value, onChange, children }: {
   suppliers: { id: string; name: string; hp?: string }[]
   invoices: Invoice[]
   deliveryNotes: DeliveryNote[]
+  /** Every order — only to flag suppliers with customer orders waiting. */
+  orders: Order[]
+  /** Shown between the search box and the supplier list (the upcoming orders). */
+  children?: React.ReactNode
   value: string
   onChange: (supplierId: string) => void
 }) {
@@ -61,6 +67,12 @@ export default function EmployeeSupplierPicker({ suppliers, invoices, deliveryNo
   }
 
   const listed = showAll ? ordered : ordered.slice(0, FIRST)
+  // The owner (03.11): "לספק זה קיימות הזמנות מלקוחות" — by supplier only.
+  const waiting = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const o of orders) if (isWaitingCustomerOrder(o)) m.set(o.supplierId, (m.get(o.supplierId) ?? 0) + 1)
+    return m
+  }, [orders])
 
   return (
     <>
@@ -88,6 +100,8 @@ export default function EmployeeSupplierPicker({ suppliers, invoices, deliveryNo
         />
       </div>
 
+      {!value && children}
+
       {!value && (
         <div className="bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: '#EEEEF2' }}>
           <div className="border-b" style={{ padding: '12px 16px', borderColor: '#EEEEF2', background: '#FAFAFC' }}>
@@ -113,6 +127,15 @@ export default function EmployeeSupplierPicker({ suppliers, invoices, deliveryNo
                     {line(s.id) || 'אין פעילות אחרונה'}
                   </span>
                 </span>
+                {waiting.has(s.id) && (
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full font-bold"
+                    style={{ flex: 'none', fontSize: '12px', padding: '3px 10px', background: STATUS.orange.bg, color: STATUS.orange.fg }}
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    קיימות הזמנות לקוחות
+                  </span>
+                )}
                 <ChevronLeft className="w-4 h-4" style={{ color: '#9CA3AF', flex: 'none' }} />
               </button>
             )
