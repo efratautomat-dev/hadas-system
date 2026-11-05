@@ -115,22 +115,6 @@ interface Props {
 // invoiceStatusStyle removed: it keyed on the STORED vocabulary (ממתין/שולם/בטיפול),
 // which the derived status never produces. Rendering now goes through StatusBadge.
 
-// Returns carry a MIXED vocabulary — the UI writes אושר/בטיפול/נדחה while ingest
-// closes a matched return with הסתיים (see docs/07-OPEN-ISSUES). Both are live,
-// so every value is listed and anything unknown falls through to gray.
-const statementStatusStyle: Record<string, { background: string; color: string }> = {
-  matched:       { background: '#DCFCE7', color: '#166534' },
-  mismatch:      { background: '#FEE2E2', color: '#DC2626' },
-  pending:       { background: '#DBEAFE', color: '#1E40AF' },
-  investigating: { background: '#FEF9C3', color: '#A16207' },
-  needs_review:  { background: '#FEF9C3', color: '#A16207' },
-}
-
-const STATEMENT_STATUS_HE: Record<string, string> = {
-  matched: 'תואם', mismatch: 'אי-התאמה', pending: 'חדש',
-  investigating: 'בבדיקה', needs_review: 'בבדיקה',
-}
-
 function formatILS(n: number | null | undefined) {
   return '₪' + (n ?? 0).toLocaleString('he-IL')
 }
@@ -639,32 +623,25 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
             <div style={{ overflowX: 'auto' }}>
               <div
                 className="grid border-b font-semibold text-gray-400 uppercase tracking-wider"
-                style={{ gridTemplateColumns: '100px 1fr 1fr 1fr 110px', borderColor: '#E2E4E9', fontSize: '11px', minWidth: '560px', padding: '10px 16px' }}
+                style={{ gridTemplateColumns: '100px 1fr 1fr 1fr', borderColor: '#E2E4E9', fontSize: '11px', minWidth: '460px', padding: '10px 16px' }}
               >
                 <span className="text-right">חודש</span>
                 <span className="text-center">היתרה שלנו</span>
                 <span className="text-center">יתרת הספק</span>
                 <span className="text-center">הפרש</span>
-                <span className="text-center">סטטוס</span>
               </div>
               {statements.map((s) => {
-                const st = statementStatusStyle[s.status] ?? { background: '#F3F4F6', color: '#6B7280' }
-                // Our side of the comparison is the ledger AS IT IS NOW.
+                // Our side of the comparison is the ledger AS IT IS NOW. No status
+                // column (05.11 §32) — her own check is the panel above.
                 const liveBalance = ledgerResult.closingBalance
                 const liveDiff = s.vendor_balance == null ? 0 : liveBalance - s.vendor_balance
-                // The verdict follows the LIVE diff — a row must never read "תואם"
-                // next to a gap. Workflow states (pending/investigating) are the
-                // manager's and are left as they are.
-                const liveStatus = (s.status === 'matched' || s.status === 'mismatch')
-                  ? (s.vendor_balance != null && Math.abs(liveDiff) > 0.005 ? 'mismatch' : 'matched')
-                  : s.status
                 return (
                   <div
                     key={s.id}
                     className="grid items-center"
                     onClick={onOpenStatement ? () => onOpenStatement(s.id) : undefined}
                     title={onOpenStatement ? 'פתיחת הכרטסת וההתאמה' : undefined}
-                    style={{ gridTemplateColumns: '100px 1fr 1fr 1fr 110px', minWidth: '560px', borderBottom: '1px solid #E2E4E9', minHeight: '56px', padding: '12px 16px', cursor: onOpenStatement ? 'pointer' : undefined }}
+                    style={{ gridTemplateColumns: '100px 1fr 1fr 1fr', minWidth: '460px', borderBottom: '1px solid #E2E4E9', minHeight: '56px', padding: '12px 16px', cursor: onOpenStatement ? 'pointer' : undefined }}
                   >
                     <span className="text-right text-gray-600 font-medium" style={{ fontSize: '13px' }}>{s.month}</span>
                     {/* LIVE balance, not the stored our_balance column — the stored
@@ -679,11 +656,6 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
                       style={{ fontSize: fs('15px', '14px'), color: Math.abs(liveDiff) > 0.005 ? '#DC2626' : '#166534' }}
                     >
                       {formatILS(liveDiff)}
-                    </span>
-                    <span className="text-center">
-                      <span className="rounded-lg font-bold" style={{ fontSize: '12px', padding: '4px 10px', ...(statementStatusStyle[liveStatus] ?? st) }}>
-                        {STATEMENT_STATUS_HE[liveStatus] ?? liveStatus}
-                      </span>
                     </span>
                   </div>
                 )

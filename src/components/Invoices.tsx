@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react'
-import { FileText, Search, ChevronRight, ChevronDown, ExternalLink, Eye, Save, AlertTriangle, X, Trash2, Wallet, CheckCircle, Clock, RotateCcw, FolderOpen, StickyNote, Pencil } from 'lucide-react'
+import { FileText, Search, ChevronRight, ChevronDown, ExternalLink, Eye, Save, AlertTriangle, X, Trash2, Wallet, CheckCircle, Copy, RotateCcw, FolderOpen, StickyNote, Pencil } from 'lucide-react'
 import { type Invoice, type Alert, type PipelineStage } from '../data/mockData'
 import { useInvoices } from '../hooks/useInvoices'
 import { useDeliveryNotes } from '../hooks/useDeliveryNotes'
@@ -8,7 +8,6 @@ import { useSuppliers } from '../hooks/useSuppliers'
 import { useCategories } from '../hooks/useCategories'
 import { PdfPreviewButton, PdfPreviewModal, DocumentBody } from './PdfPreviewModal'
 import { SearchableSelect } from './SearchableSelect'
-import { StatusBadge } from './StatusBadge'
 import { FilterTabs } from './ui/FilterTabs'
 import { Button } from './ui/Button'
 import { CopyButton } from './ui/CopyButton'
@@ -17,7 +16,7 @@ import { externalLinkProps } from '../lib/native'
 import { tableWrap, tableHeadRow, tableHeadCell, tableRow, TABLE_HOVER } from './ui/tableStyles'
 import { SummaryCards } from './ui/SummaryCards'
 import { STATUS } from '../theme/status'
-import { STATUS_TRANSFERRED, STATUS_REVIEW, STATUS_WAITING, deriveInvoiceStatus, INVOICE_STATUS_INTERNAL } from '../lib/invoiceStatus'
+import { STATUS_TRANSFERRED, STATUS_REVIEW, STATUS_WAITING, deriveInvoiceStatus } from '../lib/invoiceStatus'
 import { isCreditInvoice, applyCreditSign, convertInvoice } from '../lib/creditNote'
 import { tierAllows } from '../lib/tiers'
 import { useNotesTarget } from '../lib/notesTargetContext'
@@ -373,11 +372,11 @@ function withAmounts(inv: Invoice, edited: EditedAmount | null = null): Invoice 
 }
 
 export function InvoiceDetail({
-  invoice, derivedStatus, onBack, onSave, onSaveNotes, onOpenSupplier, onDelete,
+  invoice, onBack, onSave, onSaveNotes, onOpenSupplier, onDelete,
   needsReviewConfirm = false, onMarkReviewed,
   pipelineStage, onOpenPipeline, onOpenPipelineView, onSaveLineItems,
 }: {
-  invoice: Invoice; derivedStatus: string; onBack: () => void; onSave: (inv: Invoice) => void
+  invoice: Invoice; /** No longer displayed (05.11: no status labels). */ derivedStatus?: string; onBack: () => void; onSave: (inv: Invoice) => void
   /** Save ONLY the note, without leaving the screen. `onSave` navigates away —
    *  correct for "שמור", wrong for jotting a line and carrying on reading. */
   onSaveNotes?: (id: string, notes: string) => Promise<void>
@@ -544,7 +543,6 @@ export function InvoiceDetail({
   }
 
   const total = (Number(form.amountBeforeVat) || 0) + (Number(form.vat) || 0)
-  const internalStatus = INVOICE_STATUS_INTERNAL[derivedStatus] ?? derivedStatus
 
   // Two-pane document view: the scan on the RIGHT, every field on the LEFT.
   // `dir="rtl"` already lays flex children right-to-left, so the document simply
@@ -768,7 +766,7 @@ export function InvoiceDetail({
             • "מזהה מייל" / "תאריך העלאה" — no DB column at all; useInvoices
               fills them with a constant '', so they were empty boxes on every
               invoice, always. */}
-        <Group id="source" title="מקור וסטטוס" defaultOpen={false}>
+        <Group id="source" title="מקור" defaultOpen={false}>
           <Row2>
             <TInput label="שם השולח" value={form.senderName} onChange={set('senderName')} />
             <TInput label="כתובת מייל שולח" value={form.senderEmail} onChange={set('senderEmail')} type="email" />
@@ -776,12 +774,8 @@ export function InvoiceDetail({
           <TInput label="נושא המייל" value={form.emailSubject ?? ''} readOnly />
           <Row2>
             <TInput label="תאריך ושעת קבלת מייל" value={form.emailReceivedAt} onChange={set('emailReceivedAt')} type="datetime-local" />
-            <div>
-              {/* Status is derived (transferred → under review → waiting), not
-                  manually editable — shown read-only as a badge. */}
-              <Lbl t="סטטוס טיפול" />
-              <StatusBadge status={internalStatus} style={{ fontSize: '13px', fontWeight: 700, padding: '7px 14px', borderRadius: '10px' }} />
-            </div>
+            {/* No status label (owner, 05.11: status labels only on customer orders). */}
+            <div />
           </Row2>
           <Row2>
             <TSelect label="איכות פענוח" value={form.decodeQuality} onChange={set('decodeQuality')} options={QUALITIES} />
@@ -981,7 +975,6 @@ export function InvoiceDetail({
             display: 'flex', alignItems: 'center', gap: '10px',
             justifyContent: isWide ? 'center' : 'flex-start',
           }}>
-            <StatusBadge status={internalStatus} style={{ fontWeight: 600, padding: '4px 12px' }} />
             {/* Headline is the SUPPLIER's invoice number — that's what the owner
                 matches against the paper document. The system id stays visible
                 next to it, in a lighter weight, for support/lookup. */}
@@ -1594,14 +1587,7 @@ function InvoicesScreen({
   const preCount = invoices.filter(i => payStateOf.get(i.id)?.kind === 'pre_tracking').length
   const supplierName = (id: unknown) => suppliersData.find(sp => sp.id === String(id ?? ''))?.name ?? ''
 
-  const counts = invoices.reduce(
-    (acc, inv) => {
-      const s = statusFor(inv)
-      acc[s] = (acc[s] ?? 0) + 1
-      return acc
-    },
-    {} as Record<string, number>,
-  )
+
   // Exclude possible-duplicate invoices from the headline total so a flagged
   // duplicate can't double-count the amount. Credit notes (negative) still net in.
   const total = invoices
@@ -1715,9 +1701,8 @@ function InvoicesScreen({
       {/* Stats */}
       <SummaryCards items={[
         { label: 'סה"כ סכום',        value: formatILS(total),                       Icon: Wallet,      tone: 'brand' },
-        { label: STATUS_TRANSFERRED, value: String(counts[STATUS_TRANSFERRED] ?? 0), Icon: CheckCircle, tone: 'green' },
-        { label: STATUS_REVIEW,      value: String(counts[STATUS_REVIEW] ?? 0),      Icon: Eye,         tone: 'orange' },
-        { label: STATUS_WAITING,     value: String(counts[STATUS_WAITING] ?? 0),     Icon: Clock,       tone: 'yellow' },
+        { label: 'חשבוניות',          value: String(invoices.length),                Icon: FileText,    tone: 'neutral' },
+        { label: 'כפילויות',          value: String(dupCount),                       Icon: Copy,        tone: 'orange' },
       ]} />
 
       {/* Filters + Search — side by side only where both actually fit. Below that
@@ -1732,7 +1717,7 @@ function InvoicesScreen({
         }}
       >
         <FilterTabs
-          tabs={(['all', 'כפילויות', STATUS_TRANSFERRED, STATUS_REVIEW, STATUS_WAITING] as Filter[])
+          tabs={(['all', 'כפילויות'] as Filter[])
             .map(f => ({
               key: f,
               label: f === 'all' ? 'הכל' : f,
@@ -1807,18 +1792,16 @@ function InvoicesScreen({
               {!isMobile && !isTablet && <span style={tableHeadCell}>קטגוריה</span>}
               {showNoteCol && <span style={tableHeadCell}>תעודת משלוח</span>}
               <span style={tableHeadCell}>סכום</span>
-              <span className="text-center" style={tableHeadCell}>סטטוס</span>
+              <span className="text-center" style={tableHeadCell}>&nbsp;</span>
               {showPayCol && <span style={tableHeadCell}>תשלום</span>}
             </div>
 
             {/* Data rows */}
             {filtered.map((inv, index) => {
-              const invStatus = statusFor(inv)
               const lowConf   = isLowConfidence(inv)
               const flags = [
                 inv.isDuplicate      && { label: 'כפילות',       bg: '#FEF3C7', color: '#92400E' },
                 inv.hasError         && { label: 'שגיאה',         bg: '#FEE2E2', color: '#DC2626' },
-                inv.sentToAccountant && { label: 'הועבר לרו״ח', bg: '#F0FDF4', color: '#166534' },
               ].filter(Boolean) as { label: string; bg: string; color: string }[]
               const payState = payStateOf.get(inv.id)
               const pre = payState?.kind === 'pre_tracking'
@@ -1953,14 +1936,9 @@ function InvoicesScreen({
                     {formatILS(inv.amount)}
                   </span>
 
-                  {/* Col 5: סטטוס. The accounting status is unchanged; a flagged
-                      supplier adds an informational "בהסדר" tag beside it (never
-                      replaces the status, never affects filters/counts). */}
+                  {/* Col 5: tags only. No status label (owner, 05.11); a flagged
+                      supplier keeps its informational "בהסדר" tag. */}
                   <div className="flex justify-center items-center gap-1.5 flex-wrap">
-                    <StatusBadge
-                      status={INVOICE_STATUS_INTERNAL[invStatus] ?? invStatus}
-                      style={{ fontWeight: 700, padding: '4px 10px' }}
-                    />
                     {isArrangement(inv) && (
                       <span
                         title="ספק בהסדר תשלום (מידע בלבד — אינו משנה את סטטוס החשבונית)"
@@ -2090,7 +2068,6 @@ function InvoicesScreen({
                 { label: 'מס׳ פנימי',        a: dupModal.invoice.id,            b: dupModal.pair.id },
                 { label: 'תאריך',             a: dupModal.invoice.date,          b: dupModal.pair.date },
                 { label: 'סכום',              a: formatILS(dupModal.invoice.amount), b: formatILS(dupModal.pair.amount) },
-                { label: 'סטטוס',             a: dupModal.invoice.status,        b: dupModal.pair.status },
                 { label: 'שולח',              a: dupModal.invoice.senderName,    b: dupModal.pair.senderName },
                 { label: 'תאריך העלאה',       a: dupModal.invoice.uploadDate,    b: dupModal.pair.uploadDate },
               ] as { label: string; a: string; b: string }[]).map(({ label, a, b }) => {
@@ -2180,7 +2157,8 @@ function PipelineRow({ stage, onOpen, onView }: {
       <Lbl t="סחורה" />
       {stage ? (
         <div className="flex items-center gap-2 flex-wrap">
-          <StatusBadge status={stage} />
+          {/* No stage label (05.11) — only the fact that a chain exists. */}
+          <span style={{ fontSize: '13px', color: '#374151' }}>מקושרת לסחורה.</span>
           {onView && (
             <button
               onClick={onView}

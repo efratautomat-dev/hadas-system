@@ -28,7 +28,7 @@ import type { Order } from '../hooks/useOrders'
 import type { VendorStatement } from '../hooks/useStatements'
 import type { RecordNote, RecordType } from '../hooks/useRecordNotes'
 import type { NoteOpenIntent } from './noteSources'
-import { paidState, isOpenDelivery, type InvoicePaymentLink, type DnLink } from './matching'
+import { paidState, type InvoicePaymentLink, type DnLink } from './matching'
 import { isoToDisplay } from './dates'
 
 type Row = Record<string, unknown>
@@ -312,7 +312,6 @@ export function buildSupplierTimeline(input: TimelineInput): TimelineRow[] {
   }
 
   // ── Money rows — exactly the engine's, in its order ────────────────────────
-  const dnLinks = deliveryLinksAsDn(deliveryLinks)
   ledgerRows.forEach((r, seq) => {
     const money: TimelineMoney = {
       debit: r.debit, credit: r.credit, balance: r.balance, movement: r.movement,
@@ -366,8 +365,9 @@ export function buildSupplierTimeline(input: TimelineInput): TimelineRow[] {
     const extra: string[] = []
     if (inv && !isCredit) {
       const st = paidState(invoiceAsRow(inv), invoicePayments, startDate)
+      // Paid / before-tracking are facts the owner kept (05.11 §12–13); "not yet
+      // paid" was a status line and went with the others (§32).
       if (st.kind === 'paid') extra.push(`שולמה ע״י ${st.paymentIds.join(', ')}`)
-      else if (st.kind === 'unpaid' && startDate) extra.push('טרם שולמה')
       else if (st.kind === 'pre_tracking') extra.push('לפני תחילת המעקב')
     }
     const dns = [...(dnForInv.get(r.id) ?? [])]
@@ -402,8 +402,6 @@ export function buildSupplierTimeline(input: TimelineInput): TimelineRow[] {
     const invs = [...(invForDn.get(n.id) ?? [])]
     const extra: string[] = []
     if (invs.length) extra.push(`קושרה ${invs.length > 1 ? 'לחשבוניות' : 'לחשבונית'} ${invs.map(invNo).join(', ')}`)
-    else if (isOpenDelivery(deliveryAsRow(n), dnLinks, startDate)) extra.push('פתוחה · ממתינה לחשבונית')
-    if (n.receiptSettledAt) extra.push('נסגרה בקבלה')
     const details: [string, string][] = [
       ['מספר תעודה', n.noteNumber || '—'],
       ['תאריך', n.isoDate ? isoToDisplay(n.isoDate) : 'ללא תאריך'],
@@ -429,11 +427,9 @@ export function buildSupplierTimeline(input: TimelineInput): TimelineRow[] {
     const extra: string[] = []
     if (ex?.creditInvoiceId) extra.push(`זוכתה בזיכוי ${invNo(ex.creditInvoiceId)}`)
     else if (r.supplierCreditNoteNumber) extra.push(`זיכוי ספק ${r.supplierCreditNoteNumber}`)
-    else extra.push('ממתינה לזיכוי')
     const details: [string, string][] = [
       ['תאריך', r.dateIso ? isoToDisplay(r.dateIso) : 'ללא תאריך'],
       ['סיבה', r.reason || '—'],
-      ['סטטוס', r.status || '—'],
     ]
     if (r.amount) details.push(['סכום', ils(r.amount)])
     out.push({

@@ -4,7 +4,8 @@ export interface ReturnPDFData {
   id: string
   date: string           // DD/MM/YYYY
   dateIso: string        // YYYY-MM-DD
-  status: string
+  /** Not printed (owner, 05.11: no status labels). */
+  status?: string
   amount: number
   reason: string
   detail: string
@@ -16,16 +17,9 @@ export interface ReturnPDFData {
   supplierPhone?: string
 }
 
-const STATUS_STYLE: Record<string, { bg: string; color: string }> = {
-  'אושר':   { bg: '#DCFCE7', color: '#166534' },
-  'בטיפול': { bg: '#FEF3C7', color: '#D97706' },
-  'נדחה':   { bg: '#FEE2E2', color: '#DC2626' },
-}
-
 export function printReturnPDF(data: ReturnPDFData): void {
   const logoUrl = getPdfLogoUrl()
   const today   = todayHebrew()
-  const st      = STATUS_STYLE[data.status] ?? { bg: '#F3F4F6', color: '#6B7280' }
   const title   = `חזרה-${data.id}-${data.dateIso}`
 
   const html = `<!DOCTYPE html>
@@ -61,12 +55,7 @@ export function printReturnPDF(data: ReturnPDFData): void {
         <p class="lbl">תאריך</p>
         <p class="val">${escHtml(data.date)}</p>
       </div>
-      <div>
-        <p class="lbl">סטטוס</p>
-        <span style="display:inline-block;padding:3px 10px;border-radius:7px;font-size:12px;font-weight:700;background:${st.bg};color:${st.color}">
-          ${escHtml(data.status)}
-        </span>
-      </div>
+      <div></div>
     </div>
   </div>
 
