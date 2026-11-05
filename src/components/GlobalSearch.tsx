@@ -1,0 +1,282 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Search, X, Users, FileText, ClipboardList, CreditCard, BookOpen, Truck, RotateCcw, MessageSquare } from 'lucide-react'
+import { useSuppliers } from '../hooks/useSuppliers'
+import { useInvoices } from '../hooks/useInvoices'
+import { useDeliveryNotes } from '../hooks/useDeliveryNotes'
+import { usePayments } from '../hooks/usePayments'
+import { useStatements } from '../hooks/useStatements'
+import { useOrders } from '../hooks/useOrders'
+import { useReturns } from '../hooks/useReturns'
+import { useOpenNotes } from '../hooks/useOpenNotes'
+import { tierAllows } from '../lib/tiers'
+
+// ── חיפוש כללי (05.11, item 39) ──────────────────────────────────────────────
+//
+// One box for "where is that thing": a supplier by name / ח.פ / another spelling,
+// a document by its number, an order by what was ordered or for whom, and — for
+// the manager — the open notes by their words. Every result opens the record
+// itself, never a list.
+//
+// The data hooks mount only while the overlay is open, so the header costs
+// nothing until someone actually searches.
+//
+// ⚠️ Employee mode never shows a figure. Her reads come through the `_v` views,
+// which already null the money — but a result row is not the place to find out
+// whether a field happened to be masked. Amounts are simply not rendered.
+
+export type SearchTarget =
+  | { kind: 'supplier'; id: string }
+  | { kind: 'invoice'; id: string; supplierId: string }
+  | { kind: 'delivery'; id: string; supplierId: string }
+  | { kind: 'payment'; id: string }
+  | { kind: 'statement'; id: string }
+  | { kind: 'order'; id: string; supplierId: string; deliveryNoteId: string | null }
+  | { kind: 'return'; id: string }
+  | { kind: 'note'; open: { page: string; [k: string]: string | undefined } }
+
+interface Result {
+  key: string
+  title: string
+  sub: string
+  target: SearchTarget
+}
+
+interface Group {
+  id: string
+  label: string
+  Icon: typeof Search
+  page: string
+  items: Result[]
+}
+
+const MAX_PER_GROUP = 6
+
+/** Lowercase, no gershayim/quotes. */
+function normText(v: unknown): string {
+  return String(v ?? '').toLowerCase().replace(/[״"'׳`]/g, '').replace(/\s+/g, ' ').trim()
+}
+/** For numbers: also drop spaces, dashes, slashes and dots. */
+function normNum(v: unknown): string {
+  return normText(v).replace(/[\s\-/.]/g, '')
+}
+
+function matches(q: string, qNum: string, texts: unknown[], nums: unknown[] = []): boolean {
+  if (q && texts.some(t => normText(t).includes(q))) return true
+  if (qNum && nums.some(n => { const x = normNum(n); return !!x && x.includes(qNum) })) return true
+  return false
+}
+
+const fmtILS = (n: number) => `₪${Math.round(Math.abs(n)).toLocaleString('he-IL')}`
+
+export default function GlobalSearch({ mode = 'manager', onClose, onSelect }: {
+  mode?: 'manager' | 'employee'
+  onClose: () => void
+  onSelect: (t: SearchTarget) => void
+}) {
+  const employee = mode === 'employee'
+  const [query, setQuery] = useState('')
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  const { data: suppliers }  = useSuppliers()
+  const { data: invoices }   = useInvoices()
+  const { data: deliveries } = useDeliveryNotes()
+  const { data: orders }     = useOrders()
+  // Manager-only sources. The hooks still mount (hooks cannot be conditional),
+  // but their rows are never read in employee mode — and RLS keeps them empty
+  // for her in any case.
+  const { data: payments }   = usePayments()
+  const { data: statements } = useStatements()
+  const { data: returns }    = useReturns()
+  const { notes }            = useOpenNotes()
+
+  useEffect(() => { inputRef.current?.focus() }, [])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const supName = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const s of suppliers) m.set(String(s.id), String(s.name ?? ''))
+    return m
+  }, [suppliers])
+
+  const groups: Group[] = useMemo(() => {
+    const q = normText(query)
+    const qNum = normNum(query)
+    // One character matches half the database; wait for two.
+    if (q.length < 2) return []
+    const out: Group[] = []
+    const push = (g: Omit<Group, 'items'>, items: Result[]) => {
+      if (!items.length) return
+      if (!employee && !tierAllows(g.page)) return
+      out.push({ ...g, items: items.slice(0, MAX_PER_GROUP) })
+    }
+
+    push({ id: 'suppliers', label: 'ספקים', Icon: Users, page: 'suppliers' },
+      suppliers
+        .filter(s => matches(q, qNum,
+          [s.name, ...(((s as { alt_names?: string[] }).alt_names) ?? []), (s as { contact?: string }).contact],
+          [(s as { hp?: string }).hp]))
+        .map(s => ({
+          key: `s:${s.id}`,
+          title: String(s.name),
+          sub: [(s as { hp?: string }).hp ? `ח.פ ${(s as { hp?: string }).hp}` : '', (s as { category?: string }).category ?? ''].filter(Boolean).join(' · '),
+          target: { kind: 'supplier', id: String(s.id) },
+        })))
+
+    push({ id: 'invoices', label: 'חשבוניות', Icon: FileText, page: 'invoices' },
+      invoices
+        .filter(i => matches(q, qNum, employee ? [] : [i.supplier], [i.invoiceNumber, i.id]))
+        .map(i => ({
+          key: `i:${i.id}`,
+          title: `חשבונית ${i.invoiceNumber || i.id}`,
+          sub: [i.supplier, i.date || i.invoiceDate, employee ? '' : (Number.isFinite(i.amount) && i.amount ? fmtILS(i.amount) : '')].filter(Boolean).join(' · '),
+          target: { kind: 'invoice', id: i.id, supplierId: i.supplierId },
+        })))
+
+    push({ id: 'deliveries', label: 'תעודות משלוח', Icon: ClipboardList, page: 'delivery-notes' },
+      deliveries
+        .filter(d => matches(q, qNum, [], [d.noteNumber, d.id]))
+        .map(d => ({
+          key: `d:${d.id}`,
+          title: `תעודה ${d.noteNumber || d.id}`,
+          sub: [d.supplierName, d.date].filter(Boolean).join(' · '),
+          target: { kind: 'delivery', id: d.id, supplierId: d.supplierId },
+        })))
+
+    push({ id: 'orders', label: 'הזמנות', Icon: Truck, page: 'deliveries' },
+      orders
+        .filter(o => matches(q, qNum, [o.description, o.customerName], [o.customerPhone]))
+        .map(o => ({
+          key: `o:${o.id}`,
+          title: o.customerName ? `${o.customerName} · ${o.description}` : o.description || 'הזמנה',
+          sub: [o.supplierName, o.date].filter(Boolean).join(' · '),
+          target: { kind: 'order', id: o.id, supplierId: o.supplierId, deliveryNoteId: o.deliveryNoteId },
+        })))
+
+    if (!employee) {
+      push({ id: 'payments', label: 'תשלומים', Icon: CreditCard, page: 'payments' },
+        payments
+          .filter(p => matches(q, qNum, [p.notes], [p.ref, p.id]))
+          .map(p => ({
+            key: `p:${p.id}`,
+            title: `תשלום ${p.ref || p.id}`,
+            sub: [p.supplier || supName.get(p.supplier_id) || '', p.date, fmtILS(p.amount)].filter(Boolean).join(' · '),
+            target: { kind: 'payment', id: p.id },
+          })))
+
+      push({ id: 'statements', label: 'כרטסות', Icon: BookOpen, page: 'reconciliation' },
+        statements
+          .filter(s => matches(q, qNum, [s.resolution_notes], [s.id]))
+          .map(s => ({
+            key: `st:${s.id}`,
+            title: `כרטסת ${s.month || ''}`.trim(),
+            sub: [s.supplier_name || supName.get(s.supplier_id) || '', s.id].filter(Boolean).join(' · '),
+            target: { kind: 'statement', id: s.id },
+          })))
+
+      push({ id: 'returns', label: 'חזרות וזיכויים', Icon: RotateCcw, page: 'returns' },
+        returns
+          .filter(r => matches(q, qNum, [r.reason, r.detail], [r.supplierCreditNoteNumber, r.id]))
+          .map(r => ({
+            key: `r:${r.id}`,
+            title: r.supplierCreditNoteNumber ? `זיכוי ${r.supplierCreditNoteNumber}` : `חזרה · ${r.reason || r.id}`,
+            sub: [r.supplier, r.date].filter(Boolean).join(' · '),
+            target: { kind: 'return', id: r.id },
+          })))
+
+      push({ id: 'notes', label: 'הערות פתוחות', Icon: MessageSquare, page: 'suppliers' },
+        notes
+          .filter(n => matches(q, '', [n.body]))
+          .filter(n => tierAllows(n.open.page))
+          .map(n => ({
+            key: `n:${n.key}`,
+            title: n.body.length > 80 ? `${n.body.slice(0, 80)}…` : n.body,
+            sub: [n.supplierName, n.label].filter(Boolean).join(' · '),
+            target: { kind: 'note', open: n.open },
+          })))
+    }
+    return out
+  }, [query, employee, suppliers, invoices, deliveries, orders, payments, statements, returns, notes, supName])
+
+  const total = groups.reduce((s, g) => s + g.items.length, 0)
+  const pick = (t: SearchTarget) => { onSelect(t); onClose() }
+
+  return (
+    <div
+      className="fixed inset-0 z-[60] flex items-start justify-center"
+      style={{ background: 'rgba(17,17,26,0.35)', direction: 'rtl' }}
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-label="חיפוש"
+        onClick={e => e.stopPropagation()}
+        className="bg-white flex flex-col w-full h-full sm:h-auto sm:rounded-2xl sm:border sm:mt-16"
+        style={{ borderColor: '#EEEEF2', maxWidth: '640px', maxHeight: '100%', boxShadow: '0 12px 40px rgba(16,17,21,.18)' }}
+      >
+        <div className="flex items-center gap-2 border-b" style={{ borderColor: '#EEEEF2', padding: '8px 12px' }}>
+          <Search className="w-5 h-5 flex-shrink-0" style={{ color: 'var(--brand-primary)' }} />
+          <input
+            ref={inputRef}
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter') {
+                const first = groups[0]?.items[0]
+                if (first) pick(first.target)
+              }
+            }}
+            placeholder={employee ? 'ספק, ח.פ, מספר חשבונית או תעודה, לקוחה…' : 'ספק, ח.פ, מספר מסמך, לקוחה, מילה מהערה…'}
+            className="flex-1 bg-transparent outline-none"
+            style={{ minHeight: '44px', fontSize: '16px', color: '#1A1A2E', fontFamily: 'inherit' }}
+          />
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="סגירה"
+            className="flex items-center justify-center rounded-xl flex-shrink-0"
+            style={{ width: '44px', height: '44px', background: 'none', border: 'none', color: '#6B7280', cursor: 'pointer' }}
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="overflow-y-auto flex-1 sm:flex-none" style={{ maxHeight: 'min(70vh, calc(100vh - 80px))' }}>
+          {normText(query).length < 2 ? (
+            <p className="text-center text-gray-400" style={{ padding: '28px 16px', fontSize: '14px' }}>
+              {employee
+                ? 'הקלידי שם ספק, ח.פ, מספר חשבונית או תעודה, או שם לקוחה'
+                : 'הקלידי שם ספק, ח.פ, מספר מסמך, שם לקוחה או מילה מתוך הערה'}
+            </p>
+          ) : total === 0 ? (
+            <p className="text-center text-gray-400" style={{ padding: '28px 16px', fontSize: '14px' }}>לא נמצא דבר</p>
+          ) : groups.map(g => (
+            <div key={g.id} style={{ borderTop: '1px solid #F5F5F7' }}>
+              <div className="flex items-center gap-1.5 text-xs font-bold" style={{ padding: '10px 16px 4px', color: '#6B7280' }}>
+                <g.Icon className="w-3.5 h-3.5" />
+                {g.label}
+              </div>
+              {g.items.map(r => (
+                <button
+                  key={r.key}
+                  type="button"
+                  onClick={() => pick(r.target)}
+                  className="w-full text-right flex flex-col justify-center"
+                  style={{ minHeight: '48px', padding: '6px 16px', background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit' }}
+                  onMouseEnter={e => ((e.currentTarget as HTMLElement).style.background = 'var(--brand-active-bg)')}
+                  onMouseLeave={e => ((e.currentTarget as HTMLElement).style.background = 'none')}
+                >
+                  <span className="text-sm font-semibold truncate w-full" style={{ color: '#1A1A2E' }}>{r.title}</span>
+                  {r.sub && <span className="text-xs text-gray-400 truncate w-full">{r.sub}</span>}
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}

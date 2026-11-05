@@ -8,6 +8,8 @@ import { Bell, Search, Menu, ArrowRight } from 'lucide-react'
 import Sidebar from './Sidebar'
 import UpdateBanner from './UpdateBanner'
 import Home from './home/Home'
+import GlobalSearch, { type SearchTarget } from './GlobalSearch'
+import { useSearchHotkey } from '../lib/searchHotkey'
 import WishButton from './home/WishButton'
 import { DEMO_MODE } from '../lib/demo'
 import Suppliers from './Suppliers'
@@ -287,6 +289,24 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     pushNav({ page, ...fields } as NavEntry)
   }
 
+  // ── Global search (05.11) ── every result opens the record itself.
+  const [searchOpen, setSearchOpen] = useState(false)
+  useSearchHotkey(() => setSearchOpen(true))
+  const openSearchResult = (t: SearchTarget) => {
+    switch (t.kind) {
+      case 'supplier':  return pushNav({ page: 'suppliers', supplierViewId: t.id })
+      case 'invoice':   return pushNav({ page: 'invoices', invoiceSelectedId: t.id })
+      case 'delivery':  return pushNav({ page: 'delivery-notes', deliverySelectedId: t.id })
+      case 'payment':   return pushNav({ page: 'payments', paymentOpenId: t.id })
+      case 'statement': return pushNav({ page: 'reconciliation', statementViewId: t.id })
+      case 'return':    return pushNav({ page: 'returns', returnsEditId: t.id })
+      case 'order':     return pushNav(t.deliveryNoteId
+        ? { page: 'deliveries', deliverySelectedId: t.deliveryNoteId }
+        : { page: 'deliveries' })
+      case 'note':      return handleOpenNoteRecord(t.open)
+    }
+  }
+
   const sidebarWidth = isMobile ? 0 : isCollapsed ? 72 : isTablet ? 200 : 256
   // Page gutters. 32px all round left a wide empty margin on desktop while the
   // content column stayed narrow; the top gutter is tightest because the sticky
@@ -459,6 +479,9 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
   return (
     <AppLogoProvider>
     <div className="min-h-screen" style={{ backgroundColor: '#F8F8FA', direction: 'rtl' }}>
+      {searchOpen && (
+        <GlobalSearch onClose={() => setSearchOpen(false)} onSelect={openSearchResult} />
+      )}
 
       {/* The supplier notes panel — ONE instance for the whole app. Mounted here
           rather than per screen so the open/closed state survives navigation and
@@ -537,8 +560,12 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
               </button>
             )}
             <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label="חיפוש"
+              title="חיפוש (Ctrl+K)"
               className="flex items-center gap-2 rounded-xl text-gray-400 border transition-all"
-              style={{ borderColor: '#EEEEF2', minHeight: '40px', padding: '0 12px', fontSize: '14px' }}
+              style={{ borderColor: '#EEEEF2', minHeight: '44px', minWidth: '44px', padding: '0 12px', fontSize: '14px', background: 'white', cursor: 'pointer' }}
               onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.borderColor = 'var(--brand-primary)')}
               onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.borderColor = '#EEEEF2')}
             >
