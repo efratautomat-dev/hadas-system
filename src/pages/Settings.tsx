@@ -15,7 +15,9 @@ import { SectionCard, FieldLabel, TextInput } from '../components/ui/form'
 import { inspectTemplateFile, TEMPLATE_BUCKET, TEMPLATE_PATH, BUNDLED_TEMPLATE_URL, loadBizboxTemplate } from '../lib/bizboxTemplate'
 import AlertSettingsPanel from '../components/AlertSettingsPanel'
 import VatControlPanel from '../components/VatControlPanel'
-import { DEMO_MODE } from '../lib/demo'
+import { LIVE_FEATURES } from '../lib/features'
+import NotActiveYet from '../components/ui/NotActiveYet'
+import { todayIso } from '../lib/clock'
 import { useMatchingStart } from '../hooks/useMatchingStart'
 import { useInvoices } from '../hooks/useInvoices'
 import { api } from '../lib/api'
@@ -52,7 +54,7 @@ const TABS: { id: Tab; label: string; Icon: React.ComponentType<{ className?: st
   { id: 'employees',     label: 'עובדים',         Icon: Users },
   { id: 'categories',    label: 'קטגוריות',       Icon: Tag },
   { id: 'bizbox',        label: 'ייצוא לביזיבוקס', Icon: FileSpreadsheet },
-  // DEMO ONLY (26.10.2026) — filtered out of the tab bar below outside the demo.
+  // Full in the demo; production shows it inactive (src/lib/features.ts, 05.11).
   { id: 'vat',           label: 'בקרת תשומות',   Icon: FileCheck2 },
 ]
 
@@ -496,6 +498,143 @@ function MatchingStartPanel() {
   )
 }
 
+// ── משימה חודשית — שליחה לרו״ח (05.11.2026) ─────────────────────────────────
+// A day of the month and the accountant's address. The settings are real in both
+// places (app_settings); RUNNING is demo-only for now — production answers "הפעל"
+// with the shared popup (src/lib/features.ts). The demo simulates the send.
+const MONTHLY_DAY_KEY    = 'monthly_accountant_day'
+const MONTHLY_EMAIL_KEY  = 'monthly_accountant_email'
+const MONTHLY_ACTIVE_KEY = 'monthly_accountant_active'
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+/** The next run on `day` (1–28), counted from `today` (ISO), as DD/MM/YYYY. */
+function nextRunOn(day: number, today: string): string {
+  const [y, m, d] = today.split('-').map(Number)
+  let yy = y, mm = m
+  if (d > day) { mm += 1; if (mm > 12) { mm = 1; yy += 1 } }
+  return `${String(day).padStart(2, '0')}/${String(mm).padStart(2, '0')}/${yy}`
+}
+
+function MonthlyAccountantPanel() {
+  const [day, setDay]       = useState('')
+  const [email, setEmail]   = useState('')
+  const [active, setActive] = useState(false)
+  const [saved, setSaved]   = useState<{ day: string; email: string }>({ day: '', email: '' })
+  const [busy, setBusy]     = useState(false)
+  const [msg, setMsg]       = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
+  const [notActive, setNotActive] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    void (async () => {
+      const { data } = await supabase.from('app_settings').select('key, value')
+        .in('key', [MONTHLY_DAY_KEY, MONTHLY_EMAIL_KEY, MONTHLY_ACTIVE_KEY])
+      if (!alive) return
+      const get = (k: string) => String((data ?? []).find((r: { key: string }) => r.key === k)?.value ?? '').trim()
+      setDay(get(MONTHLY_DAY_KEY)); setEmail(get(MONTHLY_EMAIL_KEY))
+      setSaved({ day: get(MONTHLY_DAY_KEY), email: get(MONTHLY_EMAIL_KEY) })
+      setActive(get(MONTHLY_ACTIVE_KEY) === 'true')
+    })()
+    return () => { alive = false }
+  }, [])
+
+  const valid = !!day && EMAIL_RE.test(email.trim())
+  const dirty = day !== saved.day || email.trim() !== saved.email
+
+  async function put(rows: { key: string; value: string }[]) {
+    const now = new Date().toISOString()
+    const { error } = await supabase.from('app_settings').upsert(rows.map(r => ({ ...r, updated_at: now })), { onConflict: 'key' })
+    if (error) throw error
+  }
+
+  async function onSave() {
+    if (!valid) { setMsg({ type: 'err', text: 'יש לבחור יום ולהזין כתובת מייל תקינה' }); return }
+    setBusy(true); setMsg(null)
+    try {
+      await put([{ key: MONTHLY_DAY_KEY, value: day }, { key: MONTHLY_EMAIL_KEY, value: email.trim() }])
+      setSaved({ day, email: email.trim() })
+      setMsg({ type: 'ok', text: 'ההגדרות נשמרו' })
+    } catch (e) { setMsg({ type: 'err', text: errMessage(e, 'השמירה נכשלה') }) }
+    finally { setBusy(false) }
+  }
+
+  async function onActivate(on: boolean) {
+    if (!valid) { setMsg({ type: 'err', text: 'יש לבחור יום ולהזין כתובת מייל תקינה' }); return }
+    setBusy(true); setMsg(null)
+    try {
+      // The settings are kept either way — "הפעל" in production must not lose them.
+      await put([{ key: MONTHLY_DAY_KEY, value: day }, { key: MONTHLY_EMAIL_KEY, value: email.trim() }])
+      setSaved({ day, email: email.trim() })
+      if (!LIVE_FEATURES.monthlyAccountantTask) { setNotActive(true); return }
+      await put([{ key: MONTHLY_ACTIVE_KEY, value: on ? 'true' : 'false' }])
+      setActive(on)
+    } catch (e) { setMsg({ type: 'err', text: errMessage(e, 'השמירה נכשלה') }) }
+    finally { setBusy(false) }
+  }
+
+  return (
+    <SectionCard title="משימה חודשית — שליחה לרו״ח">
+      <p className="text-sm text-gray-500 mb-3" style={{ lineHeight: 1.6 }}>
+        פעם בחודש, ביום שתבחרי, המערכת שולחת לרו״ח את מסמכי החודש.
+      </p>
+      <div className="flex items-end gap-3 flex-wrap">
+        <div>
+          <FieldLabel>יום בחודש</FieldLabel>
+          <select
+            value={day}
+            onChange={e => { setDay(e.target.value); setMsg(null) }}
+            className="rounded-xl border px-3 text-sm bg-white"
+            style={{ borderColor: '#E2E4E9', minHeight: 44, minWidth: 110 }}
+          >
+            <option value="">בחירה…</option>
+            {Array.from({ length: 28 }, (_, i) => String(i + 1)).map(d => <option key={d} value={d}>{d}</option>)}
+          </select>
+        </div>
+        <div style={{ minWidth: 230, flex: '1 1 230px', maxWidth: 360 }}>
+          <FieldLabel>המייל של רו״ח</FieldLabel>
+          <TextInput value={email} onChange={v => { setEmail(v); setMsg(null) }} placeholder="accountant@example.com" type="email" dir="ltr" />
+        </div>
+        <Button variant="outline" style={{ minHeight: 44 }} disabled={busy || !dirty} onClick={() => void onSave()}>שמירה</Button>
+        {active
+          ? <Button variant="outline" style={{ minHeight: 44 }} disabled={busy} onClick={() => void onActivate(false)}>השהיה</Button>
+          : <Button variant="primary" style={{ minHeight: 44 }} disabled={busy} onClick={() => void onActivate(true)}>הפעל</Button>}
+      </div>
+      {active && valid && (
+        <div className="flex items-center gap-3 flex-wrap mt-3">
+          <span className="text-sm font-semibold" style={{ color: '#166534' }}>
+            פעיל · הריצה הבאה: {nextRunOn(Number(day), todayIso())}
+          </span>
+          <Button variant="outline" style={{ minHeight: 44 }} onClick={() => setMsg({ type: 'ok', text: `נשלח ל-${email.trim()} (הדמיה)` })}>
+            הרץ עכשיו (הדמיה)
+          </Button>
+        </div>
+      )}
+      {msg && <p className="text-sm mt-2" style={{ color: msg.type === 'ok' ? '#166534' : '#B91C1C' }}>{msg.text}</p>}
+      <NotActiveYet
+        open={notActive}
+        feature="משימה חודשית — שליחה לרו״ח"
+        body="השליחה החודשית תופעל בקרוב. היום והמייל שבחרת נשמרו."
+        onClose={() => setNotActive(false)}
+      />
+    </SectionCard>
+  )
+}
+
+// ── בקרת תשומות in production: shown, not run (05.11.2026) ─────────────────
+function VatControlInactive() {
+  const [open, setOpen] = useState(false)
+  return (
+    <SectionCard title="בקרת תשומות">
+      <p className="text-sm text-gray-500 mb-3" style={{ lineHeight: 1.6 }}>
+        העלאת קובץ התשומות של רו״ח והשוואה מול מסמכי החודש: מה חסר, מה מיותר, ואיפה הסכום שונה —
+        עם קובץ פירוט להורדה.
+      </p>
+      <Button variant="primary" style={{ minHeight: 44 }} onClick={() => setOpen(true)}>הפעל</Button>
+      <NotActiveYet open={open} feature="בקרת תשומות" onClose={() => setOpen(false)} />
+    </SectionCard>
+  )
+}
+
 export default function Settings() {
   const isTablet = useIsTablet()
   const [activeTab, setActiveTab] = useState<Tab>('profile')
@@ -808,6 +947,7 @@ export default function Settings() {
     preferences: (
       <div className="space-y-5">
         <MatchingStartPanel />
+        <MonthlyAccountantPanel />
         <SectionCard title="סף אישור לחשבונית גדולה">
           <p className="text-sm text-gray-500 mb-3">
             חשבונית שסכומה <b>לפני מע״מ</b> עובר את הסף לא תאושר אוטומטית: היא נכנסת
@@ -1060,7 +1200,7 @@ export default function Settings() {
     // resurrects a convincing, empty one. (It was correctly wired for the tablet
     // via saveOrShareFile — that was not the problem with it.)
     backup: <BackupPanel />,
-    vat: DEMO_MODE ? <VatControlPanel /> : null,
+    vat: LIVE_FEATURES.vatControl ? <VatControlPanel /> : <VatControlInactive />,
 
     employees: (
       <div className="space-y-5">
@@ -1246,7 +1386,7 @@ export default function Settings() {
       >
         {/* Bizibox export is one of the integrations the top tier sells, so the
             tab follows the same catalogue as the rest of the app. */}
-        {TABS.filter(({ id }) => (id !== 'bizbox' || tierAllowsIntegrations()) && (id !== 'vat' || DEMO_MODE)).map(({ id, label, Icon }) => (
+        {TABS.filter(({ id }) => (id !== 'bizbox' || tierAllowsIntegrations()) ).map(({ id, label, Icon }) => (
           <button
             key={id}
             onClick={() => setActiveTab(id)}

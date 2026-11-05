@@ -37,6 +37,8 @@ import { WorkMode, WorkModeButton } from './shared/WorkMode'
 import { useStatementChecks } from '../hooks/useStatementChecks'
 import { statementState, type StatementCheck, type StatementState } from '../lib/matching'
 import { invoiceRow } from '../lib/dnSuggest'
+import { LIVE_FEATURES } from '../lib/features'
+import NotActiveYet from './ui/NotActiveYet'
 import { paymentRow } from '../hooks/usePayments'
 
 type VendorStatement = ServerStatement
@@ -480,6 +482,14 @@ function DetailPage({
   const [notes, setNotes] = useState(savedNotes)
   const [noteState, setNoteState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [sendVia, setSendVia] = useState<null | 'mail' | 'whatsapp'>(null)
+  // Demo: the dialog sends (simulated). Production: the shared "not active yet"
+  // popup instead of the dialog (src/lib/features.ts).
+  const [sentMsg, setSentMsg] = useState<string | null>(null)
+  const [notActive, setNotActive] = useState<string | null>(null)
+  const openSend = (via: 'mail' | 'whatsapp') => {
+    if (!LIVE_FEATURES.noteSend) { setNotActive(via === 'mail' ? 'שליחה במייל' : 'שליחה בוואטסאפ'); return }
+    setSentMsg(null); setSendVia(via)
+  }
   const [pickSupplier, setPickSupplier] = useState(false)
   const [fullLedger, setFullLedger] = useState(false)
 
@@ -737,13 +747,13 @@ function DetailPage({
             >
               שמירת הערה
             </button>
-            <button className="rounded-xl font-bold" style={{ background: 'white', color: 'var(--brand-primary)', border: '1px solid var(--brand-primary)', padding: '8px 14px', fontSize: '13px', cursor: 'pointer' }} onClick={() => setSendVia('mail')}>שליחה במייל</button>
-            <button className="rounded-xl font-bold" style={{ background: 'white', color: 'var(--brand-primary)', border: '1px solid var(--brand-primary)', padding: '8px 14px', fontSize: '13px', cursor: 'pointer' }} onClick={() => setSendVia('whatsapp')}>שליחה בוואטסאפ</button>
+            <button className="rounded-xl font-bold" style={{ background: 'white', color: 'var(--brand-primary)', border: '1px solid var(--brand-primary)', padding: '8px 14px', fontSize: '13px', cursor: 'pointer' }} onClick={() => openSend('mail')}>שליחה במייל</button>
+            <button className="rounded-xl font-bold" style={{ background: 'white', color: 'var(--brand-primary)', border: '1px solid var(--brand-primary)', padding: '8px 14px', fontSize: '13px', cursor: 'pointer' }} onClick={() => openSend('whatsapp')}>שליחה בוואטסאפ</button>
             <span style={{ marginInlineStart: 'auto', fontSize: '11.5px', color: noteState === 'error' ? '#DC2626' : '#9CA3AF' }}>
               {noteState === 'saving' ? 'שומר…'
                 : noteState === 'saved' ? 'ההערה נשמרה'
                 : noteState === 'error' ? 'ההערה לא נשמרה בשרת — הטקסט נשמר במסך'
-                : 'ההודעה ניתנת לעריכה · השליחה תופעל בהמשך'}
+                : sentMsg ?? 'ההודעה ניתנת לעריכה לפני השליחה'}
             </span>
           </div>
         </div>
@@ -970,7 +980,8 @@ function DetailPage({
         />
       )}
 
-      {/* Send dialog — prefilled, editable, sending not wired yet */}
+      <NotActiveYet open={!!notActive} feature={notActive ?? undefined} onClose={() => setNotActive(null)} />
+      {/* Send dialog — prefilled, editable. Demo only (see openSend); the send is simulated. */}
       {sendVia && (
         <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: 'rgba(0,0,0,0.5)' }} onClick={() => setSendVia(null)}>
           <div className="bg-white rounded-2xl shadow-2xl" style={{ width: 'min(560px, 92vw)', direction: 'rtl' }} onClick={(e) => e.stopPropagation()}>
@@ -1004,9 +1015,13 @@ function DetailPage({
               </div>
             </div>
             <div className="px-5 py-3 border-t flex items-center gap-2" style={{ borderColor: '#EEEEF2', background: '#FAFAFC' }}>
-              <button disabled className="rounded-xl font-bold" style={{ background: 'var(--brand-primary)', color: 'white', border: 'none', padding: '8px 16px', fontSize: '13px', opacity: 0.45 }}>שלח</button>
+              <button
+                onClick={() => { setSentMsg(sendVia === 'mail' ? 'נשלח לספק במייל (הדמיה)' : 'נשלח לספק בוואטסאפ (הדמיה)'); setSendVia(null) }}
+                className="rounded-xl font-bold"
+                style={{ background: 'var(--brand-primary)', color: 'white', border: 'none', padding: '8px 16px', fontSize: '13px', cursor: 'pointer', minHeight: 40 }}
+              >שלח</button>
               <button onClick={() => setSendVia(null)} className="rounded-xl font-bold" style={{ background: 'white', color: 'var(--brand-primary)', border: '1px solid var(--brand-primary)', padding: '8px 16px', fontSize: '13px', cursor: 'pointer' }}>סגור</button>
-              <span className="text-gray-400" style={{ marginInlineStart: 'auto', fontSize: '11.5px' }}>החיבור יופעל בהמשך</span>
+              <span className="text-gray-400" style={{ marginInlineStart: 'auto', fontSize: '11.5px' }}>הדמיה — לא נשלח דבר באמת</span>
             </div>
           </div>
         </div>
