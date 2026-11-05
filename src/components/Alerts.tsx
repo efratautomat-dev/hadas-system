@@ -431,11 +431,7 @@ export function resolveAlertDestination(
     if (!messageLink) { handlers.onPageChange?.('alerts'); return }
     void openEmail(messageLink, p.subject as string | undefined).then((how) => {
       // window.alert: `alert` is the name of the alert row in this file.
-      if (how === 'gmail-app' || how === 'copied-subject') {
-        window.alert('נושא המייל הועתק.\nהדביקי אותו בחיפוש של Gmail כדי למצוא את ההודעה.')
-      } else if (how === 'copied-link') {
-        window.alert('אין במכשיר אפליקציה שפותחת את הקישור.\nהוא הועתק — אפשר להדביק אותו בטלפון או במחשב.')
-      }
+      if (how !== 'opened') window.alert(emailOpenNote(how))
     })
   }
 
@@ -867,7 +863,7 @@ function ApprovalModal({
                   </a>
                 )}
                 {mailLink && (
-                  <a href={mailLink} onClick={(e) => { e.preventDefault(); void openEmail(mailLink, p.subject as string | undefined) }} style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--brand-primary)' }}>
+                  <a href={mailLink} onClick={(e) => { e.preventDefault(); void openEmail(mailLink, p.subject as string | undefined).then((how) => { if (how !== 'opened') window.alert(emailOpenNote(how)) }) }} style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--brand-primary)' }}>
                     פתיחת המייל ↗
                   </a>
                 )}
