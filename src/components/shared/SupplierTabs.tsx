@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { ChevronDown, Eye, Plus, Search, Users } from 'lucide-react'
 import CustomerOrdersBook from '../pipeline/CustomerOrdersBook'
 import { RecordNotesThread } from './RecordNotesThread'
@@ -45,7 +45,7 @@ function amt(show: boolean, n: number | null | undefined): string | false {
 }
 
 const RECORD_TABS: RecordTab[] = ['invoices', 'deliveries', 'supplierOrders', 'customerOrders', 'returns']
-export function isRecordTab(t: string): t is RecordTab { return (RECORD_TABS as string[]).includes(t) }
+function isRecordTab(t: string): t is RecordTab { return (RECORD_TABS as string[]).includes(t) }
 
 /** "2026-06-14…" → "14/06". */
 function shortIso(iso: string): string {
@@ -214,11 +214,16 @@ export default function SupplierTabs(p: SupplierTabsProps) {
   const [openKey, setOpenKey] = useState<string | null>(p.initialOpenKey ?? null)
   const [q, setQ] = useState('')
   const [orderView, setOrderView] = useState<'open' | 'arrived'>(p.initialOrderView ?? 'open')
-  // A later 👍 on the same card re-targets the row without remounting it.
-  useEffect(() => {
+  // A later 👍 on the same card re-targets the row without remounting it —
+  // adjusted during render when the target changes (React's documented
+  // alternative to an effect that only copies a prop into state).
+  const target = `${p.initialOpenKey ?? ''}|${p.initialOrderView ?? ''}`
+  const [seenTarget, setSeenTarget] = useState(target)
+  if (target !== seenTarget) {
+    setSeenTarget(target)
     if (p.initialOpenKey) setOpenKey(p.initialOpenKey)
     if (p.initialOrderView) setOrderView(p.initialOrderView)
-  }, [p.initialOpenKey, p.initialOrderView])
+  }
   const toggle = (k: string) => setOpenKey(openKey === k ? null : k)
 
   const invoices = p.invoices.filter(i => !isCredit(i)).sort(newestFirst)

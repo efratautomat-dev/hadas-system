@@ -104,6 +104,11 @@ interface NavEntry {
   /** Open this exact payment's row on arrival. Set when a collected note in the
    *  notes panel links back to the payment it was written on. */
   paymentOpenId?: string
+  /** The supplier card's tab and open row (05.11 §40): Back from a record opened
+   *  on a tab returns to THAT tab, not to the card's default one. */
+  supplierTab?: string
+  supplierOpenKey?: string
+  supplierOrderView?: 'open' | 'arrived'
 }
 
 interface AlertPrefillState {
@@ -179,6 +184,16 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     setNavStack(next)
     history.pushState({ stack: next }, '')
     setMobileMenuOpen(false)
+  }
+  // The same place, another view of it (a tab): rewrite the current entry, no
+  // new history step — Back skips tabs but lands on the last one used.
+  const replaceNav = (patch: Partial<NavEntry>) => {
+    const stack = [...stackRef.current]
+    const top = stack[stack.length - 1]
+    if (Object.entries(patch).every(([k, v]) => top[k as keyof NavEntry] === v)) return
+    stack[stack.length - 1] = { ...top, ...patch }
+    stackRef.current = stack
+    history.replaceState({ stack }, '')
   }
   // Leave a screen whose place lives in local state (the statement open on the
   // reconciliation screen, the supplier on the ledger): write that place into the
@@ -300,8 +315,10 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
       case 'payment':   return pushNav({ page: 'payments', paymentOpenId: t.id })
       case 'statement': return pushNav({ page: 'reconciliation', statementViewId: t.id })
       case 'return':    return pushNav({ page: 'returns', returnsEditId: t.id })
-      case 'order':     return pushNav(t.deliveryNoteId
-        ? { page: 'deliveries', deliverySelectedId: t.deliveryNoteId }
+      // An order opens where it lives: its supplier's card, orders tab, row open
+      // — the same place the 👍 lands (05.11 §20).
+      case 'order':     return pushNav(t.supplierId
+        ? { page: 'suppliers', supplierViewId: t.supplierId, supplierTab: t.isCustomer ? 'customerOrders' : 'supplierOrders', supplierOpenKey: `ord:${t.id}` }
         : { page: 'deliveries' })
       case 'note':      return handleOpenNoteRecord(t.open)
     }
@@ -319,6 +336,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     pushNav({ page })
   }
 
+  const onSupplierTab = (tab: string) => replaceNav({ supplierTab: tab })
   const goBack = () => {
     history.back()   // popstate handler restores navStack from the prior snapshot
     setMobileMenuOpen(false)
@@ -382,6 +400,10 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
         controlledViewId={currentNav.supplierViewId ?? null}
         controlledViewName={currentNav.supplierViewName ?? null}
         onOpenDetail={(id) => pushNav({ page: 'suppliers', supplierViewId: id })}
+        detailTab={currentNav.supplierTab}
+        detailOpenKey={currentNav.supplierOpenKey ?? null}
+        detailOrderView={currentNav.supplierOrderView}
+        onDetailTab={onSupplierTab}
         onCloseDetail={goBack}
         onNavigate={handleOpenNoteRecord}
         onOpenInvoice={(id) => pushNav({ page: 'invoices', invoiceSelectedId: id })}

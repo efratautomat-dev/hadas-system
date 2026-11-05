@@ -393,9 +393,15 @@ interface SuppliersProps {
   prefillForAlert?: AlertPrefill | null
   onAlertSupplierCreated?: (supplierId: string, alertId: string, payload: Record<string, unknown>) => Promise<void>
   onCancelAlertPrefill?: () => void
+  /** The card's tab / open row, kept in the nav entry so Back returns to them. */
+  detailTab?: string
+  detailOpenKey?: string | null
+  detailOrderView?: 'open' | 'arrived'
+  onDetailTab?: (tab: string) => void
 }
 
 export default function Suppliers({
+  detailTab, detailOpenKey, detailOrderView, onDetailTab,
   onViewPayments,
   controlledViewId,
   controlledViewName,
@@ -628,6 +634,10 @@ export default function Suppliers({
           onOpenDelivery={onOpenDelivery}
           onOpenRow={onOpenRow}
           onOpenStatement={onOpenStatement}
+          initialTab={detailTab}
+          initialOpenKey={detailOpenKey}
+          initialOrderView={detailOrderView}
+          onTabChange={onDetailTab}
           onNavigate={onNavigate}
           onToggleActive={async (nextActive: boolean) => {
             try {

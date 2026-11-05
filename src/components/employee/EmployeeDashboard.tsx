@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import UpdateBanner from '../UpdateBanner'
 import { Camera, X, LogOut, Truck, ChevronRight, Plus, Search } from 'lucide-react'
 import GlobalSearch, { type SearchTarget } from '../GlobalSearch'
@@ -15,7 +15,7 @@ import { useDeliveryNotes } from '../../hooks/useDeliveryNotes'
 import { pendingPairFor } from '../../lib/deliveryPairs'
 import { useInvoices } from '../../hooks/useInvoices'
 import { useSuppliers } from '../../hooks/useSuppliers'
-import EmployeeSupplierView, { type EmployeeSection } from './EmployeeSupplierView'
+import EmployeeSupplierView from './EmployeeSupplierView'
 import EmployeeSupplierPicker from './EmployeeSupplierPicker'
 import UpcomingOrders from './UpcomingOrders'
 
@@ -31,6 +31,24 @@ function getGreeting(): string {
 
 const ACCENT = 'var(--brand-primary)'
 const ACCENT_BG = 'var(--brand-active-bg)'
+
+/** Where the employee is. `idx` counts history entries; `supplierAt` is the
+ *  entry the current supplier was opened on. */
+interface EmpNav {
+  idx: number
+  supplierId: string
+  supplierAt: number
+  tab: string
+  openKey: string | null
+  orderView?: 'open' | 'arrived'
+  invoiceId: string | null
+  noteId: string | null
+  capture: boolean
+}
+const EMP_HOME: EmpNav = {
+  idx: 0, supplierId: '', supplierAt: 0, tab: 'invoices', openKey: null,
+  invoiceId: null, noteId: null, capture: false,
+}
 
 interface Props {
   userEmail: string
@@ -51,7 +69,43 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
   // already NULL because the masking view decided that long before this screen.
   const { data: allNotes, link, unlink, candidates, reassignSupplier, resolvePair, create: createDelivery, goodsWithInvoice, saveNotes: saveNoteText, saveLineItems, reload: reloadNotes } = useDeliveryNotes()
   const { data: allInv, ledgerApprove } = useInvoices()
-  const [openNoteId, setOpenNoteId] = useState<string | null>(null)
+  // ── Where she is — ONE state, and every step of it in the browser history ──
+  // (owner, 05.11 §40). Before, only a "section" was in history: the supplier,
+  // the tab, the open invoice and the open delivery were not, so Back from an
+  // open document left the app section instead of closing the document, and
+  // "חזרה לחיפוש" stacked a new entry on every press.
+  //   push    — a new place (a supplier, a document, the camera): Back returns.
+  //   replace — the same place, another view of it (a tab): Back skips it.
+  const [nav, setNav] = useState<EmpNav>(EMP_HOME)
+  // The ref is written only where the state is (never during render), so a
+  // push right after another sees the first one.
+  const navRef = useRef(nav)
+  const setNavBoth = (next: EmpNav) => { navRef.current = next; setNav(next) }
+  const push = (patch: Partial<EmpNav>) => {
+    const next: EmpNav = { ...navRef.current, ...patch, idx: navRef.current.idx + 1 }
+    if (patch.supplierId && patch.supplierId !== navRef.current.supplierId) next.supplierAt = next.idx
+    setNavBoth(next); history.pushState({ emp: next }, '')
+  }
+  const replace = (patch: Partial<EmpNav>) => {
+    const next: EmpNav = { ...navRef.current, ...patch }
+    setNavBoth(next); history.replaceState({ emp: next }, '')
+  }
+  const back = () => history.back()
+  useEffect(() => {
+    const onPop = (e: PopStateEvent) => {
+      const next = (e.state?.emp as EmpNav | undefined) ?? EMP_HOME
+      navRef.current = next
+      setNav(next)
+    }
+    window.addEventListener('popstate', onPop)
+    history.replaceState({ emp: EMP_HOME }, '')
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+  const openNoteId = nav.noteId
+  const setOpenNoteId = (id: string | null) => { if (id) push({ noteId: id }); else back() }
+  /** Open a supplier's card — optionally on a tab, with a row already open. */
+  const openSupplier = (supplierId: string, at?: Partial<EmpNav>) =>
+    push({ supplierId, tab: 'invoices', openKey: null, orderView: undefined, invoiceId: null, noteId: null, ...at })
   // The delivery page's two-pane threshold (1100) is NOT the board's (1024):
   // one asks "can a document and its details sit side by side", the other "is
   // there a spare column for the orders rail". Different questions, so different
@@ -69,31 +123,34 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
     // employee to go looking for what the order became.
     if (res.deliveryNoteId) { await reloadNotes(); setOpenNoteId(res.deliveryNoteId) }
   }
-  // DEMO (03.11): the 👍 on an upcoming order — mark it arrived and let it leave
-  // the list, without opening the delivery page over what she was doing. Only a
-  // supplier with deliveries already waiting stops to ask which one it was.
+  // The 👍 on a supplier order (owner, 05.11 §20): marks it arrived AND opens
+  // that order inside its supplier — orders tab, row open — the same from the
+  // home list and from inside the card. From there she sees whether a document
+  // came, writes a note, records goods by hand, sees the customer's order. A
+  // supplier with deliveries already waiting stops first to ask which one it was.
   const likeArrived = async (id: string) => {
     const res = await markArrived(id, false)
-    if (res.needsChoice) setArrival({ orderId: id, partial: false, candidates: res.candidates ?? [] })
+    if (res.needsChoice) { setArrival({ orderId: id, partial: false, candidates: res.candidates ?? [] }); return }
+    const o = orders.find(x => x.id === id)
+    const at = { tab: 'supplierOrders', openKey: `ord:${id}`, orderView: 'arrived' as const }
+    if (o && o.supplierId !== navRef.current.supplierId) openSupplier(o.supplierId, at)
+    else replace(at)
   }
-  const [selectedSupplierId, setSelectedSupplierId] = useState('')
-  const [activeSection, setActiveSection] = useState<EmployeeSection>('invoices')
-  const [showCapture, setShowCapture] = useState(false)
+  const selectedSupplierId = nav.supplierId
+  const showCapture = nav.capture
+  const setShowCapture = (open: boolean) => { if (open) push({ capture: true }); else back() }
   const [newCustomerOrder, setNewCustomerOrder] = useState(false)
   // DEMO (03.11): the upcoming supplier orders sit in the action row, folded by default.
   const [upcomingOpen, setUpcomingOpen] = useState(false)
 
 
-  // Browser back/forward across employee sections (flat set, no stack).
-  const go = (section: EmployeeSection) => { setActiveSection(section); history.pushState({ section }, '') }
-  useEffect(() => {
-    const onPop = (e: PopStateEvent) => setActiveSection((e.state?.section as EmployeeSection) ?? 'invoices')
-    window.addEventListener('popstate', onPop)
-    history.replaceState({ section: 'invoices' }, '')
-    return () => window.removeEventListener('popstate', onPop)
-  }, [])
-
   const selectedSupplier = suppliers.find(s => s.id === selectedSupplierId) ?? null
+  // "חזרה לחיפוש" walks back to the entry before the supplier was opened,
+  // instead of pushing a new one on top (which is what filled history before).
+  const backToSearch = () => {
+    const steps = navRef.current.idx - navRef.current.supplierAt + 1
+    if (navRef.current.supplierId && steps > 0) history.go(-steps)
+  }
 
   // ── Global search (05.11) — the same box the manager has, employee mode: no
   // payments, statements, returns or notes, and never a figure. A result lands on
@@ -102,10 +159,13 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
   useSearchHotkey(() => setSearchOpen(true))
   const openSearchResult = (t: SearchTarget) => {
     if (t.kind === 'delivery') { setOpenNoteId(t.id); return }
-    if (t.kind === 'order' && t.deliveryNoteId) { setOpenNoteId(t.deliveryNoteId); return }
     const supplierId = t.kind === 'supplier' ? t.id
       : t.kind === 'invoice' || t.kind === 'order' ? t.supplierId : ''
-    if (supplierId) { setSelectedSupplierId(supplierId); go('invoices') }
+    if (!supplierId) return
+    if (t.kind === 'invoice') openSupplier(supplierId, { invoiceId: t.id })
+    else openSupplier(supplierId, t.kind === 'order'
+      ? (t.isCustomer ? { tab: 'customerOrders' } : { tab: 'supplierOrders', openKey: `ord:${t.id}` })
+      : undefined)
   }
 
   // The delivery opens as a PAGE for the employee too — same component, same
@@ -286,7 +346,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
           <UpcomingOrders
             orders={orders}
             onLike={likeArrived}
-            onOpenSupplier={id => { setSelectedSupplierId(id); setUpcomingOpen(false); go('invoices') }}
+            onOpenSupplier={id => { setUpcomingOpen(false); openSupplier(id) }}
           />
         )}
 
@@ -315,7 +375,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
           deliveryNotes={allNotes}
           orders={orders}
           value={selectedSupplierId}
-          onChange={v => { setSelectedSupplierId(v); go('invoices') }}
+          onChange={v => { if (v) openSupplier(v); else if (nav.supplierId) backToSearch() }}
         />
 
         {/* Supplier search */}
@@ -326,7 +386,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
         {selectedSupplier ? (
           <div className="space-y-4">
             <button
-              onClick={() => { setSelectedSupplierId(''); go('invoices') }}
+              onClick={backToSearch}
               className="flex items-center gap-1.5 font-medium transition-colors"
               style={{ background: 'white', border: '1.5px solid #DEDFE5', borderRadius: '12px', padding: '10px 16px', fontSize: '14px', color: '#6B7280', cursor: 'pointer' }}
               onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#FAFAFC')}
@@ -337,7 +397,13 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
             </button>
             <EmployeeSupplierView
               supplier={selectedSupplier}
-              activeSection={activeSection}
+              tab={nav.tab}
+              onTab={t => replace({ tab: t, openKey: null, orderView: undefined })}
+              openKey={nav.openKey}
+              orderView={nav.orderView}
+              invoiceId={nav.invoiceId}
+              onOpenInvoice={id => push({ invoiceId: id })}
+              onCloseInvoice={back}
             onOpenPipeline={setOpenNoteId}
             userEmail={userEmail}
             onArriveOrder={id => { void likeArrived(id) }}

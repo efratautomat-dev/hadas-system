@@ -30,7 +30,7 @@ export type SearchTarget =
   | { kind: 'delivery'; id: string; supplierId: string }
   | { kind: 'payment'; id: string }
   | { kind: 'statement'; id: string }
-  | { kind: 'order'; id: string; supplierId: string; deliveryNoteId: string | null }
+  | { kind: 'order'; id: string; supplierId: string; deliveryNoteId: string | null; isCustomer: boolean }
   | { kind: 'return'; id: string }
   | { kind: 'note'; open: { page: string; [k: string]: string | undefined } }
 
@@ -153,7 +153,7 @@ export default function GlobalSearch({ mode = 'manager', onClose, onSelect }: {
           key: `o:${o.id}`,
           title: o.customerName ? `${o.customerName} · ${o.description}` : o.description || 'הזמנה',
           sub: [o.supplierName, o.date].filter(Boolean).join(' · '),
-          target: { kind: 'order', id: o.id, supplierId: o.supplierId, deliveryNoteId: o.deliveryNoteId },
+          target: { kind: 'order', id: o.id, supplierId: o.supplierId, deliveryNoteId: o.deliveryNoteId, isCustomer: !!o.customerName },
         })))
 
     if (!employee) {

@@ -108,6 +108,8 @@ interface Props {
   initialTab?: string
   initialOpenKey?: string | null
   initialOrderView?: 'open' | 'arrived'
+  /** Every tab change, so the nav entry can remember it (Back returns here). */
+  onTabChange?: (tab: string) => void
 }
 
 // invoiceStatusStyle removed: it keyed on the STORED vocabulary (ממתין/שולם/בטיפול),
@@ -175,7 +177,7 @@ function fmtDate(d: string): string {
   return `${day}/${m}/${y}`
 }
 
-export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onMerge, onViewPayments, onOpenInvoice, onToggleActive, onOpenDelivery, onOpenRow, onOpenStatement, onNavigate, initialTab, initialOpenKey, initialOrderView }: Props) {
+export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onMerge, onViewPayments, onOpenInvoice, onToggleActive, onOpenDelivery, onOpenRow, onOpenStatement, onNavigate, initialTab, initialOpenKey, initialOrderView, onTabChange }: Props) {
   const isTablet = useIsTablet()
   const isMobile = useIsMobile()
   const [modal, setModal] = useState<null | 'blocked' | 'confirm'>(null)
@@ -196,6 +198,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
   const [focus, setFocus] = useState<{ key: string; view: 'open' | 'arrived' } | null>(
     initialOpenKey ? { key: initialOpenKey, view: initialOrderView ?? 'open' } : null,
   )
+  useEffect(() => { onTabChange?.(tab) }, [tab, onTabChange])
   const arriveAndOpen = async (orderId: string) => {
     await markArrived(orderId, false)
     setTab('supplierOrders')

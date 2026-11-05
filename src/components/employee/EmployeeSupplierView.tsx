@@ -26,9 +26,8 @@ import { DateField } from '../ui/form'
 import { newestFirst } from '../../lib/recency'
 import { RecentDocuments } from '../shared/RecentDocuments'
 import { RecordNotesThread } from '../shared/RecordNotesThread'
-import SupplierTabs, { type RecordTab } from '../shared/SupplierTabs'
+import SupplierTabs from '../shared/SupplierTabs'
 
-export type EmployeeSection = 'invoices' | 'deliveries' | 'returns'
 
 // Minimal supplier shape we need here. The full row comes from useSuppliers, but
 // employees only ever see contact details — never balances, payments or ledger
@@ -47,19 +46,20 @@ interface SupplierLike {
 
 interface Props {
   supplier: SupplierLike
-  activeSection: EmployeeSection
+  /** The open tab, the open row and the open invoice are the dashboard's —
+   *  they live in its history state, so Back closes what is open (05.11 §40). */
+  tab: string
+  onTab: (t: string) => void
+  openKey?: string | null
+  orderView?: 'open' | 'arrived'
+  invoiceId?: string | null
+  onOpenInvoice: (invoiceId: string) => void
+  onCloseInvoice: () => void
   /** Open the full pipeline panel for one delivery. Same panel the manager gets. */
   onOpenPipeline?: (deliveryNoteId: string) => void
   /** Who is capturing — stamped on the row for audit, as the camera path does. */
   userEmail?: string
-  /**
-   * Tells the dashboard a full-page view is open, so the orders rail can step
-   * aside. The board is something you GLANCE at while doing something else; when
-   * the something else is reading a document, it is taking width from the only
-   * thing on screen that needs it.
-   */
-  onFullPage?: (open: boolean) => void
-  /** DEMO ONLY — "הסחורה הגיעה" on a supplier order (the dashboard owns arrival). */
+  /** 👍 "הסחורה הגיעה" on a supplier order (the dashboard owns arrival). */
   onArriveOrder?: (orderId: string) => void
 }
 
@@ -341,7 +341,7 @@ function ReceiptFormModal({ form, setForm, supplierName, employees, onSave, onCl
   )
 }
 
-export default function EmployeeSupplierView({ supplier, onOpenPipeline, userEmail, onFullPage, onArriveOrder }: Props) {
+export default function EmployeeSupplierView({ supplier, tab, onTab, openKey, orderView, invoiceId, onOpenInvoice, onCloseInvoice, onOpenPipeline, userEmail, onArriveOrder }: Props) {
   const { data: allInvoices, saveNotes: saveInvoiceNotes } = useInvoices()
   const { data: allDeliveries, create: createDeliveryNote } = useDeliveryNotes()
   const { data: allReturns, create: createReturn } = useReturns()
@@ -351,15 +351,10 @@ export default function EmployeeSupplierView({ supplier, onOpenPipeline, userEma
     data: allOrders, openForSupplier, create: createOrder,
     setCustomerStatus, cancel: cancelOrder, uncancel: uncancelOrder, update: updateOrder,
   } = useOrders()
-  // DEMO: which of the five tabs is open. Starts on invoices, like the old cards.
-  const [tab, setTab] = useState<RecordTab | string>('invoices')
   const isWide = useIsWide()
 
 
-  const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null)
-  // Reported rather than derived by the parent: this component owns the state that
-  // decides it, and a second copy upstairs would be one more thing to keep in step.
-  useEffect(() => { onFullPage?.(!!selectedInvoice) }, [selectedInvoice, onFullPage])
+  const selectedInvoice = invoiceId ? allInvoices.find(i => i.id === invoiceId) ?? null : null
   const [showReturnForm, setShowReturnForm] = useState(false)
   const [returnForm, setReturnForm] = useState<FormState>(emptyForm())
   const [showReceiptForm, setShowReceiptForm] = useState(false)
@@ -496,7 +491,7 @@ export default function EmployeeSupplierView({ supplier, onOpenPipeline, userEma
   if (selectedInvoice) {
     return <EmployeeInvoiceView
         invoice={selectedInvoice}
-        onBack={() => setSelectedInvoice(null)}
+        onBack={onCloseInvoice}
         onSaveNotes={saveInvoiceNotes}
         isWide={isWide}
       />
@@ -520,8 +515,7 @@ export default function EmployeeSupplierView({ supplier, onOpenPipeline, userEma
         title="מסמכים אחרונים"
         onOpen={d => {
           if (d.kind === 'delivery') { onOpenPipeline?.(d.id); return }
-          const inv = allInvoices.find(i => i.id === d.id)
-          if (inv) setSelectedInvoice(inv)
+          onOpenInvoice(d.id)
         }}
       />
 
@@ -531,12 +525,14 @@ export default function EmployeeSupplierView({ supplier, onOpenPipeline, userEma
       <SupplierTabs
         supplier={supplier}
         tab={tab}
-        onTab={t => { setTab(t); setIntake(false); setNewOrder(false) }}
+        onTab={t => { onTab(t); setIntake(false); setNewOrder(false) }}
+        initialOpenKey={openKey}
+        initialOrderView={orderView}
         invoices={invoices}
         deliveries={deliveries}
         orders={allOrders.filter(o => o.supplierId === supplier.id)}
         returns={returns}
-        onOpenInvoice={inv => setSelectedInvoice(inv)}
+        onOpenInvoice={inv => onOpenInvoice(inv.id)}
         onOpenDelivery={onOpenPipeline}
         onArriveOrder={onArriveOrder}
         onOpenDoc={(link, path) => { void openDoc(link, path) }}
