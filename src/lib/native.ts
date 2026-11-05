@@ -109,13 +109,15 @@ export async function installUpdate(url: string): Promise<boolean> {
   }
 }
 
-export type EmailOpen = 'opened' | 'gmail-app' | 'copied-subject' | 'copied-link'
+export type EmailOpen = 'opened' | 'gmail-app' | 'no-gmail' | 'copied-subject' | 'copied-link'
 
 // What to tell her when the email could not be opened directly. Every screen
 // with an email button shows this, so they cannot say different things.
 export function emailOpenNote(how: EmailOpen): string {
   return how === 'gmail-app'
     ? 'נושא המייל הועתק — הדביקי אותו בחיפוש של Gmail שנפתח'
+    : how === 'no-gmail'
+      ? 'אפליקציית Gmail לא נפתחה בטאבלט (לא מותקנת או מושבתת). נושא המייל הועתק — אפשר לחפש אותו ב-Gmail בטלפון או במחשב'
     : how === 'copied-subject'
       ? 'נושא המייל הועתק — אפשר להדביק אותו בחיפוש של Gmail'
       : 'אין במכשיר אפליקציה שפותחת את הקישור — הוא הועתק, אפשר להדביק אותו בטלפון או במחשב'
@@ -173,12 +175,15 @@ export async function openEmail(messageLink: string, subject?: string): Promise<
     // intent, which is declared in the manifest's <queries>.
     const { completed } = await AppLauncher.openUrl({ url: 'com.google.android.gm' })
     if (completed) return subject ? 'gmail-app' : 'opened'
-  } catch {
-    // No Gmail app, or the device refused — fall through.
+  } catch (err) {
+    console.warn('[native] Gmail app did not open:', err)
   }
 
-  if (messageLink && await openExternal(messageLink)) return 'opened'
-  return subject ? 'copied-subject' : 'copied-link'
+  // NOT the browser. It used to fall back to the web link here, and on the shop's
+  // tablet that landed on Gmail's 404 — the browser there is not signed in to the
+  // shop's mailbox, and the owner's rule is that the app never depends on one
+  // (18.10.2026). Saying what happened is worth more than a page that cannot load.
+  return 'no-gmail'
 }
 
 /**
