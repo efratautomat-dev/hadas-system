@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
 import { subscribe } from '../lib/dataBus'
 import type { NoteOpenIntent } from '../lib/noteSources'
+import { DEMO_MODE } from '../lib/demo'
 
 // ── Her own to-do list ───────────────────────────────────────────────────────
 //
@@ -11,9 +12,9 @@ import type { NoteOpenIntent } from '../lib/noteSources'
 // something — so "→ משימה" on a note turns one into the other, and the task keeps
 // where it came from (`from`) so the context is one click away.
 //
-// ⚠️ Demo-only today. The live system has no `tasks` table yet; the home screen
-// that uses this hook is rendered only in demo mode (Layout). Moving it to
-// production means a migration and two hadas-api routes, not a change here.
+// ⚠️ Demo-only (owner, 05.11: tasks do not go to production). The live system has
+// no `tasks` table, so outside DEMO_MODE this hook never reads — and the home
+// screen renders no task UI at all (`TASKS_ON` in home/Home.tsx).
 
 export interface Task {
   id:        string
@@ -40,6 +41,7 @@ export function useTasks() {
   const [loading, setLoading] = useState(true)
 
   const load = useCallback(async () => {
+    if (!DEMO_MODE) { setLoading(false); return }
     try {
       const { data, error } = await supabase.from('tasks').select('*').order('created_at', { ascending: false })
       if (error) throw error

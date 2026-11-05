@@ -20,6 +20,7 @@ import type { Alert } from '../../data/mockData'
 import type { NoteOpenIntent } from '../../lib/noteSources'
 import { brand } from '../../brand.config'
 import { tierAllows } from '../../lib/tiers'
+import { DEMO_MODE } from '../../lib/demo'
 import { STATUS } from '../../theme/status'
 import { todayIso, shortDate } from '../../lib/clock'
 import {
@@ -36,8 +37,10 @@ import {
 //   2. No invented numbers — every figure is a count of rows or a row's amount.
 //   3. Every chip opens the record, never a list.
 //
-// ⚠️ Rendered in DEMO MODE ONLY for now (Layout decides). The live system keeps
-// the old Dashboard until the owner has tried this one.
+// The home of both the demo and production since the 05.11 round — WITHOUT the
+// task list in production (owner, 05.11). Tasks have no table in the live system;
+// `TASKS_ON` keeps every piece of their UI in the demo only.
+const TASKS_ON = DEMO_MODE
 
 const BORDER = '#EEEEF2'
 const SHADOW = '0 1px 2px rgba(16,17,21,.04), 0 4px 16px rgba(16,17,21,.05)'
@@ -360,13 +363,15 @@ export default function Home(props: HomeProps) {
         {/* A div, not an <aside>: the app's sidebar is THE aside, and the E2E
             walkthrough finds it by that tag. */}
         <div className="space-y-4 min-w-0">
-          <TasksBlock
-            tasks={tasks}
-            onAdd={body => addTask({ body })}
-            onToggle={setDone}
-            onRemove={removeTask}
-            onNavigate={intent => tierAllows(intent.page) && onNavigate(intent)}
-          />
+          {TASKS_ON && (
+            <TasksBlock
+              tasks={tasks}
+              onAdd={body => addTask({ body })}
+              onToggle={setDone}
+              onRemove={removeTask}
+              onNavigate={intent => tierAllows(intent.page) && onNavigate(intent)}
+            />
+          )}
 
           {boardNotes.length > 0 && (
             <Block title="לוח ההערות" count={`${boardNotes.length} פתוחות`}>
@@ -376,7 +381,7 @@ export default function Home(props: HomeProps) {
                   onOpen={() => onNavigate(n.open)}
                   onOpenSupplier={() => onOpenSupplier(n.supplierId)}
                   onHandled={() => markHandled(n)}
-                  onToTask={() => addTask({
+                  onToTask={!TASKS_ON ? undefined : () => addTask({
                     body: n.body,
                     fromLabel: `נוצרה מהערה · ${n.supplierName || 'ספק'}${n.date ? ` · ${shortDate(n.date)}` : ''}`,
                     fromIntent: n.open,
@@ -428,7 +433,7 @@ export default function Home(props: HomeProps) {
 
 function NoteItem({ note, tasked, onOpen, onOpenSupplier, onHandled, onToTask }: {
   note: OpenNote; tasked: boolean
-  onOpen: () => void; onOpenSupplier: () => void; onHandled: () => void; onToTask: () => void
+  onOpen: () => void; onOpenSupplier: () => void; onHandled: () => void; onToTask?: () => void
 }) {
   const pill = 'inline-flex items-center gap-1 rounded-full text-[10.5px] font-extrabold px-2 py-0.5 transition-colors'
   return (
@@ -437,7 +442,7 @@ function NoteItem({ note, tasked, onOpen, onOpenSupplier, onHandled, onToTask }:
         <button type="button" onClick={onOpenSupplier} className="text-[13.5px] font-extrabold hover:underline truncate">
           {note.supplierName || 'ספק'}
         </button>
-        <button type="button" onClick={onToTask} disabled={tasked}
+        {onToTask && <button type="button" onClick={onToTask} disabled={tasked}
           title={tasked ? 'כבר ברשימת המשימות' : 'להכניס לרשימת המשימות שלי'}
           className={`${pill} mr-auto`}
           style={{ border: '1px solid #E8E6EA', color: tasked ? '#C4C4CC' : '#9CA3AF', cursor: tasked ? 'default' : 'pointer' }}
@@ -445,7 +450,7 @@ function NoteItem({ note, tasked, onOpen, onOpenSupplier, onHandled, onToTask }:
           onMouseLeave={e => { e.currentTarget.style.borderColor = '#E8E6EA'; e.currentTarget.style.color = tasked ? '#C4C4CC' : '#9CA3AF' }}
         >
           {tasked ? '✓ משימה' : '→ משימה'}
-        </button>
+        </button>}
         <button type="button" onClick={onHandled} title="סימון שטופל — מוריד את ההערה מהלוח ומהפאנל"
           className={pill}
           style={{ border: '1px solid #E8E6EA', color: '#9CA3AF' }}
