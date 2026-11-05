@@ -354,7 +354,6 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
                 <span className="text-right min-w-0" style={{ fontSize: '13.5px' }}>
                   <span className="text-gray-700">{r.title || '—'}</span>
                   {m?.pendingApproval && <Tag bg="#FFEDD5" fg="#9A3412">ממתינה לאישור</Tag>}
-                  {m?.awaitingLedgerApproval && <Tag bg="#EDE9FE" fg="#5B21B6">טרם אושרה לכרטסת</Tag>}
                   {m?.excluded && <Tag bg="#FEE2E2" fg="#B91C1C">כפילות/שגיאה — לא נספרת</Tag>}
                   {m?.settledByReceipt && <Tag bg="#DCFCE7" fg="#166534">נסגר בקבלה — לא נספר</Tag>}
                   {(r.extra.length > 0 || r.source) && (

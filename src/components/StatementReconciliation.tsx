@@ -25,7 +25,6 @@ import { isoToDisplay } from '../lib/dates'
 import { supabase } from '../lib/supabase'
 import SectionHeader from './SectionHeader'
 import { SearchableSelect } from './SearchableSelect'
-import { StatusBadge as SharedStatusBadge } from './StatusBadge'
 import { PdfPreviewModal, DocumentBody } from './PdfPreviewModal'
 import { ReclassifyModal } from './ReclassifyModal'
 import { CaptureError } from '../lib/api'
@@ -51,16 +50,6 @@ interface SupplierLite {
   hp?: string
   email?: string
   phone?: string
-}
-
-// Map the statement status vocabulary onto the unified taxonomy (spec/06-RULES.md §1):
-// pending → new, matched → matched, mismatch → mismatch, investigating/needs_review → in_progress.
-const STATEMENT_STATUS_INTERNAL: Record<VendorStatementStatus, string> = {
-  matched:       'matched',
-  mismatch:      'mismatch',
-  pending:       'new',
-  investigating: 'in_progress',
-  needs_review:  'in_progress',
 }
 
 // ── How this statement was matched to its supplier ───────────────────────────
@@ -138,12 +127,6 @@ const EMPTY_LEDGER: LedgerResult = {
   undatedCount: 0, undatedTotal: 0, excludedCount: 0,
   pendingApprovalCount: 0, pendingApprovalTotal: 0,
   awaitingLedgerCount: 0, awaitingLedgerTotal: 0,
-}
-
-function StatusBadge({ status }: { status: VendorStatementStatus }) {
-  // Unknown/un-migrated statuses fall through to the shared badge's gray + raw-label
-  // fallback so the page can never crash on a status the UI doesn't know about.
-  return <SharedStatusBadge status={STATEMENT_STATUS_INTERNAL[status] ?? status} />
 }
 
 // ── Our ledger, rendered once ────────────────────────────────────────────────
@@ -828,7 +811,7 @@ function DetailPage({
           </span>
 
           <div style={{ marginInlineStart: 'auto' }} className="flex items-center gap-2 flex-wrap">
-            {manual ? <CheckChip state={manual.state} /> : <StatusBadge status={stmt.status} />}
+            {manual && <CheckChip state={manual.state} />}
             <WorkModeButton onClick={() => setWorkOpen(true)} />
           </div>
         </div>
@@ -1509,7 +1492,7 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, checksApi }: Reco
             {!isMobile && <span style={tableHeadCell}>יתרה שלנו</span>}
             {!isMobile && <span style={tableHeadCell}>יתרת ספק</span>}
             <span style={tableHeadCell}>הפרש</span>
-            <span style={tableHeadCell}>סטטוס</span>
+            <span style={tableHeadCell}>בדיקה</span>
             <span style={tableHeadCell}>פעולות</span>
           </div>
 
@@ -1572,7 +1555,7 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, checksApi }: Reco
                 </span>
                 {checksApi
                   ? (stmt.supplier_id ? <CheckChip state={checkState(stmt.supplier_id) ?? { kind: 'never' }} /> : <span className="text-xs text-gray-400">ממתינה לשיוך ספק</span>)
-                  : <StatusBadge status={stmt.status} />}
+                  : <span className="text-xs text-gray-400">—</span>}
                 <div className="flex items-center flex-wrap gap-1">
                   <button
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors"

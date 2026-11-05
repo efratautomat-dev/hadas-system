@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Plus, PackageCheck } from 'lucide-react'
 import { Button } from '../ui/Button'
-import { StatusBadge } from '../StatusBadge'
 import { useOrders } from '../../hooks/useOrders'
 import { useSuppliers } from '../../hooks/useSuppliers'
 import { useEmployees } from '../../hooks/useEmployees'
@@ -103,7 +102,6 @@ export default function OrdersHub({ userEmail, initialNoteId = null, onOpenInvoi
               <div key={o.id} className="bg-white rounded-2xl border p-4" style={{ borderColor: HAIRLINE }}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="font-bold">{o.supplierName}</div>
-                  <StatusBadge status={o.status} />
                 </div>
                 <div className="text-sm mt-1.5">{o.description || '—'}</div>
                 <div className="text-xs text-gray-500 mt-1">הוזמן {o.date}{o.expectedDate ? ` · צפי ${o.expectedDate}` : ''}</div>
@@ -134,7 +132,7 @@ export default function OrdersHub({ userEmail, initialNoteId = null, onOpenInvoi
         <div className="bg-white rounded-2xl border overflow-x-auto" style={{ borderColor: HAIRLINE }}>
           <table className="w-full text-sm" style={{ borderCollapse: 'collapse', minWidth: 940 }}>
             <thead><tr className="text-xs text-gray-500 text-right">
-              {['ספק', 'הזמנה', 'הוזמן', 'צפי', 'הזמנות לקוחות', 'מצב', 'פעולות'].map(h =>
+              {['ספק', 'הזמנה', 'הוזמן', 'צפי', 'הזמנות לקוחות', 'פעולות'].map(h =>
                 <th key={h} className="font-semibold px-3 py-2.5 whitespace-nowrap" style={{ borderBottom: `1px solid ${HAIRLINE}` }}>{h}</th>)}
             </tr></thead>
             <tbody>
@@ -160,7 +158,6 @@ export default function OrdersHub({ userEmail, initialNoteId = null, onOpenInvoi
                         ))}
                       </div>
                     </td>
-                    <td className="px-3 py-3" style={td}><StatusBadge status={o.status} /></td>
                     <td className="px-3 py-3" style={td}>
                       <div className="flex gap-1.5 flex-wrap">
                         {!hasGoods && <Button size="sm" onClick={() => void arrive(o)}>קליטת סחורה</Button>}
@@ -172,7 +169,7 @@ export default function OrdersHub({ userEmail, initialNoteId = null, onOpenInvoi
                   </tr>
                 )
               })}
-              {future.length === 0 && <tr><td colSpan={7} className="px-3 py-8 text-center text-gray-400">אין הזמנות פתוחות</td></tr>}
+              {future.length === 0 && <tr><td colSpan={6} className="px-3 py-8 text-center text-gray-400">אין הזמנות פתוחות</td></tr>}
             </tbody>
           </table>
         </div>

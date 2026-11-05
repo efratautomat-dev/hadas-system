@@ -636,18 +636,6 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
             />
           </div>
 
-          <div>
-            <p className="text-right mb-1.5 text-xs font-semibold text-gray-500">סטטוס</p>
-            <select
-              value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value as 'all' | 'new' | 'closed')}
-              style={{ width: '100%', height: '40px', padding: '0 12px', borderRadius: '10px', border: '1px solid #E2E4E9', fontSize: '14px', background: 'white', direction: 'rtl', color: '#1A1D23', cursor: 'pointer', outline: 'none' }}
-            >
-              <option value="all">כל הסטטוסים</option>
-              <option value="new">חדש</option>
-              <option value="closed">נסגר</option>
-            </select>
-          </div>
 
           <div>
             <p className="text-right mb-1.5 text-xs font-semibold text-gray-500">עובד</p>

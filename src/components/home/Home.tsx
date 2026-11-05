@@ -284,7 +284,7 @@ export default function Home(props: HomeProps) {
                 >
                   <span className="font-bold">{p.supplier}</span>
                   <span className="font-bold" style={{ fontVariantNumeric: 'tabular-nums' }}>{ils(p.amount)}</span>
-                  <span className="text-xs" style={{ color: days < 0 ? STATUS.red.fg : '#9CA3AF', fontWeight: days < 0 ? 700 : 400 }}>
+                  <span className="text-xs" style={{ color: days < 0 ? '#4B5563' : '#9CA3AF', fontWeight: days < 0 ? 700 : 400 }}>
                     {p.type || 'תשלום'} · {days < 0 ? `תאריך הערך עבר — ${shortDate(p.valueDate)}` : days === 0 ? 'תאריך ערך היום' : `תאריך ערך מחר, ${shortDate(p.valueDate)}`}
                   </span>
                   <span className="mr-auto text-xs font-bold" style={{ color: 'var(--brand-primary)' }}>פתחי את התשלום ←</span>

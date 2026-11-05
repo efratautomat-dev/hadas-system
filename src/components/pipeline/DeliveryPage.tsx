@@ -3,7 +3,6 @@ import {
   ChevronRight, ChevronDown, Check, Link2, Unlink, UserCog, Scissors, FileText,
   Truck, Eye, ExternalLink, PackageCheck, TriangleAlert, StickyNote, Pencil,
 } from 'lucide-react'
-import { PipelineStrip } from './PipelineStrip'
 import { WorkMode, WorkModeButton } from '../shared/WorkMode'
 import GoodsIntake from './GoodsIntake'
 import { completeAmounts, vatRateFor, vatPercentFor } from '../../lib/vat'
@@ -13,7 +12,6 @@ import LineItemsEditor from './LineItemsEditor'
 import { newLine, linesToText as linesToStored, type Line } from '../../lib/lineItems'
 import { ReceiptSettle } from './ReceiptSettle'
 import { parseLines, parsedTotal, type ParsedLine } from '../../lib/lineItemsFormat'
-import { StatusBadge } from '../StatusBadge'
 import { PdfPreviewButton, PdfPreviewModal, DocumentBody } from '../PdfPreviewModal'
 import { supabase } from '../../lib/supabase'
 import type { OrderLink } from '../../lib/pipelineSteps'
@@ -137,7 +135,7 @@ function LineItemsTable({ lines, isoDate }: { lines: ParsedLine[]; isoDate?: str
 }
 
 export default function DeliveryPage({
-  note, stage, order, linked, invoices, isWide,
+  note, stage, linked, invoices, isWide,
   onBack, onLoadCandidates, onLink, onUnlink, onApprove,
   onChangeSupplier, onDismantle, onOpenInvoice, onArrived, onMarkDiffers, customerOrders = [],
   onSetCustomerStatus, pendingPair, onResolvePair, onSettleByReceipt, onUndoReceipt,
@@ -146,7 +144,8 @@ export default function DeliveryPage({
 }: {
   note: DeliveryNote
   stage: PipelineStage
-  order: OrderLink
+  /** No longer drawn (the pipeline strip went with the pipeline, 05.11). */
+  order?: OrderLink
   /**
    * EVERY invoice attached to this delivery, not one.
    *
@@ -473,7 +472,7 @@ export default function DeliveryPage({
         <h1 className="font-bold text-gray-800" style={{ fontSize: '19px', margin: 0 }}>
           {note.supplierName}{note.noteNumber ? ` · תעודה ${note.noteNumber}` : ''}
         </h1>
-        <StatusBadge status={stage} />
+        {/* No stage label (owner, 05.11: status labels only on customer orders). */}
         {/* Which door this row came through, beside its name. The owner asked for
             it after meeting a delivery whose items were on screen and whose
             document was not: with four intakes writing one word, nothing on the
@@ -486,8 +485,6 @@ export default function DeliveryPage({
           }}
         >{intakeLong(note.intakeSource)}</span>
       </div>
-
-      <PipelineStrip stage={stage} order={order} hasInvoice={!!invoice} />
 
       <div
         style={{

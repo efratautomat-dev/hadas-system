@@ -2,7 +2,6 @@ import { useState, useEffect, useRef } from 'react'
 import { saveOrShareFile } from '../lib/native'
 import { Plus, Search, Pencil, X, RotateCcw, CreditCard, LayoutList, Table2, Download, Trash2, Wallet, CalendarDays, Clock, AlertTriangle } from 'lucide-react'
 import { SearchableSelect } from '../components/SearchableSelect'
-import { StatusBadge as SharedStatusBadge } from '../components/StatusBadge'
 import { SummaryCards } from '../components/ui/SummaryCards'
 import { FilterTabs } from '../components/ui/FilterTabs'
 import { useSuppliers } from '../hooks/useSuppliers'
@@ -180,13 +179,6 @@ const TYPE_COLORS: Record<string, { bg: string; color: string; accent: string }>
   'אחר':                    { bg: '#F9FAFB', color: '#374151', accent: '#6B7280' },
 }
 
-// Map the payment status vocabulary onto the unified taxonomy (spec/06-RULES.md §1).
-const PAYMENT_STATUS_INTERNAL: Record<PaymentStatus, string> = {
-  paid: 'done',
-  pending: 'new',
-  cancelled: 'cancelled',
-}
-
 const EMPTY_FORM: FormState = {
   supplier: '',
   amount: '',
@@ -209,10 +201,6 @@ function TypeBadge({ type }: { type: string }) {
       {TYPE_EMOJI[type] ?? '📌'} {type}
     </span>
   )
-}
-
-function StatusBadge({ status }: { status: PaymentStatus }) {
-  return <SharedStatusBadge status={PAYMENT_STATUS_INTERNAL[status]} />
 }
 
 // Informational only — does NOT change status. Shown when a payment has already
@@ -687,14 +675,9 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
   function DaysChip({ days }: { days: number }) {
     const label =
       days === 0 ? 'היום' : days === 1 ? 'מחר' : `${days} ימים`
-    const style: React.CSSProperties =
-      days <= 3
-        ? { background: '#FEF2F2', color: '#DC2626' }
-        : days <= 7
-        ? { background: '#FEF3C7', color: '#92400E' }
-        : days <= 30
-        ? { background: '#FFF7ED', color: '#C2410C' }
-        : { background: '#EFF6FF', color: '#1D4ED8' }
+    // Neutral at every distance (owner, 05.11 §33: no red payment marks). The
+    // count of days is the information; the colour was an alarm nobody asked for.
+    const style: React.CSSProperties = { background: '#F3F4F6', color: '#374151' }
     return (
       <span
         className="rounded-xl font-bold whitespace-nowrap text-center"
@@ -753,7 +736,6 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
                 📅 ערך {fmtDate(p.valueDate)}
               </span>
             )}
-            <StatusBadge status={p.status} />
             {p.bizboxExportedAt && <BizboxBadge />}
             <TypeBadge type={p.type} />
             {p.notes && (
@@ -800,8 +782,9 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
 
   function FutureRow({ p }: { p: Payment }) {
     const days = daysFromToday(p.valueDate!)
-    const borderColor = days <= 7 ? '#DC2626' : days <= 30 ? '#D97706' : '#1D4ED8'
     const tc = TYPE_COLORS[p.type]
+    // The type's own accent, not an urgency colour (05.11 §33).
+    const borderColor = tc.accent
 
     return (
       <div
@@ -1274,7 +1257,7 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
                       <span style={tableHeadCell}>סכום</span>
                       <span style={tableHeadCell}>סוג</span>
                       {!isMobile && <span style={tableHeadCell}>אסמכתא</span>}
-                      <span style={tableHeadCell}>סטטוס</span>
+                      <span style={tableHeadCell}>ייצוא</span>
                       <span className="text-center" style={tableHeadCell}>פעולות</span>
                     </div>
 
@@ -1283,10 +1266,8 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
                       const isCancelled = p.status === 'cancelled'
                       const isBad = highlightedBadIds.has(p.id)
                       const valueDays = p.valueDate ? daysFromToday(p.valueDate) : null
-                      const valueDateColor =
-                        valueDays !== null && valueDays <= 3 ? '#DC2626'
-                        : valueDays !== null && valueDays <= 7 ? '#D97706'
-                        : '#374151'
+                      // Neutral (05.11 §33) — the chip below still says how soon.
+                      const valueDateColor = '#374151'
                       return (
                         <div
                           key={p.id}
@@ -1321,10 +1302,10 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
                               chip only fires for a real future value date. */}
                           <span style={{ whiteSpace: 'nowrap' }}>
                             {(p.valueDate || p.date) ? (
-                              <span style={{ color: valueDateColor, fontWeight: valueDays !== null && valueDays <= 7 ? 700 : 400, fontSize: isTablet ? '14px' : '13px' }}>
+                              <span style={{ color: valueDateColor, fontWeight: 400, fontSize: isTablet ? '14px' : '13px' }}>
                                 {fmtDate(p.valueDate || p.date)}
                                 {valueDays !== null && valueDays > 0 && valueDays <= 7 && (
-                                  <span style={{ marginRight: '6px', fontSize: '11px', background: '#FEF2F2', color: '#DC2626', padding: '1px 6px', borderRadius: '5px', fontWeight: 700 }}>
+                                  <span style={{ marginRight: '6px', fontSize: '11px', background: '#F3F4F6', color: '#4B5563', padding: '1px 6px', borderRadius: '5px', fontWeight: 700 }}>
                                     {valueDays === 1 ? 'מחר' : `${valueDays}י׳`}
                                   </span>
                                 )}
@@ -1344,7 +1325,6 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
                             </span>
                           )}
                           <span style={{ display: 'inline-flex', gap: '4px', alignItems: 'center', flexWrap: 'wrap' }}>
-                            <StatusBadge status={p.status} />
                             {p.bizboxExportedAt && <BizboxBadge />}
                           </span>
                           <div

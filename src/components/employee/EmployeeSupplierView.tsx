@@ -18,8 +18,6 @@ import {
   type FormState,
 } from '../Returns'
 import { isoToDisplay } from '../../lib/dates'
-import { invoiceStatusKey } from '../../lib/invoiceStatus'
-import { StatusBadge } from '../StatusBadge'
 import OrderForm from '../pipeline/OrderForm'
 import GoodsIntake from '../pipeline/GoodsIntake'
 import { DateField } from '../ui/form'
@@ -63,14 +61,6 @@ interface Props {
   onArriveOrder?: (orderId: string) => void
 }
 
-// Status colors from the FIXED functional tokens (src/theme/status.ts) — same
-// palette as the manager screens: yellow=check, green=done, orange=in_progress, red.
-// Invoice status is DERIVED, never the stored column (CLAUDE.md). Employees are
-// blocked from `alerts` at the DB (manager-only RLS), so the alert list is always
-// empty here and the "בבדיקה" state is invisible to them — an employee sees
-// "ממתין" or "הועבר לרו״ח". That is a deliberate consequence of the permission
-// model, and still strictly better than printing the unreliable stored value.
-const NO_ALERTS: never[] = []
 
 // Read-only details popup for MANUAL records (returns / goods-receipts created
 // in-app that have no scanned document). Shows operational info only — supplier,
@@ -164,7 +154,6 @@ function EmployeeInvoiceView({ invoice, onBack, isWide }: {
     })()
     return () => { cancelled = true }
   }, [storagePath, driveLink])
-  const statusKey = invoiceStatusKey(invoice, NO_ALERTS)
   const rows = [
     { label: 'מספר חשבונית', value: invoice.invoiceNumber || invoice.id },
     { label: 'ספק',          value: invoice.supplier || '' },
@@ -217,7 +206,6 @@ function EmployeeInvoiceView({ invoice, onBack, isWide }: {
         <div className="flex items-center gap-2 border-b" style={{ padding: '14px 24px', borderColor: '#EEEEF2', background: '#FAFAFC' }}>
           <h2 className="font-bold text-gray-800" style={{ fontSize: '15px' }}>פרטי חשבונית</h2>
           <FileText className="w-4 h-4 text-gray-400" />
-          <StatusBadge status={statusKey} style={{ fontSize: '12px', padding: '4px 10px', fontWeight: 700, marginInlineStart: 'auto' }} />
         </div>
         {rows.map(({ label, value }, i) => (
           <div key={label} style={{ direction: 'ltr', display: 'flex', alignItems: 'center', gap: '12px', padding: '14px 24px', minHeight: '52px', borderTop: i > 0 ? '1px solid #EEEEF2' : undefined }}>
