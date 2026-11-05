@@ -41,6 +41,8 @@ interface SidebarProps {
   userEmail: string
   mobileStyle?: React.CSSProperties
   newAlertsCount?: number
+  /** The app: no alerts screen — the header carries the count (05.11 §28). */
+  hideAlerts?: boolean
   /**
    * Rows sitting at "ממתין לאישור" — goods and an invoice attached, waiting for a
    * person to confirm they match. It is the only pipeline state that is a TASK, so
@@ -77,6 +79,7 @@ export default function Sidebar({
   userEmail,
   mobileStyle,
   newAlertsCount = 0,
+  hideAlerts = false,
   pendingApprovalCount = 0,
 }: SidebarProps) {
   const isTablet = useIsTablet()
@@ -175,7 +178,7 @@ export default function Sidebar({
       <nav className="flex-1 py-3 px-2 overflow-y-auto overflow-x-hidden">
         {/* Only the screens the viewer's product tier includes. One list, one
             filter — the tier catalogue in src/lib/tiers.ts decides. */}
-        {navItems.filter(({ id }) => tierAllows(id)).map(({ id, label, Icon }) => {
+        {navItems.filter(({ id }) => tierAllows(id) && !(hideAlerts && id === 'alerts')).map(({ id, label, Icon }) => {
           const isActive = activePage === id
           return (
             <button

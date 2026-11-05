@@ -21,6 +21,7 @@ import type { NoteOpenIntent } from '../../lib/noteSources'
 import { brand } from '../../brand.config'
 import { tierAllows } from '../../lib/tiers'
 import { DEMO_MODE } from '../../lib/demo'
+import { AlertsCountOnly } from '../ui/AlertsCountOnly'
 import { STATUS } from '../../theme/status'
 import { todayIso, shortDate } from '../../lib/clock'
 import {
@@ -72,6 +73,8 @@ function longDate(iso: string): string {
 
 export interface HomeProps {
   alerts:                         Alert[]
+  /** The app (05.11 §28): alerts are a count line, never chips or a list. */
+  alertsCount?:                   number
   onPageChange:                   (page: string) => void
   onMarkRead?:                    (id: string) => void
   onOpenInvoice:                  (id: string) => void
@@ -133,7 +136,7 @@ const rowHover = {
 
 export default function Home(props: HomeProps) {
   const {
-    alerts, onPageChange, onMarkRead, onOpenInvoice, onOpenInvoiceDuplicate, onOpenSupplier,
+    alerts, alertsCount, onPageChange, onMarkRead, onOpenInvoice, onOpenInvoiceDuplicate, onOpenSupplier,
     onOpenStatement, onOpenDeliveryNote, onOpenPayment, onNavigate,
   } = props
 
@@ -215,6 +218,7 @@ export default function Home(props: HomeProps) {
 
   return (
     <div className="space-y-4" dir="rtl">
+      {alertsCount !== undefined && <AlertsCountOnly count={alertsCount} />}
       {/* Greeting + the one action that is always first */}
       <div className="flex items-center gap-3 flex-wrap">
         <div className="min-w-0">

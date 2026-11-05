@@ -39,6 +39,11 @@ export function isNative(): boolean {
   return typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.() === true
 }
 
+/** The app shows alerts as a count only — no list, no handling (owner, 05.11 §28). */
+export function alertsCountOnly(): boolean {
+  return isNative()
+}
+
 /**
  * Opens a URL where the viewer can actually use it, and SAYS SO when it cannot.
  *

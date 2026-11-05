@@ -5,6 +5,8 @@ import { SupplierNotesPanel, NOTES_PANEL_WIDTH } from './SupplierNotesPanel'
 import type { NoteTag } from '../hooks/useSupplierNotes'
 import type { NoteOpenIntent } from '../lib/noteSources'
 import { Bell, Search, Menu, ArrowRight } from 'lucide-react'
+import { alertsCountOnly } from '../lib/native'
+import { AlertsCountOnly } from './ui/AlertsCountOnly'
 import Sidebar from './Sidebar'
 import UpdateBanner from './UpdateBanner'
 import Home from './home/Home'
@@ -233,6 +235,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
   const isTablet = useIsTablet()
 
   const newAlertsCount = alerts.filter(a => a.status === 'new').length
+  const countOnly = alertsCountOnly()
 
   const handleMarkRead     = (id: string) => markRead(id)
   const handleMarkResolved = (id: string) => markResolved(id)
@@ -346,7 +349,8 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
   // old Dashboard retired with the 05.11 production round.
   const renderHome = () => (
     <Home
-      alerts={alerts}
+      alerts={countOnly ? [] : alerts}
+      alertsCount={countOnly ? newAlertsCount : undefined}
       onPageChange={handlePageChange}
       onMarkRead={handleMarkRead}
       onOpenInvoice={(id)                => pushNav({ page: 'invoices',  invoiceSelectedId:  id   })}
@@ -371,6 +375,9 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     // tier honest wherever the navigation came from.
     if (!tierAllows(activePage)) return renderHome()
     if (activePage === 'dashboard')      return renderHome()
+    // The app: a count, never the list (05.11 §28). Reached only by an old link
+    // or history — the nav item and the bell do not lead here on the tablet.
+    if (activePage === 'alerts' && countOnly) return <AlertsCountOnly count={newAlertsCount} />
     if (activePage === 'alerts')         return (
       <Alerts
         alerts={alerts}
@@ -536,6 +543,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
         userEmail={userEmail}
         pendingApprovalCount={pendingApprovalCount}
         newAlertsCount={newAlertsCount}
+        hideAlerts={countOnly}
         mobileStyle={isMobile ? {
           transform: mobileMenuOpen ? 'translateX(0)' : 'translateX(110%)',
           transition: 'transform 0.3s ease',
@@ -617,6 +625,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
               </h2>
             )}
 
+            {countOnly ? <AlertsCountOnly count={newAlertsCount} compact /> : (
             <button
               onClick={() => handlePageChange('alerts')}
               className="relative rounded-xl flex items-center justify-center transition-colors flex-shrink-0"
@@ -643,6 +652,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
                 </span>
               )}
             </button>
+            )}
 
             <div
               className="rounded-xl flex items-center justify-center text-white font-medium cursor-pointer select-none flex-shrink-0"
