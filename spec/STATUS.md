@@ -4,12 +4,31 @@
 > הפירוט המלא של כל פיצ'ר יושב ב-`spec/CURRENT-STATE.md` — זה הארכיון, זה התקציר.
 > המטרה: להיכנס לסשן חדש בלי לקרוא שלושים קבצים.
 
-**עודכן:** 18.10.2026 · **ענף עבודה:** `fix/phase1-critical` (על גבי ענף הגיבוי) · **סנכרון עם origin:** טרם נדחף, טרם נפרס
+**עודכן:** 05.11.2026 · **ענף עבודה:** `demo/next` (סבב פרודקשן, שלב ב)
+**עודכן קודם:** 18.10.2026 · **ענף עבודה:** `fix/phase1-critical` (על גבי ענף הגיבוי) · **סנכרון עם origin:** טרם נדחף, טרם נפרס
 **עודכן:** 15.10.2026 · **ענף עבודה:** `feat/demo-home-dashboard` · **סנכרון עם origin:** לא נדחף — נפרס להדגמה בלבד
 
 ---
 
 ## שורה תחתונה
+
+**05.11.2026 — סבב הפרודקשן המשותף, שלב ב (בנוי בדמו, ממתין לאישור).** ענף `demo/next`, טרם נדחף.
+נפרס להדגמה **ידנית** (build:demo + rsync, bundle `index-B90KavWe.js`). ההחלטות: `~/.claude/plans/production-round-0511.md`; התוכנית: `~/.claude/plans/encapsulated-petting-kurzweil.md`.
+- **יצא מ-`DEMO_MODE`** (הדמו = מה שיעלה): בית חדש, הזמנות וסחורה + דף תעודות, מסך לוגים, כרטסת מועשרת, שרשורי הערות, בדיקת כרטסת ידנית, מצב עבודה, מיון לפי פעילות, מחברת לקוחות בשלושה סלים. נמחקו: `Dashboard`, `GoodsTracking`, `SystemLogs`, הכרטסת הקלאסית, `DeliveryNotes`, `OrdersRail` ועוד.
+- **נשאר בדמו בלבד:** משימות (`TASKS_ON` ב-`home/Home.tsx`, `useTasks` לא קורא מחוץ לדמו), `WishButton`, `clock.ts`. **"לא פעיל" בפרודקשן, מלא בדמו:** משימה חודשית לרו״ח, בקרת תשומות, שליחת הערה — מתג אחד `src/lib/features.ts`, פופאפ `ui/NotActiveYet`.
+- **כרטיס ספק אחד לשני התפקידים** (`shared/SupplierTabs`): 5 הטאבים של העובדת גם אצל הדס (+ כרטסת/תשלומים/התאמה). מסמכים אחרונים בתוך הספק. חשבונית אצל עובדת = `InvoiceDetail employee` (בלי סכומים, בלי שמירה/מחיקה).
+- **👍** מסמן הגיעה ופותח את ההזמנה בתוך הספק (טאב הזמנות, שורה פתוחה). **ניווט:** עובדת — מצב אחד בהיסטוריה (ספק/טאב/שורה/חשבונית/תעודה/מצלמה); מנהלת — טאב הכרטיס נשמר ב-nav entry.
+- **"שולם"** (`shared/PaidMark`, `hooks/usePaidMarks`): תאריך + תשלום מוצע (אותו סכום קודם, אחר כך קרבת תאריך) או תאריך בלבד. **אין שיוך תשלומים אוטומטי**; `/matching/run` רק תעודות וזיכויים.
+- **תעודות:** פתוחה / סגורה·ממתינה לאישור / סגורה·מאושרת, הגדרות `dn_match_mode` + `dn_hide_pending`, צ'יפ "ארכיון" בכרטיס הספק.
+- **תוויות סטטוס הוסרו** בכל מקום חוץ מהזמנות לקוחות (נשארו: שולם/סגול, אזהרות, שער האישור בכרטסת). סימונים אדומים בתשלומים הוסרו.
+- **אפליקציה:** התראות = רק "קיימות N התראות לטיפול" (`alertsCountOnly()` ב-`native.ts`). **חיפוש גלובלי** (`GlobalSearch`, Ctrl+K) לשני התפקידים, עובדת בלי סכומים.
+- **מוזגו:** `fix/tablet-email-no-browser`, `fix/actions-menu-clipped`. כרטסת: קליטה ידנית על הזמנה לא נעלמת עוד.
+- אומת: tsc, lint 45 (בסיס הענף היה 47), build:demo, Playwright smoke לשני התפקידים ב-1280/800/390 בלי גלילה אופקית.
+
+**שלב ג — מה צריך לפני Vercel (אחרי אישור):**
+- **מיגרציות:** `record_notes`; `invoice_payments(invoice_id, payment_id NULL, paid_date, matched_by, matched_at)`; `statement_checks`; `delivery_note_invoices.matched_by/approved_at/approved_by` (⚠️ `useDeliveryLinks` בוחר אותן — db push **לפני** הפרונט); `returns.credit_invoice_id/matched_by/opened_by_credit`; `orders.carried_by`; SELECT לעובדות על `supplier_notes`.
+- **ראוטים ב-hadas-api:** `POST /record-notes` (גם עובדת), `PUT /orders/:id` (גם עובדת, בלי כסף), `POST/DELETE /invoice-payments` (`/:inv/none` = סימון בלי תשלום), `PUT /statement-checks`, `PUT /returns/:id/credit`, `PUT /delivery-notes/:id/approve|unapprove`, `/link` כותב `matched_by='manual'`+`approved_*`, `POST /matching/run` (תעודות+זיכויים), `markOrderArrived` גורר הזמנות לקוחה. מחבר/מאשר מה-JWT. מיסוך ידני בכל ראוט עובדת.
+- **invoices-ingest:** קישור תעודה↔חשבונית במועמד יחיד לפי `dn_match_mode`; זיכוי→חזרה. **backup-tables:** `record_notes`, `invoice_payments`, `statement_checks`.
 
 **03.11.2026 — תוספות לעובדות, בהדמיה בלבד.** (1) בבית העובדת חזרה רשימת "הזמנות מספקים קרובות" (`employee/UpcomingOrders.tsx`), ממוינת לפי צפי. 👍 מסמן "הגיעה" בלי לפתוח את דף התעודה, וההזמנה יורדת מהרשימה. אותו 👍 בטאב "הזמנות מספקים" בכרטיס הספק מעביר ל"הזמנות שהגיעו". (2) ספק עם הזמנות לקוחות ממתינות (`isWaitingCustomerOrder` ב-`useOrders`, לפי ספק בלבד) מסומן ברשימת הספקים "קיימות הזמנות לקוחות", ובעמוד הספק מופיע באנר "שימי לב" שמוביל לטאב. רשימת הבדיקות של הבעלים, עם הממצאים שלה: https://claude.ai/artifact/VRZAspBwGuCpDH1h53FpVg
 
