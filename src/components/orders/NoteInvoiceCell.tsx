@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Lock, Unlock } from 'lucide-react'
+import { Lock, Unlock, Check } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { STATUS } from '../../theme/status'
 import type { DeliveryNote } from '../../data/mockData'
@@ -47,8 +47,11 @@ export default function NoteInvoiceCell({ note, m, onOpenInvoice, compact = fals
       {st.kind === 'linked' ? (
         <>
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs font-bold rounded-md px-1.5 py-0.5 inline-flex items-center gap-1" style={{ background: STATUS.green.bg, color: STATUS.green.fg }}>
-              <Lock size={11} />סגורה
+            {/* The owner's three states (05.11 §35): a closed match either waits
+                for her approval or is approved (and then leaves the lists). */}
+            <span className="text-xs font-bold rounded-md px-1.5 py-0.5 inline-flex items-center gap-1"
+              style={st.approved ? { background: STATUS.green.bg, color: STATUS.green.fg } : { background: STATUS.orange.bg, color: STATUS.orange.fg }}>
+              <Lock size={11} />{st.approved ? 'סגורה · מאושרת' : 'סגורה · ממתינה לאישור'}
             </span>
             {st.invoice ? invLink(st.invoice) : <span className="text-sm font-bold">חשבונית</span>}
             {st.auto && (
@@ -85,6 +88,11 @@ export default function NoteInvoiceCell({ note, m, onOpenInvoice, compact = fals
         ))}
         {st.kind === 'unique' && (
           <Button size="sm" style={T} disabled={busy} onClick={() => void run(() => m.lock(note.id, st.invoice.id))}>קשר עכשיו</Button>
+        )}
+        {st.kind === 'linked' && !st.approved && (
+          <Button size="sm" style={T} disabled={busy} onClick={() => void run(() => m.approve(note.id))}>
+            <Check size={13} className="inline ml-1" />אשר התאמה
+          </Button>
         )}
         {st.kind === 'linked' && (
           <Button size="sm" variant="outline" style={T} disabled={busy} onClick={() => void run(() => m.unlock(note.id))}>

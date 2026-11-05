@@ -431,9 +431,11 @@ const delivery_note_invoices: Row[] = [
   // The consolidated case, seeded: ONE invoice covering TWO deliveries, which is
   // what the owner described when a supplier combines a week onto one bill. Also
   // the case where a single approval must move both rows and the money once.
-  { delivery_note_id: 'dn_03', invoice_id: 'inv_033', created_at: '2026-06-02T10:00:00' },
-  { delivery_note_id: 'dn_04', invoice_id: 'inv_025', created_at: '2026-06-11T10:00:00' },
-  { delivery_note_id: 'dn_i1', invoice_id: 'inv_027', created_at: '2026-06-05T10:00:00' },
+  // Linked by hand before approvals existed — approved (05.11 §35). dn_04 is left
+  // waiting, so the "ממתינות לאישור" counter has a manual case too.
+  { delivery_note_id: 'dn_03', invoice_id: 'inv_033', created_at: '2026-06-02T10:00:00', matched_by: 'manual', approved_at: '2026-06-02T10:05:00', approved_by: 'demo@example.com' },
+  { delivery_note_id: 'dn_04', invoice_id: 'inv_025', created_at: '2026-06-11T10:00:00', matched_by: 'manual', approved_at: null, approved_by: null },
+  { delivery_note_id: 'dn_i1', invoice_id: 'inv_027', created_at: '2026-06-05T10:00:00', matched_by: 'manual', approved_at: '2026-06-05T10:05:00', approved_by: 'demo@example.com' },
 ]
 
 // ── employees ────────────────────────────────────────────────────────────────
@@ -523,7 +525,8 @@ for (const l of matchDeliveries({
   links: delivery_note_invoices as never,
   startDate: DEMO_MATCHING_START, now: '2026-06-14T06:00:00',
 }).add) {
-  delivery_note_invoices.push(l as Row)
+  // Automatic links start waiting for her approval (the default mode).
+  delivery_note_invoices.push({ ...l, approved_at: null, approved_by: null } as Row)
   const dn = delivery_notes.find(n => n.id === l.delivery_note_id)
   const inv = invoices.find(i => i.id === l.invoice_id)
   if (dn) {

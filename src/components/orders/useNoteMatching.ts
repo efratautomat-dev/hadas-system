@@ -4,13 +4,16 @@ import { useInvoices } from '../../hooks/useInvoices'
 import { useDeliveryLinks } from '../../hooks/useDeliveryLinks'
 import { useMatchingStart } from '../../hooks/useMatchingStart'
 import { rankInvoices, bestSuggestion, invoiceRow, noteRow, type Suggestion } from '../../lib/dnSuggest'
-import { isOpenDelivery, matchDeliveries, type DnLink } from '../../lib/matching'
+import { isOpenDelivery, matchDeliveries, dnHidden, type DnLink, type DnApproval } from '../../lib/matching'
+import { useDnSettings } from '../../hooks/useDnSettings'
 import { todayIso } from '../../lib/clock'
 import type { DeliveryNote, Invoice } from '../../data/mockData'
 
 /** Where a note stands under the matching rule (31.10.2026). */
 export type NoteMatchState =
-  | { kind: 'linked'; invoice: Invoice | null; invoiceId: string; auto: boolean }
+  | { kind: 'linked'; invoice: Invoice | null; invoiceId: string; auto: boolean
+      /** Approved by her (or by the absolute mode) — 05.11 §35. */
+      approved: boolean }
   /** Exactly one candidate on both sides — the rule links it on its next run. */
   | { kind: 'unique'; invoice: Invoice }
   /** Two or more candidates (or two notes for one invoice) — her choice. */
@@ -28,7 +31,8 @@ export type NoteMatchState =
 export function useNoteMatching() {
   const notesApi = useDeliveryNotes()
   const { data: invoices } = useInvoices()
-  const { data: links, invoicesFor, deliveriesFor, linkFor, reload: reloadLinks } = useDeliveryLinks()
+  const { data: links, invoicesFor, deliveriesFor, linkFor, approvalOf, approve: approveLinks, reload: reloadLinks } = useDeliveryLinks()
+  const dnSettings = useDnSettings()
   const { startDate } = useMatchingStart()
 
   const invById = useMemo(() => new Map(invoices.map(i => [i.id, i])), [invoices])
@@ -55,6 +59,7 @@ export function useNoteMatching() {
   const dnLinks = useMemo<DnLink[]>(() => links.map(l => ({
     delivery_note_id: l.deliveryNoteId, invoice_id: l.invoiceId,
     created_at: l.createdAt ?? undefined, matched_by: l.matchedBy ?? null,
+    approved_at: l.approvedAt ?? null, approved_by: l.approvedBy ?? null,
   })), [links])
 
   const ruleRun = useMemo(() => {
@@ -75,7 +80,11 @@ export function useNoteMatching() {
   const matchState = useCallback((note: DeliveryNote): NoteMatchState => {
     const invId = invoicesFor(note.id)[0] ?? note.linkedInvoiceId
     if (invId) {
-      return { kind: 'linked', invoiceId: invId, invoice: invById.get(invId) ?? null, auto: linkFor(note.id, invId)?.matchedBy === 'auto' }
+      return {
+        kind: 'linked', invoiceId: invId, invoice: invById.get(invId) ?? null,
+        auto: linkFor(note.id, invId)?.matchedBy === 'auto',
+        approved: approvalOf(note.id, note.linkedInvoiceId) === 'closed_approved',
+      }
     }
     if (!isOpenDelivery(noteRow(note), dnLinks, startDate)) return { kind: 'untracked' }
     const u = ruleRun.unique.get(note.id)
@@ -84,7 +93,17 @@ export function useNoteMatching() {
     const amb = ruleRun.ambiguous.get(note.id)
     if (amb) return { kind: 'ambiguous', candidates: amb.map(id => invById.get(id)).filter((i): i is Invoice => !!i) }
     return { kind: 'open' }
-  }, [invoicesFor, invById, linkFor, dnLinks, startDate, ruleRun])
+  }, [invoicesFor, invById, linkFor, approvalOf, dnLinks, startDate, ruleRun])
+
+  /** open / closed_pending / closed_approved — the owner's three states. */
+  const approval = useCallback(
+    (note: DeliveryNote): DnApproval => approvalOf(note.id, note.linkedInvoiceId),
+    [approvalOf])
+  /** Off the lists: approved always, pending too when the setting says so. */
+  const isHidden = useCallback(
+    (note: DeliveryNote) => dnHidden(approval(note), dnSettings.hidePending),
+    [approval, dnSettings.hidePending])
+  const approve = async (noteId: string) => { await approveLinks(noteId) }
 
   const lock = async (noteId: string, invoiceId: string) => {
     await notesApi.link(noteId, invoiceId)
@@ -98,7 +117,7 @@ export function useNoteMatching() {
   return {
     notes: notesApi.data, notesApi, invoices, invById, noteById,
     lockedInvoice, suggestion, ranked, lock, unlock, deliveriesFor, lockedNoteFor,
-    startDate, dnLinks, matchState, linkFor,
+    startDate, dnLinks, matchState, linkFor, approval, isHidden, approve, dnSettings,
   }
 }
 
