@@ -1,12 +1,8 @@
 import { useState, useEffect } from 'react'
 import UpdateBanner from '../UpdateBanner'
-import { Camera, X, LogOut, Search, FileText, Truck, RotateCcw, ChevronRight, ChevronDown, Plus } from 'lucide-react'
-import { SearchableSelect } from '../SearchableSelect'
+import { Camera, X, LogOut, Truck, ChevronRight, Plus } from 'lucide-react'
 import CaptureDocument from '../CaptureDocument'
-import OrdersRail from '../pipeline/OrdersRail'
-import CustomerOrdersBook from '../pipeline/CustomerOrdersBook'
 import OrderForm from '../pipeline/OrderForm'
-import { FilterTabs } from '../ui/FilterTabs'
 import { useOrders, upcomingOrders, type ArrivalCandidate } from '../../hooks/useOrders'
 import ArrivalChoice from '../pipeline/ArrivalChoice'
 import DeliveryPage from '../pipeline/DeliveryPage'
@@ -14,15 +10,12 @@ import SupplierPicker from '../pipeline/SupplierPicker'
 import { useIsWide } from '../../hooks/useIsWide'
 import { useDeliveryLinks } from '../../hooks/useDeliveryLinks'
 import { useDeliveryNotes } from '../../hooks/useDeliveryNotes'
-import { supplierAttention, ATTENTION_COLOR } from '../../lib/supplierAttention'
-import { pendingPairCount, pendingPairFor } from '../../lib/deliveryPairs'
+import { pendingPairFor } from '../../lib/deliveryPairs'
 import { useInvoices } from '../../hooks/useInvoices'
 import { useSuppliers } from '../../hooks/useSuppliers'
-import { tierAllows } from '../../lib/tiers'
 import EmployeeSupplierView, { type EmployeeSection } from './EmployeeSupplierView'
 import EmployeeSupplierPicker from './EmployeeSupplierPicker'
 import UpcomingOrders from './UpcomingOrders'
-import { DEMO_MODE } from '../../lib/demo'
 
 // Time-based greeting WITHOUT a name (managers' header says "בוקר טוב הדס";
 // employees get the neutral form per spec).
@@ -42,22 +35,9 @@ interface Props {
   onLogout: () => void | Promise<void>
 }
 
-// The three sections an employee can drill into. Order matches the cards below.
-const SECTION_CARDS: { key: EmployeeSection; label: string; Icon: typeof FileText }[] = [
-  { key: 'invoices',   label: 'חשבוניות',     Icon: FileText },
-  { key: 'deliveries', label: 'הזמנות וסחורה', Icon: Truck },
-  { key: 'returns',    label: 'חזרות',        Icon: RotateCcw },
-]
-
 export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
   const { data: suppliers } = useSuppliers()
-  const { data: orders, markArrived, setCustomerStatus, cancel: cancelOrder, uncancel: uncancelOrder, create: createOrder } = useOrders()
-  // Cards ⇄ notebook. Two ways of reading the same orders: the board is what
-  // you glance at mid-task, the notebook is what you search when a customer
-  // calls. Neither replaces the other, so it is a tab and not a setting.
-  const [board, setBoard] = useState<'cards' | 'book'>('cards')
-  // A document open below means the rail gives up its column.
-  const [fullPage, setFullPage] = useState(false)
+  const { data: orders, markArrived, setCustomerStatus, create: createOrder } = useOrders()
   // The employee hits this more often than the manager does: the note is almost
   // always already in the inbox by the time the goods reach the counter.
   const [arrival, setArrival] = useState<
@@ -100,29 +80,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
   const [newCustomerOrder, setNewCustomerOrder] = useState(false)
   // DEMO (03.11): the upcoming supplier orders sit in the action row, folded by default.
   const [upcomingOpen, setUpcomingOpen] = useState(false)
-  // Folded on a tablet, remembered for the visit: a board she opened once should
-  // not close itself behind her back on the next screen.
-  const [boardOpen, setBoardOpen] = useState(
-    () => { try { return sessionStorage.getItem('empBoardOpen') === '1' } catch { return false } },
-  )
-  useEffect(() => {
-    try { sessionStorage.setItem('empBoardOpen', boardOpen ? '1' : '0') } catch { /* private mode */ }
-  }, [boardOpen])
-  // The board only gets its own column when there is width to give it.
-  const [isWide, setIsWide] = useState(
-    () => typeof window !== 'undefined' && window.innerWidth >= 1024,
-  )
-  useEffect(() => {
-    const h = () => setIsWide(window.innerWidth >= 1024)
-    window.addEventListener('resize', h)
-    return () => window.removeEventListener('resize', h)
-  }, [])
 
-  // Arrived orders leave the board — it shows what is still on its way.
-  // Crossed-out entries leave every board and every count. They live in exactly
-  // one place — the notebook's "לא רלוונטיות" filter — which is the difference
-  // between a notebook and a list nobody trusts.
-  const openOrders = orders.filter(o => o.status !== 'order_arrived' && !o.cancelledAt)
 
   // Browser back/forward across employee sections (flat set, no stack).
   const go = (section: EmployeeSection) => { setActiveSection(section); history.pushState({ section }, '') }
@@ -236,16 +194,11 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
           same rule the supplier notes panel follows. */}
       <main
         style={{
-          padding: '20px 16px', margin: '0 auto', maxWidth: '1420px',
-          display: 'grid', gap: '20px', alignItems: 'start',
-          // RTL: the FIRST track is the right-hand one. The screen keeps its own
-          // column there; the board takes the narrow track on the left.
-          gridTemplateColumns: !DEMO_MODE && isWide && !fullPage ? 'minmax(0, 1000px) minmax(0, 320px)' : '1fr',
-          // DEMO (31.10): no orders board on the employee home, so one column.
-          ...(DEMO_MODE ? { maxWidth: '1100px' } : {}),
+          // 31.10: no orders board on the employee home, so one column.
+          padding: '20px 16px', margin: '0 auto', maxWidth: '1100px',
+          display: 'grid', gap: '20px', alignItems: 'start', gridTemplateColumns: '1fr',
         }}
       >
-        {/* LEFT in RTL — declared last so the reading order stays screen-first. */}
         {/* Hidden outright rather than shrunk: a board with no width is not a
             smaller board, it is a column of clipped text. */}
         {/* ── On a tablet the board sits ON TOP of the screen, so it opens SHUT ──
@@ -258,123 +211,26 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
             Wide keeps it open; narrow folds it behind a line that still says
             how many are waiting, because a triangle with no count is a control
             nobody opens. */}
-        {!DEMO_MODE && !fullPage && !isWide && !boardOpen && (
-          <button
-            onClick={() => setBoardOpen(true)}
-            className="bg-white border flex items-center gap-2 w-full text-right"
-            style={{ order: 1, borderColor: '#EEEEF2', padding: '11px 14px', cursor: 'pointer', font: 'inherit' }}
-          >
-            <ChevronDown className="w-4 h-4" style={{ color: ACCENT, flex: 'none' }} />
-            <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#1F2125' }}>הזמנות ומחברת לקוחות</span>
-            <span style={{ fontSize: '12px', color: '#9CA3AF' }}>
-              {openOrders.length} בדרך · {orders.filter(o => o.customerName && o.customerStatus !== 'customer_delivered' && !o.cancelledAt).length} ללקוחות
-            </span>
-          </button>
-        )}
 
-        {!DEMO_MODE && !fullPage && (isWide || boardOpen) && (
-        <div style={{ order: isWide ? 2 : 1 }}>
-          {!isWide && (
-            <button
-              onClick={() => setBoardOpen(false)}
-              className="inline-flex items-center gap-1"
-              style={{
-                background: 'none', border: 'none', cursor: 'pointer', color: '#9CA3AF',
-                fontSize: '12px', fontWeight: 600, fontFamily: 'inherit', padding: '0 2px 8px',
-              }}
-            ><ChevronDown className="w-3.5 h-3.5" style={{ transform: 'rotate(180deg)' }} />סגירה</button>
-          )}
-          <FilterTabs
-            tabs={[
-              { key: 'cards' as const, label: 'הזמנות בדרך', count: openOrders.length },
-              // Delivered orders are gone from her board, so counting them here
-              // would advertise lines she cannot see.
-              { key: 'book'  as const, label: 'מחברת לקוחות', count: orders.filter(o => o.customerName && o.customerStatus !== 'customer_delivered' && !o.cancelledAt).length },
-            ]}
-            value={board}
-            onChange={setBoard}
-            style={{ marginBottom: '12px' }}
-          />
-          {board === 'cards' ? (
-            <OrdersRail
-              orders={openOrders}
-              onArrived={id => arrive(id, false)}
-              onArrivedPartial={id => arrive(id, true)}
-              onCancel={cancelOrder}
-            />
-          ) : (
-            <>
-              {/* ── הזמנה חדשה, מתוך המחברת ──────────────────────────────────
-                  The owner: "במחברת לקוחות אפשרות הזמנה חדשה ובחירת ספק מהרשימה
-                  כדי להקל על חוויית המשתמש." Until now a customer order could be
-                  opened only from INSIDE a supplier's card — which is the right
-                  place when you are already there, and the wrong one when the
-                  customer is on the phone and the notebook is what is open. The
-                  supplier is then a field like any other, picked from the list.
-                  Same form either way: `customerOnly`, so the customer's name
-                  stays required — an order for nobody is a restock, and it
-                  belongs on the other tab. */}
-              {newCustomerOrder ? (
-                <div style={{ marginBottom: '12px' }}>
-                  <OrderForm
-                    inline
-                    customerOnly
-                    suppliers={suppliers.map(sp => ({ id: sp.id, name: sp.name, hp: (sp as { hp?: string }).hp }))}
-                    openOrders={orders
-                      .filter(o => !o.cancelledAt && o.status !== 'order_arrived')
-                      .map(o => ({
-                        id: o.id, supplierId: o.supplierId, description: o.description,
-                        date: o.date, expectedDate: o.expectedDate, customerName: o.customerName,
-                        customerStatus: o.customerStatus,
-                      }))}
-                    onClose={() => setNewCustomerOrder(false)}
-                    onCreate={async d => { await createOrder(d); setNewCustomerOrder(false) }}
-                  />
-                </div>
-              ) : (
-                <button
-                  onClick={() => setNewCustomerOrder(true)}
-                  className="w-full flex items-center justify-center gap-1.5 font-bold"
-                  style={{
-                    background: 'white', color: ACCENT, border: `1px solid ${ACCENT}`,
-                    padding: '9px', fontSize: '13px', cursor: 'pointer',
-                    marginBottom: '12px', fontFamily: 'inherit',
-                  }}
-                ><Plus className="w-4 h-4" />הזמנה חדשה ללקוחה</button>
-              )}
-              <CustomerOrdersBook
-                orders={orders}
-                onOpen={setOpenNoteId}
-                onSetStatus={setCustomerStatus}
-                onCancel={cancelOrder}
-                onUncancel={uncancelOrder}
-                delivered="hide"
-              />
-            </>
-          )}
-        </div>
-        )}
 
-        <div style={{ order: isWide ? 1 : 2, minWidth: 0 }}>
+        <div style={{ minWidth: 0 }}>
         {/* Prominent standalone capture button (below header, visual left in RTL) */}
         <div className="flex mb-5 gap-3 flex-wrap" style={{ justifyContent: 'flex-end' }}>
           {/* DEMO (31.10): the orders board left the home screen; the one thing
               from it she needs here — taking a customer's order on the phone —
               stays as a button, with the supplier picked from the list. */}
-          {DEMO_MODE && (
-            <button
-              type="button"
-              aria-expanded={upcomingOpen}
-              onClick={() => setUpcomingOpen(!upcomingOpen)}
-              className="flex items-center gap-2 rounded-2xl font-bold"
-              style={{ minHeight: '52px', padding: '0 18px', background: upcomingOpen ? ACCENT_BG : 'white', color: '#374151', border: '1.5px solid #DEDFE5', fontSize: '15px', cursor: 'pointer', fontFamily: 'inherit' }}
-            >
-              <span aria-hidden style={{ fontSize: '11px', color: ACCENT, display: 'inline-block', transform: upcomingOpen ? 'rotate(-90deg)' : undefined, transition: 'transform .15s' }}>◀</span>
-              <Truck className="w-5 h-5" style={{ color: ACCENT }} />
-              הזמנות מספקים קרובות · {upcomingOrders(orders).length}
-            </button>
-          )}
-          {DEMO_MODE && !newCustomerOrder && (
+          <button
+            type="button"
+            aria-expanded={upcomingOpen}
+            onClick={() => setUpcomingOpen(!upcomingOpen)}
+            className="flex items-center gap-2 rounded-2xl font-bold"
+            style={{ minHeight: '52px', padding: '0 18px', background: upcomingOpen ? ACCENT_BG : 'white', color: '#374151', border: '1.5px solid #DEDFE5', fontSize: '15px', cursor: 'pointer', fontFamily: 'inherit' }}
+          >
+            <span aria-hidden style={{ fontSize: '11px', color: ACCENT, display: 'inline-block', transform: upcomingOpen ? 'rotate(-90deg)' : undefined, transition: 'transform .15s' }}>◀</span>
+            <Truck className="w-5 h-5" style={{ color: ACCENT }} />
+            הזמנות מספקים קרובות · {upcomingOrders(orders).length}
+          </button>
+          {!newCustomerOrder && (
             <button
               onClick={() => setNewCustomerOrder(true)}
               className="flex items-center gap-2 rounded-2xl font-bold"
@@ -396,7 +252,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
           </button>
         </div>
 
-        {DEMO_MODE && upcomingOpen && (
+        {upcomingOpen && (
           <UpcomingOrders
             orders={orders}
             onLike={likeArrived}
@@ -404,7 +260,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
           />
         )}
 
-        {DEMO_MODE && newCustomerOrder && (
+        {newCustomerOrder && (
           <div className="mb-5">
             <OrderForm
               inline
@@ -423,79 +279,18 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
           </div>
         )}
 
-        {DEMO_MODE && (
-          <EmployeeSupplierPicker
-            suppliers={suppliers.map(s => ({ id: s.id, name: s.name, hp: (s as { hp?: string }).hp }))}
-            invoices={allInv}
-            deliveryNotes={allNotes}
-            orders={orders}
-            value={selectedSupplierId}
-            onChange={v => { setSelectedSupplierId(v); go('invoices') }}
-          />
-        )}
+        <EmployeeSupplierPicker
+          suppliers={suppliers.map(s => ({ id: s.id, name: s.name, hp: (s as { hp?: string }).hp }))}
+          invoices={allInv}
+          deliveryNotes={allNotes}
+          orders={orders}
+          value={selectedSupplierId}
+          onChange={v => { setSelectedSupplierId(v); go('invoices') }}
+        />
 
         {/* Supplier search */}
-        {!DEMO_MODE && (
-        <div className="bg-white rounded-2xl shadow-sm border p-4 mb-5" style={{ borderColor: '#EEEEF2' }}>
-          <div className="flex items-center gap-2 mb-3">
-            <div className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ background: ACCENT_BG }}>
-              <Search className="w-4 h-4" style={{ color: ACCENT }} />
-            </div>
-            <div className="text-right">
-              <h1 className="font-bold text-gray-800" style={{ fontSize: '17px' }}>חיפוש ספק</h1>
-              <p className="text-gray-400" style={{ fontSize: '13px' }}>בחרי ספק כדי לצפות בחשבוניות, בהזמנות ובסחורה, בחזרות ובפרטי קשר</p>
-            </div>
-          </div>
-          <SearchableSelect
-            value={selectedSupplierId}
-            onChange={(v) => { setSelectedSupplierId(v); go('invoices') }}
-            placeholder="— חיפוש לפי שם ספק או ח.פ —"
-            allowClear
-            options={suppliers.map(s => {
-              // Derived from STAGES only — how many and at which step, never how
-              // much. Safe on a screen where every amount is masked.
-              const mine = allNotes.filter(n => n.supplierId === s.id)
-              const a = supplierAttention(mine.map(n => n.stage), pendingPairCount(mine))
-              return {
-                value: s.id,
-                label: s.name,
-                keywords: (s as { hp?: string }).hp,
-                dot: { color: ATTENTION_COLOR[a.level], title: a.label },
-              }
-            })}
-          />
-        </div>
-        )}
 
         {/* Section cards — replaced by the supplier card's own tabs in demo. */}
-        {!DEMO_MODE && (
-        <div className="grid grid-cols-3 gap-3 mb-5">
-          {/* Same tier rule as the manager nav — an employee on a basic-tier
-              account has no deliveries or returns to open either. */}
-          {SECTION_CARDS.filter(({ key }) => tierAllows(key)).map(({ key, label, Icon }) => {
-            const active = !!selectedSupplier && activeSection === key
-            const enabled = !!selectedSupplier
-            return (
-              <button
-                key={key}
-                disabled={!enabled}
-                onClick={() => go(key)}
-                className="bg-white rounded-2xl shadow-sm border flex flex-col items-center justify-center gap-2 transition-all"
-                style={{
-                  borderColor: active ? ACCENT : '#EEEEF2',
-                  background: active ? ACCENT_BG : 'white',
-                  padding: '18px 8px',
-                  cursor: enabled ? 'pointer' : 'not-allowed',
-                  opacity: enabled ? 1 : 0.55,
-                }}
-              >
-                <Icon className="w-7 h-7" style={{ color: active ? ACCENT : '#9CA3AF' }} />
-                <span className="font-bold" style={{ fontSize: '14px', color: active ? ACCENT : '#374151' }}>{label}</span>
-              </button>
-            )
-          })}
-        </div>
-        )}
 
         {/* Scoped supplier view, or empty hint */}
         {selectedSupplier ? (
@@ -515,22 +310,10 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
               activeSection={activeSection}
             onOpenPipeline={setOpenNoteId}
             userEmail={userEmail}
-            onFullPage={setFullPage}
-            onArriveOrder={DEMO_MODE ? id => { void likeArrived(id) } : undefined}
+            onArriveOrder={id => { void likeArrived(id) }}
             />
           </div>
-        ) : DEMO_MODE ? null : (
-          <div
-            className="bg-white rounded-2xl border flex flex-col items-center justify-center text-center"
-            style={{ borderColor: '#EEEEF2', padding: '48px 20px' }}
-          >
-            <div className="w-16 h-16 rounded-2xl flex items-center justify-center mb-4" style={{ background: ACCENT_BG }}>
-              <Search className="w-8 h-8" style={{ color: ACCENT }} />
-            </div>
-            <p className="font-semibold text-gray-700" style={{ fontSize: '16px' }}>בחרי ספק כדי להתחיל</p>
-            <p className="text-gray-400 mt-1" style={{ fontSize: '14px' }}>כל המידע שיוצג שייך לספק שתבחרי בלבד</p>
-          </div>
-        )}
+        ) : null}
         </div>
       </main>
 

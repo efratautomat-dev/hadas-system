@@ -3,7 +3,6 @@ import { FileText, Search, ChevronRight, ChevronDown, ExternalLink, Eye, Save, A
 import { type Invoice, type Alert, type PipelineStage } from '../data/mockData'
 import { useInvoices } from '../hooks/useInvoices'
 import { useDeliveryNotes } from '../hooks/useDeliveryNotes'
-import { DEMO_MODE } from '../lib/demo'
 import { useDeliveryLinks } from '../hooks/useDeliveryLinks'
 import { useSuppliers } from '../hooks/useSuppliers'
 import { useCategories } from '../hooks/useCategories'
@@ -561,7 +560,7 @@ export function InvoiceDetail({
       }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <span style={{ fontSize: '13px', fontWeight: 600, color: '#6B7280' }}>מסמך מקור</span>
-          {DEMO_MODE && !inWork && <WorkModeButton onClick={() => setWorkOpen(true)} />}
+          {!inWork && <WorkModeButton onClick={() => setWorkOpen(true)} />}
         </span>
         {docSrc && (
           <div style={{ display: 'flex', gap: '6px' }}>
@@ -895,11 +894,9 @@ export function InvoiceDetail({
           </div>
           {/* The record's note thread (demo): the conversation about THIS
               invoice, the field above shown first as its opening entry. */}
-          {DEMO_MODE && (
-            <div style={{ marginTop: '12px', paddingTop: '10px', borderTop: '1px solid #EEEEF2' }}>
-              <RecordNotesThread supplierId={invoice.supplierId || null} recordType="invoice" recordId={invoice.id} legacy={invoice.notes} />
-            </div>
-          )}
+          <div style={{ marginTop: '12px', paddingTop: '10px', borderTop: '1px solid #EEEEF2' }}>
+            <RecordNotesThread supplierId={invoice.supplierId || null} recordType="invoice" recordId={invoice.id} legacy={invoice.notes} />
+          </div>
         </div>
       </div>
   )
@@ -1183,7 +1180,7 @@ interface MatchingData {
 }
 
 export default function Invoices(props: InvoicesProps) {
-  return DEMO_MODE ? <InvoicesWithMatching {...props} /> : <InvoicesScreen {...props} />
+  return <InvoicesWithMatching {...props} />
 }
 
 function InvoicesWithMatching(props: InvoicesProps) {
@@ -1564,7 +1561,7 @@ function InvoicesScreen({
   // Amount and status keep fixed widths so numbers and badges stay tight.
   // The demo shows the delivery note each invoice points at (the 21.10
   // prototype's two-way link; 26.10.2026, demo only).
-  const showNoteCol = DEMO_MODE && !isMobile && !isTablet
+  const showNoteCol = !isMobile && !isTablet
   // The payment-status column (demo). On a phone the chip rides under the
   // supplier's name instead of taking a column of its own.
   const showPayCol = !!matching && !isMobile

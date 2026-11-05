@@ -33,7 +33,6 @@ import { notify, resourcesFor } from '../lib/dataBus'
 import { tableWrap, tableHeadRow, tableHeadCell, tableRow, TABLE_HOVER } from './ui/tableStyles'
 import { FilterTabs } from './ui/FilterTabs'
 import { DateField } from './ui/form'
-import { DEMO_MODE } from '../lib/demo'
 import { WorkMode, WorkModeButton } from './shared/WorkMode'
 import { useStatementChecks } from '../hooks/useStatementChecks'
 import { statementState, type StatementCheck, type StatementState } from '../lib/matching'
@@ -820,7 +819,7 @@ function DetailPage({
 
           <div style={{ marginInlineStart: 'auto' }} className="flex items-center gap-2 flex-wrap">
             {manual ? <CheckChip state={manual.state} /> : <StatusBadge status={stmt.status} />}
-            {DEMO_MODE && <WorkModeButton onClick={() => setWorkOpen(true)} />}
+            <WorkModeButton onClick={() => setWorkOpen(true)} />
           </div>
         </div>
 
@@ -1032,7 +1031,7 @@ type ChecksApi = ReturnType<typeof useStatementChecks>
 // The demo carries her manual checks; production renders the screen exactly as
 // before and never reads `statement_checks` (the table is demo-only so far).
 export default function StatementReconciliation(props: ReconProps) {
-  return DEMO_MODE ? <ReconciliationWithChecks {...props} /> : <ReconciliationScreen {...props} />
+  return <ReconciliationWithChecks {...props} />
 }
 
 function ReconciliationWithChecks(props: ReconProps) {

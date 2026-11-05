@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../lib/supabase'
 import { subscribe } from '../lib/dataBus'
-import { DEMO_MODE } from '../lib/demo'
 
 // ── Which invoices belong to which delivery ──────────────────────────────────
 //
@@ -30,12 +29,10 @@ export interface DeliveryLink {
   createdAt?: string | null
 }
 
-// Production reads exactly the two columns it always read: selecting a column
-// the live table does not have would fail the whole read, and every screen that
-// shows a link would go blank.
-const COLUMNS = DEMO_MODE
-  ? 'delivery_note_id, invoice_id, matched_by, created_at'
-  : 'delivery_note_id, invoice_id'
+// ⚠️ `matched_by` arrives with the 05.11 migration. Selecting a column the live
+// table does not have fails the whole read and every link on every screen goes
+// blank — so this ships ONLY together with that migration (db push first).
+const COLUMNS = 'delivery_note_id, invoice_id, matched_by, created_at'
 
 export function useDeliveryLinks() {
   const [data, setData] = useState<DeliveryLink[]>([])

@@ -15,7 +15,6 @@ import { SummaryCards } from './ui/SummaryCards'
 import { SectionCard, Field, FieldRow, TextInput, Select, Textarea } from './ui/form'
 import { FilterTabs } from './ui/FilterTabs'
 import PartialReturnBulk from './PartialReturnBulk'
-import { DEMO_MODE } from '../lib/demo'
 import type { NoteOpenIntent } from '../lib/noteSources'
 import { SupplierListActivity, ActivityLine, type ListActivity } from './ledger/SupplierListActivity'
 
@@ -960,9 +959,7 @@ export default function Suppliers({
 
       {/* Demo: ordered by what happened last, with a line saying what and when
           (owner, 31.10). Production renders the list exactly as before. */}
-      {DEMO_MODE
-        ? <SupplierListActivity>{act => renderList(act)}</SupplierListActivity>
-        : renderList(null)}
+      <SupplierListActivity>{act => renderList(act)}</SupplierListActivity>
 
       {/* Possible-duplicate prompt on manual add — never silently drop the create. */}
       {dupPrompt && (

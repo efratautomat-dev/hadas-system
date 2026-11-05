@@ -10,14 +10,12 @@ import type { ReturnPDFData } from '../utils/pdf'
 import { PdfPreviewButton, PdfPreviewModal } from './PdfPreviewModal'
 import { SearchableSelect } from './SearchableSelect'
 import SectionHeader from './SectionHeader'
-import { StatusBadge } from './StatusBadge'
 import { Button } from './ui/Button'
 import { SummaryCards } from './ui/SummaryCards'
 import { tableWrap, tableHeadRow, tableHeadCell, tableRow, TABLE_HOVER } from './ui/tableStyles'
 import { isoToDisplay } from '../lib/dates'
 import { useNotesTarget } from '../lib/notesTargetContext'
 import { DateField } from './ui/form'
-import { DEMO_MODE } from '../lib/demo'
 
 export type ReturnStatus = 'אושר' | 'בטיפול' | 'נדחה'
 
@@ -481,16 +479,13 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
 
   const hasFilter = filterSupplier !== 'all' || filterMonth !== '' || filterStatus !== 'all' || filterEmployee !== 'all'
 
-  // The demo adds the "how it closed" column and widens the credit-note cell,
-  // which now says the credit is ALSO a negative invoice.
-  const COL = DEMO_MODE
-    ? (isTablet
-      ? '95px 1fr 100px 1.5fr 190px 105px 130px 100px'
-      : '95px 1fr 110px 1.6fr 210px 110px 130px 105px 110px 88px')
-    : isTablet
-      ? '95px 1fr 100px 2fr 130px 105px 100px'
-      : '95px 1fr 110px 2fr 150px 110px 105px 110px 88px'
-  const MIN_W = DEMO_MODE ? (isTablet ? '900px' : '1250px') : isTablet ? '680px' : '1020px'
+  // "How it closed" instead of a status badge (05.11: no status labels outside
+  // customer orders), and a credit-note cell that says the credit is ALSO a
+  // negative invoice.
+  const COL = isTablet
+    ? '95px 1fr 100px 1.5fr 190px 105px 130px'
+    : '95px 1fr 110px 1.6fr 210px 110px 130px 110px 88px'
+  const MIN_W = isTablet ? '800px' : '1150px'
 
   // Credit notes are negative invoices; the ones of a supplier no return holds yet.
   const takenCredits = new Set(returns.map(r => r.creditInvoiceId).filter(Boolean) as string[])
@@ -529,13 +524,9 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="text-right">
-          {DEMO_MODE ? (
-            <p className="text-sm mt-0.5 font-semibold" style={{ color: '#374151' }}>
-              האזור הזה לתיעוד בלבד — לא נכנס ליתרה ולא למע״מ. הזיכוי נספר פעם אחת, כחשבונית במינוס.
-            </p>
-          ) : (
-            <p className="text-gray-500 text-sm mt-0.5">ניהול החזרות וזיכויים מול ספקים</p>
-          )}
+          <p className="text-sm mt-0.5 font-semibold" style={{ color: '#374151' }}>
+            האזור הזה לתיעוד בלבד — לא נכנס ליתרה ולא למע״מ. הזיכוי נספר פעם אחת, כחשבונית במינוס.
+          </p>
         </div>
         <Button variant="primary" onClick={openAdd}>
           <Plus className="w-4 h-4" />
@@ -601,8 +592,7 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
 
       {view === 'manual' && (
       <>
-      {DEMO_MODE && (
-        <div className="flex gap-1.5 flex-wrap">
+      <div className="flex gap-1.5 flex-wrap">
           {([['all', 'הכול'], ['new', 'ממתינות לזיכוי'], ['closed', 'נסגרו']] as const).map(([k, l]) => (
             <button key={k} type="button" onClick={() => setFilterStatus(k)}
               className="text-sm rounded-full px-4"
@@ -612,8 +602,7 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
               {l} · {k === 'all' ? manualReturns.length : k === 'new' ? countOpen : countClosed}
             </button>
           ))}
-        </div>
-      )}
+      </div>
       {/* Filters */}
       <div className="bg-white rounded-2xl shadow-sm border p-4" style={{ borderColor: '#E2E4E9' }}>
         {/* auto-FIT, not auto-fill: fill keeps empty tracks at the end of the row,
@@ -709,8 +698,7 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
             <span style={tableHeadCell}>סיבה</span>
             <span style={tableHeadCell}>תעודת זיכוי מספק</span>
             <span style={tableHeadCell}>סכום זיכוי</span>
-            <span style={tableHeadCell}>סטטוס</span>
-            {DEMO_MODE && <span style={tableHeadCell}>איך נסגרה</span>}
+            <span style={tableHeadCell}>איך נסגרה</span>
             {!isTablet && <span style={tableHeadCell}>נוצר ע"י</span>}
             {!isTablet && <span className="text-center" style={tableHeadCell}>פעולות</span>}
           </div>
@@ -734,7 +722,7 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
                 <span className="text-sm font-semibold text-gray-800">{r.supplier}</span>
                 <span className="text-sm font-bold" style={{ color: '#7C3AED' }}>{fmtILS(r.amount)}</span>
                 <span className="text-sm text-gray-600 truncate" title={r.reason} style={{ paddingLeft: '8px' }}>{r.reason}</span>
-                {DEMO_MODE && returnStatusInternal(r) === 'closed' && r.supplierCreditNoteNumber ? (
+                {returnStatusInternal(r) === 'closed' && r.supplierCreditNoteNumber ? (
                   <button
                     type="button"
                     onClick={(e) => { e.stopPropagation(); const u = creditNoteDocUrl(r); if (u) setCreditDoc(u) }}
@@ -745,7 +733,7 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
                     <Link2 className="w-3.5 h-3.5 flex-shrink-0" />
                     {r.supplierCreditNoteNumber} · נרשם גם כחשבונית <bdi dir="ltr" style={{ whiteSpace: 'nowrap' }}>-{fmtILS(Math.abs(r.supplierCreditNoteAmount ?? r.amount))}</bdi>
                   </button>
-                ) : DEMO_MODE && returnStatusInternal(r) === 'new' ? (
+                ) : returnStatusInternal(r) === 'new' ? (
                   <button
                     type="button"
                     onClick={(e) => { e.stopPropagation(); setAttachErr(null); setAttachFor(r) }}
@@ -780,12 +768,9 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
                 <span className="text-sm font-bold" style={{ color: r.supplierCreditNoteAmount != null ? '#166534' : '#D1D5DB' }}>
                   {r.supplierCreditNoteAmount != null ? fmtILS(r.supplierCreditNoteAmount) : '—'}
                 </span>
-                <StatusBadge status={returnStatusInternal(r)} />
-                {DEMO_MODE && (
-                  <span className="text-xs font-semibold" style={{ color: closedHow(r) ? '#374151' : '#9CA3AF' }}>
-                    {closedHow(r) ?? (returnStatusInternal(r) === 'new' ? 'ממתינה לזיכוי' : '—')}
-                  </span>
-                )}
+                <span className="text-xs font-semibold" style={{ color: closedHow(r) ? '#374151' : '#9CA3AF' }}>
+                  {closedHow(r) ?? (returnStatusInternal(r) === 'new' ? 'ממתינה לזיכוי' : '—')}
+                </span>
                 {!isTablet && <span className="text-sm text-gray-500">{r.createdBy}</span>}
                 {!isTablet && (
                   <div

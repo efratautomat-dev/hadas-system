@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { ledgerRowProps, type OpenLedgerRow } from '../lib/ledgerOpen'
 import { SupplierInfoStrip } from './shared/SupplierInfoStrip'
-import { FileText, CreditCard, Pencil, BookOpen, Trash2, AlertCircle, AlertTriangle, Power, GitMerge, Truck, RotateCcw, Plus, PackageCheck, Printer } from 'lucide-react'
+import { FileText, CreditCard, Pencil, BookOpen, Trash2, AlertCircle, AlertTriangle, Power, GitMerge, Truck, RotateCcw, Plus, PackageCheck } from 'lucide-react'
 import { useInvoices } from '../hooks/useInvoices'
 import { computedAmountNotes } from '../lib/computedAmount'
 import { useDeliveryLinks } from '../hooks/useDeliveryLinks'
@@ -26,11 +26,7 @@ import { invoiceStatusKey } from '../lib/invoiceStatus'
 import { StatusBadge } from './StatusBadge'
 import SectionHeader from './SectionHeader'
 import { Button } from './ui/Button'
-import { DateField } from './ui/form'
 import { useAppLogo } from '../hooks/useAppLogo'
-import { isoToDisplay } from '../lib/dates'
-import { printSupplierLedger } from '../utils/pdf/supplierLedgerPdf'
-import { DEMO_MODE } from '../lib/demo'
 import type { NoteOpenIntent } from '../lib/noteSources'
 import EnrichedLedger from './ledger/EnrichedLedger'
 import { StatementStatusChip, StatementCheckPanel } from './ledger/StatementCheck'
@@ -207,18 +203,6 @@ function Panel({ title, Icon, action, children }: {
   )
 }
 
-// The ledger tab's range bar — sized like the rest of the card's controls, and
-// tall enough for a finger on the tablet.
-const ledDateStyle: React.CSSProperties = {
-  height: '40px', width: '150px', padding: '0 10px', fontSize: '14px',
-  border: '1px solid #E2E4E9', borderRadius: '10px', background: 'white',
-}
-const ledBtnStyle: React.CSSProperties = {
-  display: 'inline-flex', alignItems: 'center', gap: '6px', height: '40px', padding: '0 14px',
-  fontSize: '13.5px', fontWeight: 700, borderRadius: '10px', background: 'white',
-  color: '#374151', border: '1px solid #D1D5DB', cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap',
-}
-
 function EmptyPanel({ text }: { text: string }) {
   return <p className="text-center text-gray-400 py-10" style={{ fontSize: '15px' }}>{text}</p>
 }
@@ -246,8 +230,6 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
   const [newOrder, setNewOrder] = useState(false)
   const [intake, setIntake] = useState(false)
   const [tab, setTab] = useState<TabKey>('ledger')
-  const [ledFrom, setLedFrom] = useState('')
-  const [ledTo, setLedTo]     = useState('')
   const { logoUrl } = useAppLogo()
   const [resetOpen, setResetOpen] = useState(false)
   const { data: allInvoices } = useInvoices()
@@ -329,82 +311,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
   const paidAmount    = sumNonCancelledPayments(payments)
   const pendingAmount = paymentArrangement ? 0 : Math.max(0, currentBalance)
 
-  // Ledger reflects the balance formula (spec/06-RULES.md §2): opening balance,
-  // then invoices (+, debit), credit notes (negative invoices → −, credit), and
-  // non-cancelled payments (−, credit), with a running total. Returns are NOT here
-  // — only their matching credit note (a negative invoice) moves the balance.
 
-  const ledger = [
-    ...(openingBalance !== 0
-      ? [{ id: 'opening', type: 'פתיחה' as const, iso: '', date: fmtDate(supplier.openingBalanceDate ?? ''), description: 'יתרת פתיחה', debit: 0, credit: 0, balance: openingBalance, undated: false, pendingApproval: false, awaitingLedgerApproval: false, excluded: false, movement: 0, isReset: false, resetReason: '', settledByReceipt: false }]
-      : []),
-    ...ledgerResult.rows.map(r => ({
-      id: r.id,
-      type: r.type,
-      iso: r.isoDate,
-      date: r.undated ? 'ללא תאריך' : r.displayDate,
-      description: r.description,
-      debit: r.debit,
-      credit: r.credit,
-      // Kept so the row can show what it is NOT counting, and why.
-      excluded: r.excluded,
-      movement: r.movement,
-      balance: r.balance,
-      undated: r.undated,
-      pendingApproval: r.pendingApproval,
-      awaitingLedgerApproval: r.awaitingLedgerApproval,
-      // `reset:<uuid>` — the engine's id for a declared zero point. Carried through
-      // so the row can be drawn as a line rather than as a movement, and so the
-      // undo knows which reset to remove.
-      isReset: r.isReset,
-      resetReason: r.resetReason,
-      settledByReceipt: r.settledByReceipt,
-    })),
-  ]
-  const txEntries = ledgerResult.rows
-
-  // running (final) equals currentBalance from the shared helper — same formula.
-  const totalDebit  = txEntries.reduce((s, e) => s + e.debit, 0)
-  const totalCredit = txEntries.reduce((s, e) => s + e.credit, 0)
-  // ── Date range on the ledger tab (21.10) ──────────────────────────────────
-  // A DISPLAY filter, the old ledger screen's rule: every row keeps the running
-  // balance it has in the whole ledger, so a row's figure never changes with the
-  // range, and the balance at the range's end is simply the last row shown. An
-  // undated row cannot be placed in a range, so a range never hides it.
-  const inLedgerRange = (e: { id: string; iso: string; undated: boolean }) =>
-    e.id === 'opening' ? !ledFrom
-      : e.undated || ((!ledFrom || e.iso >= ledFrom) && (!ledTo || e.iso <= ledTo))
-  const ranged = !!(ledFrom || ledTo)
-  const ledgerShown = ranged ? ledger.filter(inLedgerRange) : ledger
-  const carriedIn = ledFrom ? ledger.filter(e => e.id !== 'opening' && !e.undated && e.iso < ledFrom) : []
-  const shownTx = ledgerShown.filter(e => e.id !== 'opening')
-  const shownDebit  = shownTx.reduce((s, e) => s + e.debit, 0)
-  const shownCredit = shownTx.reduce((s, e) => s + e.credit, 0)
-  const shownClosing = ranged
-    ? (ledgerShown.length ? ledgerShown[ledgerShown.length - 1].balance
-      : carriedIn.length ? carriedIn[carriedIn.length - 1].balance : openingBalance)
-    : currentBalance
-  // In-card ledger shows NEWEST entry on top (opening row falls to the bottom).
-  const ledgerDisplay = [...ledgerShown].reverse()
-
-  // "הדפסת כרטסת" — moved here from the old ledger screen, which is gone.
-  const printLedger = () => printSupplierLedger({
-    supplier: { name: supplier.name, contact: supplier.contact, phone: supplier.phone },
-    rows: [
-      ...(carriedIn.length
-        ? [{ displayDate: isoToDisplay(ledFrom), description: 'יתרה לפני התקופה', type: 'פתיחה', debit: 0, credit: 0,
-             runningBalance: carriedIn[carriedIn.length - 1].balance, isReset: false }]
-        : []),
-      ...ledgerShown.map(e => ({
-        displayDate: e.date, description: e.description, type: e.type,
-        debit: e.debit, credit: e.credit, runningBalance: e.balance, isReset: e.isReset,
-      })),
-    ],
-    fromDisplay: ledFrom ? isoToDisplay(ledFrom) : '',
-    toDisplay: ledTo ? isoToDisplay(ledTo) : '',
-    finalBalance: shownClosing,
-    logoUrl,
-  })
   const todayStr = new Date().toLocaleDateString('he-IL', { day: '2-digit', month: '2-digit', year: 'numeric' })
 
   // The ledger's banners — shared by the classic table and the demo's enriched
@@ -508,7 +415,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
 
         {/* LEFT (last in RTL): name + status. Demo: wraps, since the statement
             chip made the row too wide for a portrait tablet. */}
-        <div className={DEMO_MODE ? 'flex items-center gap-3 min-w-0 flex-wrap' : 'flex items-center gap-3 min-w-0'}>
+        <div className="flex items-center gap-3 min-w-0 flex-wrap">
           <span
             className="rounded-lg font-bold flex-shrink-0"
             style={{
@@ -545,14 +452,12 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
               whether it is before VAT or after, and that question has to be
               settled before money moves, not after. */}
           {/* Demo: her manual statement check, one tap from the statements tab. */}
-          {DEMO_MODE && (
-            <StatementStatusChip
-              supplierId={supplier.id}
-              invoices={invoices}
-              payments={payments}
-              onClick={() => setTab('statements')}
-            />
-          )}
+          <StatementStatusChip
+            supplierId={supplier.id}
+            invoices={invoices}
+            payments={payments}
+            onClick={() => setTab('statements')}
+          />
           {computedRows.length > 0 && (
             <span
               className="rounded-lg font-bold flex-shrink-0 inline-flex items-center gap-1.5"
@@ -639,9 +544,8 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
       </div>
 
       {/* ── כרטסת (ledger) ── */}
-      {/* Demo: the enriched ledger (owner's design, 31.10). Production keeps
-          the classic table below, untouched. */}
-      {tab === 'ledger' && DEMO_MODE && (
+      {/* The enriched ledger (owner's design, 31.10; production since 05.11). */}
+      {tab === 'ledger' && (
         <EnrichedLedger
           supplier={supplier}
           openingBalance={openingBalance}
@@ -663,162 +567,6 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
           onNavigate={onNavigate}
         />
       )}
-      {tab === 'ledger' && !DEMO_MODE && (ledger.length === 0 ? (
-        <Panel title="כרטסת" Icon={CreditCard}>
-          <EmptyPanel text="אין תנועות עבור ספק זה" />
-        </Panel>
-      ) : (
-        <div className="bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: '#E2E4E9' }}>
-          {/* Range + print. This is where the ledger is LOOKED AT and printed for
-              the supplier; comparing against their statement is התאמת כרטסות. */}
-          <div className="px-5 py-3 border-b flex flex-wrap items-end gap-2" style={{ borderColor: '#E2E4E9' }}>
-            <h2 className="font-bold text-gray-800" style={{ alignSelf: 'center', marginInlineEnd: '8px' }}>כרטסת</h2>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '11px', color: '#6B7280', fontWeight: 700 }}>
-              מתאריך
-              <DateField value={ledFrom} onChange={e => setLedFrom(e.target.value)} style={ledDateStyle} />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '11px', color: '#6B7280', fontWeight: 700 }}>
-              עד תאריך
-              <DateField value={ledTo} onChange={e => setLedTo(e.target.value)} style={ledDateStyle} />
-            </label>
-            {ranged && (
-              <button type="button" onClick={() => { setLedFrom(''); setLedTo('') }} style={ledBtnStyle}>הכל</button>
-            )}
-            <div className="flex flex-wrap gap-2" style={{ marginInlineStart: 'auto' }}>
-              <button type="button" onClick={printLedger} style={{ ...ledBtnStyle, color: 'var(--brand-primary)', borderColor: 'var(--brand-primary)' }}>
-                <Printer className="w-4 h-4" />
-                הדפסת כרטסת
-              </button>
-              {onOpenStatement && statements.length > 0 && (
-                <button type="button" onClick={() => setTab('statements')} style={ledBtnStyle}>להתאמת כרטסת ←</button>
-              )}
-            </div>
-          </div>
-
-          {ledgerBanners}
-          {/* Table header */}
-          <div style={{ overflowX: 'auto' }}>
-          <div
-            className="grid border-b font-semibold text-gray-400 uppercase tracking-wider"
-            style={{ gridTemplateColumns: '1fr 2fr 1fr 1fr 1fr', borderColor: '#E2E4E9', fontSize: '11px', minWidth: '480px', padding: '10px 16px' }}
-          >
-            {/* Reading order, right to left: when it happened → what it was →
-                what moved → where the balance stood after it. The columns used to
-                run the other way, which put the answer before the question and
-                disagreed with the ledger SCREEN and the printed statement — three
-                renderings of one table, two of which agreed. */}
-            <span className="text-right">תאריך</span>
-            <span className="text-right">תיאור</span>
-            <span className="text-center">חובה</span>
-            <span className="text-center">זכות</span>
-            <span className="text-right">יתרה</span>
-          </div>
-          {ledgerDisplay.length === 0 && (
-            <p className="text-center text-gray-400 py-8" style={{ fontSize: '14px' }}>אין תנועות בטווח התאריכים</p>
-          )}
-          {ledgerDisplay.map((entry) => entry.isReset ? (
-            /* A LINE, not a row. It carries no debit and no credit of its own to
-               show — the figure it holds is the arithmetic of everything above it,
-               and printing that as a movement would invite someone to read it as a
-               transaction. Thin rule, the date, the reason, and the way back. */
-            <div
-              key={entry.id}
-              className="flex items-center gap-3"
-              style={{
-                minWidth: '480px', padding: '9px 16px',
-                borderBottom: '1px solid #E2E4E9',
-                borderTop: '1px dashed var(--brand-primary)',
-                background: '#FFF8F9',
-              }}
-            >
-              <RotateCcw size={13} style={{ color: 'var(--brand-primary)', flexShrink: 0 }} />
-              <span style={{ fontSize: '12px', color: 'var(--brand-primary)', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                {fmtDate(entry.date)} · הכרטסת אופסה
-              </span>
-              <span style={{ fontSize: '12px', color: '#6B6E73', flex: 1, minWidth: 0 }}>
-                {entry.resetReason}
-              </span>
-              <button
-                onClick={() => removeReset(entry.id.replace(/^reset:/, ''))}
-                style={{
-                  background: 'transparent', border: 'none', color: '#9CA3AF',
-                  fontSize: '11.5px', cursor: 'pointer', fontFamily: 'inherit',
-                  textDecoration: 'underline', padding: 0, flexShrink: 0,
-                }}
-              >בטל איפוס</button>
-            </div>
-          ) : (
-            <div
-              key={entry.id}
-              className="grid items-center"
-              {...ledgerRowProps(entry, onOpenRow, { gridTemplateColumns: '1fr 2fr 1fr 1fr 1fr', minWidth: '480px', minHeight: '56px', padding: '12px 16px', borderBottom: '1px solid #E2E4E9' })}
-            >
-              <span className="text-right text-gray-400" style={{ fontSize: '12px' }}>{fmtDate(entry.date)}</span>
-              <span className="text-gray-600 text-right" style={{ fontSize: fs('14px', '13px') }}>
-                {entry.description}
-                {entry.pendingApproval && (
-                  <span
-                    className="rounded-md font-bold"
-                    style={{ fontSize: '10.5px', padding: '2px 6px', background: '#FFEDD5', color: '#9A3412', marginInlineStart: '6px', whiteSpace: 'nowrap' }}
-                  >ממתינה לאישור</span>
-                )}
-                {entry.awaitingLedgerApproval && (
-                  <span
-                    className="rounded-md font-bold"
-                    style={{ fontSize: '10.5px', padding: '2px 6px', background: '#EDE9FE', color: '#5B21B6', marginInlineStart: '6px', whiteSpace: 'nowrap' }}
-                  >טרם אושרה לכרטסת</span>
-                )}
-                {entry.excluded && (
-                  <span
-                    className="rounded-md font-bold"
-                    style={{ fontSize: '10.5px', padding: '2px 6px', background: '#FEE2E2', color: '#B91C1C', marginInlineStart: '6px', whiteSpace: 'nowrap' }}
-                  >כפילות/שגיאה — לא נספרת</span>
-                )}
-                {/* A receipted payment shows ₪0 in the credit column, which without
-                    this tag reads as a payment of nothing rather than a payment
-                    that was closed by a receipt. */}
-                {entry.settledByReceipt && (
-                  <span
-                    className="rounded-md font-bold"
-                    style={{ fontSize: '10.5px', padding: '2px 6px', background: '#DCFCE7', color: '#166534', marginInlineStart: '6px', whiteSpace: 'nowrap' }}
-                  >נסגר בקבלה — לא נספר</span>
-                )}
-              </span>
-              <span className="text-center font-medium" style={{ color: '#A16207', fontSize: fs('14px', '13px') }}>
-                {entry.excluded && entry.movement > 0
-                  ? <s style={{ color: '#B7B9C0' }}>{formatILS(entry.movement)}</s>
-                  : entry.debit > 0 ? formatILS(entry.debit) : '—'}
-              </span>
-              <span className="text-center font-medium" style={{ color: '#166534', fontSize: fs('14px', '13px') }}>
-                {entry.credit > 0 ? formatILS(entry.credit) : '—'}
-              </span>
-              <span className="font-bold text-gray-800 text-right" style={{ fontSize: fs('15px', '13px') }}>
-                {formatILS(entry.balance)}
-              </span>
-            </div>
-          ))}
-          {/* Summary / total row — final running balance matches the headline. */}
-          <div
-            className="grid items-center"
-            style={{ gridTemplateColumns: '1fr 2fr 1fr 1fr 1fr', minWidth: '480px', padding: '12px 16px', borderTop: '2px solid var(--brand-primary)', background: 'var(--brand-active-bg)' }}
-          >
-            <span />
-            <span className="font-bold text-right text-gray-600" style={{ fontSize: fs('13px', '12px') }}>
-              {ranged ? (ledTo ? `סה"כ בטווח · יתרה ב־${isoToDisplay(ledTo)}` : 'סה"כ בטווח · יתרה עדכנית') : 'סה"כ · יתרה עדכנית'}
-            </span>
-            <span className="text-center font-semibold" style={{ color: '#A16207', fontSize: fs('14px', '13px') }}>
-              {(ranged ? shownDebit : totalDebit) > 0 ? formatILS(ranged ? shownDebit : totalDebit) : '—'}
-            </span>
-            <span className="text-center font-semibold" style={{ color: '#166534', fontSize: fs('14px', '13px') }}>
-              {(ranged ? shownCredit : totalCredit) > 0 ? formatILS(ranged ? shownCredit : totalCredit) : '—'}
-            </span>
-            <span className="font-black text-right" style={{ color: 'var(--brand-primary)', fontSize: fs('16px', '14px') }}>
-              {formatILS(shownClosing)}
-            </span>
-          </div>
-          </div>
-        </div>
-      ))}
 
       {/* ── Invoices ── */}
       {tab === 'invoices' && (
@@ -1074,15 +822,13 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
       {tab === 'statements' && (
         <Panel title="התאמת כרטסת" Icon={BookOpen} action={<span className="text-sm text-gray-400">{statements.length} רשומות</span>}>
           {/* Demo: her own check — the buttons, the last mark, what is new since. */}
-          {DEMO_MODE && (
-            <StatementCheckPanel
-              supplierId={supplier.id}
-              invoices={invoices}
-              payments={payments}
-              onOpenInvoice={onOpenRow ? id => onOpenRow({ type: 'חשבונית', id }) : onOpenInvoice}
-              onOpenPayment={onOpenRow ? id => onOpenRow({ type: 'תשלום', id }) : undefined}
-            />
-          )}
+          <StatementCheckPanel
+            supplierId={supplier.id}
+            invoices={invoices}
+            payments={payments}
+            onOpenInvoice={onOpenRow ? id => onOpenRow({ type: 'חשבונית', id }) : onOpenInvoice}
+            onOpenPayment={onOpenRow ? id => onOpenRow({ type: 'תשלום', id }) : undefined}
+          />
           {statements.length === 0 ? (
             <EmptyPanel text="אין דפי חשבון עבור ספק זה" />
           ) : (

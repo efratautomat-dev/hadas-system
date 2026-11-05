@@ -7,14 +7,12 @@ import type { NoteOpenIntent } from '../lib/noteSources'
 import { Bell, Search, Menu, ArrowRight } from 'lucide-react'
 import Sidebar from './Sidebar'
 import UpdateBanner from './UpdateBanner'
-import Dashboard from './Dashboard'
 import Home from './home/Home'
 import WishButton from './home/WishButton'
 import { DEMO_MODE } from '../lib/demo'
 import Suppliers from './Suppliers'
 import Invoices, { type DuplicateResolution } from './Invoices'
 import Payments from '../pages/Payments'
-import GoodsTracking from './pipeline/GoodsTracking'
 import OrdersHub from './orders/OrdersHub'
 import DeliveryNotesPage from './orders/DeliveryNotesPage'
 import StatementReconciliation from './StatementReconciliation'
@@ -23,7 +21,6 @@ import CaptureDocument from './CaptureDocument'
 import Alerts from './Alerts'
 import Settings from '../pages/Settings'
 import Integrations from './Integrations'
-import SystemLogs from '../pages/SystemLogs'
 import ActivityLog from '../pages/ActivityLog'
 import type { Alert } from '../data/mockData'
 import { useAlerts } from '../hooks/useAlerts'
@@ -33,14 +30,6 @@ import { brand } from '../brand.config'
 import { tierAllows } from '../lib/tiers'
 import { api } from '../lib/api'
 import { supabase } from '../lib/supabase'
-
-function getGreeting(): string {
-  const hour = new Date().getHours()
-  if (hour >= 5 && hour < 12) return `בוקר טוב ${brand.greetingName}`
-  if (hour >= 12 && hour < 17) return `צהריים טובים ${brand.greetingName}`
-  if (hour >= 17 && hour < 21) return `ערב טוב ${brand.greetingName}`
-  return `לילה טוב ${brand.greetingName}`
-}
 
 function useIsMobile() {
   const [v, setV] = useState(() => typeof window !== 'undefined' && window.innerWidth < 640)
@@ -78,7 +67,7 @@ const pageLabels: Record<string, string> = {
   invoices:              'חשבוניות',
   'invoices-duplicates': 'חשבוניות',
   payments:              'תשלומים',
-  deliveries:            DEMO_MODE ? 'הזמנות וסחורה' : 'מעקב הזמנות וסחורה',
+  deliveries:            'הזמנות וסחורה',
   'delivery-notes':      'תעודות משלוח',
   returns:               'חזרות',
   reconciliation:        'התאמת כרטסות',
@@ -315,11 +304,9 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     setMobileMenuOpen(false)
   }
 
-  // The home screen. The new one (who is waiting, and why — src/components/home)
-  // is DEMO-ONLY until the owner has tried it: the live system keeps the old
-  // Dashboard. Both are reached from the same two places below, so the switch is
-  // this one function and nothing else.
-  const renderHome = () => DEMO_MODE ? (
+  // The home screen (who is waiting, and why — src/components/home). The
+  // old Dashboard retired with the 05.11 production round.
+  const renderHome = () => (
     <Home
       alerts={alerts}
       onPageChange={handlePageChange}
@@ -336,20 +323,8 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
       onCreateSupplierFromAlert={handleCreateSupplierFromAlert}
       onNavigate={handleOpenNoteRecord}
     />
-  ) : (
-    <Dashboard
-      onPageChange={handlePageChange}
-      alerts={alerts}
-      onMarkRead={handleMarkRead}
-      onOpenInvoice={(id)                => pushNav({ page: 'invoices',  invoiceSelectedId:  id   })}
-      onOpenInvoiceDuplicate={(id)       => pushNav({ page: 'invoices',  invoiceDuplicateId: id   })}
-      onOpenInvoiceByGmailMessageId={handleOpenInvoiceByGmailMessageId}
-      onOpenSupplier={(id)               => pushNav({ page: 'suppliers', supplierViewId:     id   })}
-      onOpenSupplierByName={(name)       => pushNav({ page: 'suppliers', supplierViewName:   name })}
-      onOpenReturn={(id)                 => pushNav({ page: 'returns',   returnsEditId:      id   })}
-      onCreateSupplierFromAlert={handleCreateSupplierFromAlert}
-    />
   )
+
 
   const renderPage = () => {
     // A screen outside the viewer's tier is not reachable from the nav, but it is
@@ -414,7 +389,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
         onOpenInvoice={(id) => pushNav({ page: 'invoices', invoiceSelectedId: id })}
         onCloseInvoice={goBack}
         onOpenSupplier={(id) => pushNav({ page: 'suppliers', supplierViewId: id })}
-        onOpenDelivery={(id) => pushNav({ page: DEMO_MODE ? 'delivery-notes' : 'deliveries', deliverySelectedId: id })}
+        onOpenDelivery={(id) => pushNav({ page: 'delivery-notes', deliverySelectedId: id })}
         onDuplicateResolved={handleDuplicateResolved}
         onDuplicateDismissed={goBack}
       />
@@ -445,17 +420,15 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     // own vocabulary — sitting below a screen describing the same records. Two
     // pictures of one thing is worse than a missing feature, and everything it did
     // is now here: attach and detach in the delivery panel, intake behind one door.
-    if (activePage === 'deliveries') return DEMO_MODE ? (
+    if (activePage === 'deliveries') return (
       <OrdersHub
         userEmail={userEmail}
         initialNoteId={currentNav.deliverySelectedId ?? null}
         onOpenInvoice={(id) => pushNav({ page: 'invoices', invoiceSelectedId: id })}
         onGoNotesPage={() => pushNav({ page: 'delivery-notes' })}
       />
-    ) : (
-      <GoodsTracking userEmail={userEmail} initialNoteId={currentNav.deliverySelectedId ?? null} />
     )
-    if (activePage === 'delivery-notes' && DEMO_MODE) return (
+    if (activePage === 'delivery-notes') return (
       <DeliveryNotesPage
         key={currentNav.deliverySelectedId ?? 'list'}
         initialNoteId={currentNav.deliverySelectedId ?? null}
@@ -478,8 +451,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
       />
     )
     if (activePage === 'integrations')   return <Integrations />
-    // Demo only: the readable logs screen. Production keeps SystemLogs.
-    if (activePage === 'system-logs')    return DEMO_MODE ? <ActivityLog /> : <SystemLogs />
+    if (activePage === 'system-logs')    return <ActivityLog />
     if (activePage === 'settings')       return <Settings />
     return <ComingSoon page={activePage} />
   }
@@ -587,7 +559,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
           <div className="flex items-center gap-3">
             {!isMobile && (
               <h2 className="font-medium" style={{ fontSize: isTablet ? '17px' : '16px', color: '#1A1A2E' }}>
-                {activePage === 'dashboard' ? (DEMO_MODE ? pageLabels.dashboard : getGreeting()) : pageLabels[activePage]}
+                {activePage === 'dashboard' ? pageLabels.dashboard : pageLabels[activePage]}
               </h2>
             )}
             {isMobile && (

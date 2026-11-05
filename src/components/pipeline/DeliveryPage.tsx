@@ -4,7 +4,6 @@ import {
   Truck, Eye, ExternalLink, PackageCheck, TriangleAlert, StickyNote, Pencil,
 } from 'lucide-react'
 import { PipelineStrip } from './PipelineStrip'
-import { DEMO_MODE } from '../../lib/demo'
 import { WorkMode, WorkModeButton } from '../shared/WorkMode'
 import GoodsIntake from './GoodsIntake'
 import { completeAmounts, vatRateFor, vatPercentFor } from '../../lib/vat'
@@ -424,8 +423,8 @@ export default function DeliveryPage({
             style={{ padding: '5px 10px', border: '1px solid #DEDFE5', background: 'white', color: 'var(--brand-primary)', fontSize: '12px', cursor: 'pointer', fontFamily: 'inherit' }}
           ><Eye size={13} />הגדל</button>
         )}
-        {/* Demo: "מצב עבודה" — the same pane over the whole screen. */}
-        {DEMO_MODE && !inOverlay && (
+        {/* "מצב עבודה" — the same pane over the whole screen. */}
+        {!inOverlay && (
           <span style={{ marginInlineStart: '6px' }}><WorkModeButton onClick={() => setWorkMode(true)} /></span>
         )}
       </div>
@@ -964,13 +963,11 @@ export default function DeliveryPage({
       {docView && (
         <PdfPreviewModal url={docView.url} previewSrc={docView.previewSrc} onClose={() => setDocView(null)} />
       )}
-      {DEMO_MODE && (
-        <WorkMode open={workMode} onClose={() => setWorkMode(false)} title={`תעודה ${note.noteNumber || note.id}`}>
-          <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#F3F4F6' }}>
-            {docPaneInner(true)}
-          </div>
-        </WorkMode>
-      )}
+      <WorkMode open={workMode} onClose={() => setWorkMode(false)} title={`תעודה ${note.noteNumber || note.id}`}>
+        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: '#F3F4F6' }}>
+          {docPaneInner(true)}
+        </div>
+      </WorkMode>
     </div>
   )
 }

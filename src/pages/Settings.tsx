@@ -807,7 +807,7 @@ export default function Settings() {
 
     preferences: (
       <div className="space-y-5">
-        {DEMO_MODE && <MatchingStartPanel />}
+        <MatchingStartPanel />
         <SectionCard title="סף אישור לחשבונית גדולה">
           <p className="text-sm text-gray-500 mb-3">
             חשבונית שסכומה <b>לפני מע״מ</b> עובר את הסף לא תאושר אוטומטית: היא נכנסת

@@ -1,4 +1,3 @@
-import { DEMO_MODE } from '../lib/demo'
 import { useState, useEffect } from 'react'
 import { useAppLogo } from '../hooks/useAppLogo'
 import { brand } from '../brand.config'
@@ -58,10 +57,10 @@ const navItems = [
   { id: 'suppliers', label: 'ספקים', Icon: Users },
   { id: 'invoices',  label: 'חשבוניות', Icon: FileText },
   { id: 'payments', label: 'תשלומים', Icon: CreditCard },
-  // The demo runs the 21.10 layout: orders and goods on one screen, delivery
-  // notes on their own page like invoices (26.10.2026, demo only).
-  { id: 'deliveries', label: DEMO_MODE ? 'הזמנות וסחורה' : 'מעקב הזמנות וסחורה', Icon: Truck },
-  ...(DEMO_MODE ? [{ id: 'delivery-notes', label: 'תעודות משלוח', Icon: ClipboardList }] : []),
+  // Orders and goods on one screen, delivery notes on their own page like
+  // invoices (the 21.10 layout; production since the 05.11 round).
+  { id: 'deliveries', label: 'הזמנות וסחורה', Icon: Truck },
+  { id: 'delivery-notes', label: 'תעודות משלוח', Icon: ClipboardList },
   { id: 'returns', label: 'חזרות', Icon: RotateCcw },
   { id: 'reconciliation', label: 'התאמת כרטסות', Icon: BookOpen },
   { id: 'integrations',   label: 'אינטגרציות',    Icon: Plug },
