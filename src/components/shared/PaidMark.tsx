@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Check, X } from 'lucide-react'
 import { suggestPayments } from '../../lib/matching'
 import { PRE_TRACKING_BG, type PaidMarks } from '../../hooks/usePaidMarks'
@@ -84,6 +84,12 @@ export function MarkPaidDialog({ invoice, marks, onClose }: { invoice: Invoice; 
   const [pick, setPick] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  // Esc closes from anywhere, not only while the backdrop has focus.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
   const suggestions = useMemo(
     () => suggestPayments(invoiceAsRow(invoice), marks.payments.map(paymentAsRow), marks.links, date).slice(0, 8),
     [invoice, marks.payments, marks.links, date],
@@ -101,8 +107,7 @@ export function MarkPaidDialog({ invoice, marks, onClose }: { invoice: Invoice; 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center" dir="rtl"
       style={{ background: 'rgba(0,0,0,0.45)', overflowY: 'auto', padding: '32px 12px' }}
-      onClick={e => { if (e.target === e.currentTarget) onClose() }}
-      onKeyDown={e => { if (e.key === 'Escape') onClose() }}>
+      onClick={e => { if (e.target === e.currentTarget) onClose() }}>
       <div className="bg-white rounded-2xl shadow-2xl w-full" style={{ maxWidth: '520px' }}>
         <div className="flex items-center gap-2 border-b" style={{ padding: '14px 20px', borderColor: '#EEEEF2', background: '#FAFAFC' }}>
           <h2 className="font-bold text-gray-800" style={{ fontSize: '16px' }}>סימון שולם</h2>

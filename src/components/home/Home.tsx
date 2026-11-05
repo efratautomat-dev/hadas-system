@@ -189,7 +189,7 @@ export default function Home(props: HomeProps) {
     return { unpaid, openDn, stale }
   }, [invoices, invoicePayments, startDate, deliveries, deliveryLinks, payments, checks])
   const tiles = [
-    { key: 'unpaid', label: 'חשבוניות שלא שולמו', n: counts.unpaid, page: 'invoices', show: scope.payments },
+    { key: 'unpaid', label: 'חשבוניות שלא סומנו כשולמו', n: counts.unpaid, page: 'invoices', show: scope.payments },
     { key: 'openDn', label: 'תעודות פתוחות', n: counts.openDn, page: 'delivery-notes', show: scope.deliveries },
     { key: 'stale', label: 'כרטסות עם תנועות חדשות', n: counts.stale, page: 'reconciliation', show: scope.statements },
   ].filter(t => t.show && t.n > 0 && tierAllows(t.page))

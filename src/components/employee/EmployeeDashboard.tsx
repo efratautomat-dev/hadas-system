@@ -133,8 +133,12 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
     if (res.needsChoice) { setArrival({ orderId: id, partial: false, candidates: res.candidates ?? [] }); return }
     const o = orders.find(x => x.id === id)
     const at = { tab: 'supplierOrders', openKey: `ord:${id}`, orderView: 'arrived' as const }
-    if (o && o.supplierId !== navRef.current.supplierId) openSupplier(o.supplierId, at)
-    else replace(at)
+    if (o && o.supplierId !== navRef.current.supplierId) {
+      // From the home list: the list folds away and the card takes the screen.
+      setUpcomingOpen(false)
+      openSupplier(o.supplierId, at)
+      window.scrollTo({ top: 0 })
+    } else replace(at)
   }
   const selectedSupplierId = nav.supplierId
   const showCapture = nav.capture
