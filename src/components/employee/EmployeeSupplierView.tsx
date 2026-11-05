@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react'
-import { MessageSquare, FileText, Truck, Eye, ChevronRight, List, X } from 'lucide-react'
+import { useState } from 'react'
+import { FileText, Truck, List, X } from 'lucide-react'
 import { SupplierInfoStrip } from '../shared/SupplierInfoStrip'
 import { useInvoices } from '../../hooks/useInvoices'
 import { useDeliveryNotes } from '../../hooks/useDeliveryNotes'
@@ -7,11 +7,9 @@ import { useReturns } from '../../hooks/useReturns'
 import { useEmployees } from '../../hooks/useEmployees'
 import { useSuppliers } from '../../hooks/useSuppliers'
 import { useOrders } from '../../hooks/useOrders'
-import { useIsWide } from '../../hooks/useIsWide'
 import { SearchableSelect } from '../SearchableSelect'
-import { DocumentBody, PdfPreviewModal } from '../PdfPreviewModal'
+import { PdfPreviewModal } from '../PdfPreviewModal'
 import { supabase } from '../../lib/supabase'
-import type { Invoice } from '../../data/mockData'
 import {
   FormModal as ReturnFormModal,
   emptyForm,
@@ -23,8 +21,8 @@ import GoodsIntake from '../pipeline/GoodsIntake'
 import { DateField } from '../ui/form'
 import { newestFirst } from '../../lib/recency'
 import { RecentDocuments } from '../shared/RecentDocuments'
-import { RecordNotesThread } from '../shared/RecordNotesThread'
 import SupplierTabs from '../shared/SupplierTabs'
+import { InvoiceDetail } from '../Invoices'
 
 
 // Minimal supplier shape we need here. The full row comes from useSuppliers, but
@@ -115,146 +113,6 @@ function MetaModal({ title, Icon, rows, note, items, onClose }: MetaModalData & 
   )
 }
 
-// ── The invoice, as a full page ──────────────────────────────────────────────
-//
-// Two panes like the manager's screen: the document on one side and the fields on
-// the other, because reading a scan in a strip beside a list is not reading it.
-//
-// The FIELDS are the curated set, not the manager's form — the owner's rule is
-// same screen, fewer things, and the amounts are absent by permission rather than
-// by layout (the masking view NULLs them long before this renders).
-//
-// One thing she CAN write: a note. She took the delivery and saw what was short,
-// and a remark she cannot leave is knowledge the system loses at the counter. It
-// goes through a narrow route that writes the note and nothing else.
-function EmployeeInvoiceView({ invoice, onBack, isWide }: {
-  invoice: Invoice
-  onBack: () => void
-  onSaveNotes?: (id: string, notes: string) => Promise<void>
-  isWide: boolean
-}) {
-  const [showDoc, setShowDoc] = useState(false)
-  // Same order as the manager's screen, and for the same reason: the copy WE
-  // store can be displayed, a Drive link cannot (Google wants a session the app
-  // does not have). storage_url is a path, so it has to be signed before it is a
-  // URL at all — handing the raw path to an <img> was never going to render.
-  const storagePath = (invoice.storage_url ?? '').trim()
-  const driveLink = (invoice.driveFileLink ?? '').trim()
-  const [docUrl, setDocUrl] = useState('')
-
-  useEffect(() => {
-    let cancelled = false
-    void (async () => {
-      if (storagePath) {
-        if (/^https?:\/\//i.test(storagePath)) { if (!cancelled) setDocUrl(storagePath); return }
-        const { data } = await supabase.storage.from('documents').createSignedUrl(storagePath, 3600)
-        if (!cancelled && data?.signedUrl) { setDocUrl(data.signedUrl); return }
-      }
-      if (!cancelled) setDocUrl(driveLink)
-    })()
-    return () => { cancelled = true }
-  }, [storagePath, driveLink])
-  const rows = [
-    { label: 'מספר חשבונית', value: invoice.invoiceNumber || invoice.id },
-    { label: 'ספק',          value: invoice.supplier || '' },
-    { label: 'תאריך',        value: invoice.date || '' },
-    { label: 'קטגוריה',      value: invoice.category || '' },
-  ]
-  return (
-    <div className="space-y-4">
-      <button
-        onClick={onBack}
-        className="flex items-center gap-1.5 font-medium transition-colors"
-        style={{ background: 'white', border: '1.5px solid #DEDFE5', borderRadius: '12px', padding: '10px 16px', fontSize: '14px', color: '#6B7280', cursor: 'pointer' }}
-        onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#FAFAFC')}
-        onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'white')}
-      >
-        <ChevronRight className="w-4 h-4" />
-        חזרה
-      </button>
-
-      <div style={{ display: 'flex', gap: '16px', alignItems: 'flex-start', flexDirection: isWide ? 'row' : 'column' }}>
-      {docUrl && (
-        <div style={{
-          background: '#F3F4F6', border: '1px solid #DEDFE5', overflow: 'hidden',
-          display: 'flex', flexDirection: 'column',
-          ...(isWide
-            ? { flex: '1 1 50%', position: 'sticky' as const, top: '8px', height: 'calc(100vh - 190px)' }
-            : { width: '100%', height: '50vh' }),
-        }}>
-          <div className="flex items-center justify-between" style={{ padding: '8px 12px', background: '#FAFAFC', borderBottom: '1px solid #E2E4E9' }}>
-            <span style={{ fontSize: '13px', fontWeight: 600, color: '#6B7280' }}>מסמך מקור</span>
-            <button
-              onClick={() => setShowDoc(true)}
-              className="inline-flex items-center gap-1.5"
-              style={{ padding: '5px 10px', border: '1px solid #DEDFE5', background: 'white', color: 'var(--brand-primary)', fontSize: '12px', cursor: 'pointer', fontFamily: 'inherit' }}
-            ><Eye size={13} />הגדל</button>
-          </div>
-          {/* The document itself, not an instruction to go and find it. The shop's
-              tablet is where invoices are actually checked, and a pane that said
-              "press enlarge" meant every single check cost an extra tap and a modal.
-              "הגדל" stays, for reading the small print full screen. */}
-          <div style={{ flex: 1, overflow: 'hidden', display: 'flex', minHeight: 0 }}>
-            <DocumentBody url={docUrl} />
-          </div>
-        </div>
-      )}
-
-      <div style={{ flex: isWide && docUrl ? '1 1 50%' : undefined, width: isWide && docUrl ? undefined : '100%', display: 'grid', gap: '16px' }}>
-      {/* Non-financial metadata (read-only text, no inputs) */}
-      <div className="bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: '#EEEEF2' }}>
-        <div className="flex items-center gap-2 border-b" style={{ padding: '14px 24px', borderColor: '#EEEEF2', background: '#FAFAFC' }}>
-          <h2 className="font-bold text-gray-800" style={{ fontSize: '15px' }}>פרטי חשבונית</h2>
-          <FileText className="w-4 h-4 text-gray-400" />
-        </div>
-        {rows.map(({ label, value }, i) => (
-          <div key={label} style={{ direction: 'ltr', display: 'flex', alignItems: 'center', gap: '12px', padding: '14px 24px', minHeight: '52px', borderTop: i > 0 ? '1px solid #EEEEF2' : undefined }}>
-            <span style={{ flex: 1, minWidth: 0, textAlign: 'left', direction: 'rtl', fontSize: '14px', color: '#1F2937', fontWeight: 500 }}>{value || '—'}</span>
-            <span style={{ width: '110px', textAlign: 'right', direction: 'rtl', fontSize: '13px', color: '#9CA3AF' }}>{label}</span>
-          </div>
-        ))}
-      </div>
-
-      {/* Line items — names + quantities ONLY (operational goods-receipt info).
-          No per-item prices or money; lineDetails is free text "name - qty". */}
-      {invoice.lineDetails?.trim() && (
-        <div className="bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: '#EEEEF2' }}>
-          <div className="flex items-center gap-2 border-b" style={{ padding: '14px 24px', borderColor: '#EEEEF2', background: '#FAFAFC' }}>
-            <h2 className="font-bold text-gray-800" style={{ fontSize: '15px' }}>פירוט פריטים</h2>
-            <List className="w-4 h-4 text-gray-400" />
-          </div>
-          {invoice.lineDetails.split('\n').filter((l) => l.trim()).map((line, i) => (
-            <div key={i} className="text-right" style={{ padding: '12px 24px', borderTop: i > 0 ? '1px solid #F1F2F4' : undefined, fontSize: '14px', color: '#1F2937' }}>
-              {line.trim()}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* The note — the one thing she may write here. Placed last, where the
-          buttons that act on it are, exactly as the manager's screen puts it. */}
-      {/* DEMO (31.10): the note is a thread — who wrote what and when — with the
-          record's old single note shown first. */}
-      <div className="bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: '#EEEEF2' }}>
-        <div className="flex items-center gap-2 border-b" style={{ padding: '14px 24px', borderColor: '#EEEEF2', background: '#FAFAFC' }}>
-          <h2 className="font-bold text-gray-800" style={{ fontSize: '15px' }}>הערות</h2>
-          <MessageSquare className="w-4 h-4 text-gray-400" />
-        </div>
-        <div style={{ padding: '14px 24px' }}>
-          <RecordNotesThread supplierId={invoice.supplierId || null} recordType="invoice" recordId={invoice.id} legacy={invoice.notes} />
-        </div>
-      </div>
-
-      {!docUrl && (
-        <p className="text-center text-gray-400" style={{ fontSize: '14px', padding: '8px' }}>אין מסמך מצורף</p>
-      )}
-      </div>
-      </div>
-
-      {showDoc && docUrl && <PdfPreviewModal url={docUrl} onClose={() => setShowDoc(false)} />}
-    </div>
-  )
-}
 
 // Manual goods-receipt form (employee operational write). Supplier is fixed to the
 // currently-viewed supplier; the employee records who received it, the date, an
@@ -330,7 +188,7 @@ function ReceiptFormModal({ form, setForm, supplierName, employees, onSave, onCl
 }
 
 export default function EmployeeSupplierView({ supplier, tab, onTab, openKey, orderView, invoiceId, onOpenInvoice, onCloseInvoice, onOpenPipeline, userEmail, onArriveOrder }: Props) {
-  const { data: allInvoices, saveNotes: saveInvoiceNotes } = useInvoices()
+  const { data: allInvoices, saveNotes: saveInvoiceNotes, saveLineItems: saveInvoiceLineItems } = useInvoices()
   const { data: allDeliveries, create: createDeliveryNote } = useDeliveryNotes()
   const { data: allReturns, create: createReturn } = useReturns()
   const { data: employees }        = useEmployees()
@@ -339,7 +197,6 @@ export default function EmployeeSupplierView({ supplier, tab, onTab, openKey, or
     data: allOrders, openForSupplier, create: createOrder,
     setCustomerStatus, cancel: cancelOrder, uncancel: uncancelOrder, update: updateOrder,
   } = useOrders()
-  const isWide = useIsWide()
 
 
   const selectedInvoice = invoiceId ? allInvoices.find(i => i.id === invoiceId) ?? null : null
@@ -472,16 +329,18 @@ export default function EmployeeSupplierView({ supplier, tab, onTab, openKey, or
     />
   )
 
-  // Employees get a READ-ONLY invoice view: NO financial fields (before-VAT / VAT /
-  // total), NO edit or save controls — only non-money metadata plus the original
-  // document image/PDF (viewing the scanned source is allowed). When a row is
-  // selected it replaces the whole supplier view; its "חזרה" button clears it.
+  // The manager's own invoice screen, in its employee mode (owner, 05.11 §23):
+  // the same layout and document pane, read-only details, no amounts, no save /
+  // delete. Notes and the item list stay — the two things she may write.
   if (selectedInvoice) {
-    return <EmployeeInvoiceView
+    return <InvoiceDetail
+        key={selectedInvoice.id}
+        employee
         invoice={selectedInvoice}
         onBack={onCloseInvoice}
+        onSave={() => {}}
         onSaveNotes={saveInvoiceNotes}
-        isWide={isWide}
+        onSaveLineItems={saveInvoiceLineItems}
       />
   }
 

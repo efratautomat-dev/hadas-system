@@ -374,8 +374,15 @@ function withAmounts(inv: Invoice, edited: EditedAmount | null = null): Invoice 
 export function InvoiceDetail({
   invoice, onBack, onSave, onSaveNotes, onOpenSupplier, onDelete,
   needsReviewConfirm = false, onMarkReviewed,
-  pipelineStage, onOpenPipeline, onOpenPipelineView, onSaveLineItems,
+  pipelineStage, onOpenPipeline, onOpenPipelineView, onSaveLineItems, employee = false,
 }: {
+  /**
+   * The SAME screen for an employee (owner, 05.11 §23: one system). Read-only
+   * details, no amounts at all (not even empty boxes), no save / credit / delete,
+   * no source group. What she can do stays: the document, the item list and the
+   * notes — exactly the routes `employeeMayAccess` already allows.
+   */
+  employee?: boolean
   invoice: Invoice; /** No longer displayed (05.11: no status labels). */ derivedStatus?: string; onBack: () => void; onSave: (inv: Invoice) => void
   /** Save ONLY the note, without leaving the screen. `onSave` navigates away —
    *  correct for "שמור", wrong for jotting a line and carrying on reading. */
@@ -648,6 +655,22 @@ export function InvoiceDetail({
       }}>
 
         {/* 1 – פרטי חשבונית */}
+        {employee && (
+          <Group id="details" title="פרטי חשבונית">
+            {([
+              ['מספר חשבונית של הספק', form.invoiceNumber || form.id],
+              ['תאריך חשבונית', form.invoiceDate ? form.invoiceDate.split('-').reverse().join('/') : ''],
+              ['ספק', form.supplier],
+              ['קטגוריה', form.category],
+            ] as const).map(([label, value]) => (
+              <div key={label} className="flex items-center justify-between gap-3" style={{ minHeight: 40, borderBottom: '1px solid #F1F2F4' }}>
+                <span style={{ fontSize: '13px', color: '#9CA3AF' }}>{label}</span>
+                <span style={{ fontSize: '14px', color: '#1F2937', fontWeight: 500 }}>{value || '—'}</span>
+              </div>
+            ))}
+          </Group>
+        )}
+        {!employee && (<>
         <Group id="details" title="פרטי חשבונית">
           <Row2>
             {/* The supplier's OWN invoice number — the one printed on the document.
@@ -792,6 +815,8 @@ export function InvoiceDetail({
           )}
         </Group>
 
+        </>)}
+
         {/* ── פריטים ────────────────────────────────────────────────────────
             Read off the document by the extractor and, until now, shown nowhere.
             The goods screen has displayed the delivery's table for a while; the
@@ -878,6 +903,7 @@ export function InvoiceDetail({
               className="rounded-xl font-bold"
               style={{ background: 'var(--brand-primary)', color: 'white', border: 'none', padding: '7px 14px', fontSize: '13px', cursor: 'pointer', opacity: noteState === 'saving' ? 0.6 : 1, fontFamily: 'inherit' }}
             >שמירת הערה</button>
+            {!employee && <>
             <button
               type="button"
               onClick={() => sendNote('mail')}
@@ -892,6 +918,7 @@ export function InvoiceDetail({
               className="rounded-xl font-bold"
               style={{ background: 'white', color: 'var(--brand-primary)', border: '1px solid var(--brand-primary)', padding: '7px 14px', fontSize: '13px', cursor: 'pointer', fontFamily: 'inherit', opacity: (form.notes ?? '').trim() ? 1 : 0.45 }}
             >שליחה בוואטסאפ</button>
+            </>}
             <span style={{ marginInlineStart: 'auto', fontSize: '11.5px', color: noteState === 'error' ? '#DC2626' : '#9CA3AF' }}>
               {noteState === 'saving' ? 'שומר…'
                 : noteState === 'saved' ? 'ההערה נשמרה'
@@ -916,7 +943,7 @@ export function InvoiceDetail({
 
       {/* Low-confidence review banner — prominent, at the very top. Clears the
           red list border once the manager confirms the invoice was checked. */}
-      {needsReviewConfirm && (
+      {needsReviewConfirm && !employee && (
         <div
           style={{
             display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px',
@@ -947,7 +974,7 @@ export function InvoiceDetail({
         gap: '10px',
         marginBottom: '20px',
       }}>
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+        <div style={{ display: employee ? 'none' : 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <Button variant="primary" onClick={() => onSave(form)}>
             <Save size={16} />
             שמור
