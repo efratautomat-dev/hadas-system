@@ -13,8 +13,11 @@ import { daysBetween, todayIso } from '../../lib/clock'
 // invoice it points at — locked, or suggested with the reasons — and the same
 // pair shows from the invoice's side ("תעודת משלוח קשורה" on the invoices page).
 
-// 31.10.2026: open / closed / all, plus the "צריך לבחור" tile's own filter.
-type Filter = 'all' | 'open' | 'closed' | 'ambiguous'
+// 05.11 §35+37: the owner's three states. A note closed AND approved leaves the
+// list (kept in the database — "ארכיון" shows it again); one still waiting for
+// approval leaves it too when the setting says so. "צריך לבחור" stays: several
+// invoices fit and the system will not choose for her.
+type Filter = 'all' | 'open' | 'pending' | 'ambiguous' | 'archive'
 const HAIRLINE = '#E2E4E9'
 
 export default function DeliveryNotesPage({ initialNoteId = null, onOpenInvoice }: {
@@ -35,44 +38,41 @@ export default function DeliveryNotesPage({ initialNoteId = null, onOpenInvoice 
     .sort((a, b) => (b.isoDate || '').localeCompare(a.isoDate || '')), [m.notes])
   const stateOf = (n: typeof all[number]) => m.matchState(n)
   const isOpenKind = (k: string) => k === 'open' || k === 'unique' || k === 'ambiguous'
-  const shown = all
+  const visible = all.filter(n => !m.isHidden(n))
+  const archived = all.filter(n => m.isHidden(n))
+  const pendingNotes = all.filter(n => m.approval(n) === 'closed_pending')
+  const shown = (filter === 'archive' ? archived : visible)
     .filter(n => {
       const k = stateOf(n).kind
-      return filter === 'all' ? true
+      return filter === 'all' || filter === 'archive' ? true
         : filter === 'open' ? isOpenKind(k)
-        : filter === 'closed' ? k === 'linked'
+        : filter === 'pending' ? m.approval(n) === 'closed_pending'
         : k === 'ambiguous'
     })
     .filter(n => !q.trim() || `${n.supplierName} ${n.noteNumber ?? ''}`.includes(q.trim()))
   const orderOf = (noteId: string) => orders.find(o => o.deliveryNoteId === noteId)
 
-  // ── The three tiles ───────────────────────────────────────────────────────
+  // ── The three counters: total · waiting for approval · open (05.11 §37) ──
   const today = todayIso()
-  const month = today.slice(0, 7)
   const openNotes = all.filter(n => isOpenKind(stateOf(n).kind))
   const oldest = openNotes.reduce<string>((o, n) => (!o || (n.isoDate && n.isoDate < o) ? n.isoDate || o : o), '')
   const oldestAge = oldest ? daysBetween(oldest, today) : null
   const ambiguousCount = all.filter(n => stateOf(n).kind === 'ambiguous').length
-  const closedThisMonth = all.flatMap(n => {
-    const st = stateOf(n)
-    if (st.kind !== 'linked') return []
-    const l = m.linkFor(n.id, st.invoiceId)
-    return (l?.createdAt ?? '').slice(0, 7) === month ? [st] : []
-  })
-  const closedAuto = closedThisMonth.filter(st => st.kind === 'linked' && st.auto).length
 
   const chips: [Filter, string, number][] = [
+    ['all', 'הכול', visible.length],
     ['open', 'פתוחות', openNotes.length],
-    ['closed', 'סגורות', all.filter(n => stateOf(n).kind === 'linked').length],
-    ['all', 'הכול', all.length],
+    ['pending', 'ממתינות לאישור', pendingNotes.length],
+    ...(ambiguousCount ? [['ambiguous', 'צריך לבחור', ambiguousCount] as [Filter, string, number]] : []),
+    ['archive', 'ארכיון', archived.length],
   ]
   const tiles: { key: Filter; label: string; value: string; sub: string; tone: string }[] = [
+    { key: 'all', label: 'סה״כ ברשימה', value: String(visible.length),
+      sub: archived.length ? `ועוד ${archived.length} בארכיון` : 'אין בארכיון', tone: '#374151' },
+    { key: 'pending', label: 'ממתינות לאישור', value: String(pendingNotes.length),
+      sub: m.dnSettings.mode === 'auto' ? 'התאמה אוטומטית מוחלטת' : pendingNotes.length ? 'לחצי לאישור' : 'אין כרגע', tone: '#A16207' },
     { key: 'open', label: 'פתוחות, עוד אין חשבונית', value: String(openNotes.length),
       sub: oldestAge != null ? `הוותיקה מחכה ${oldestAge} ימים` : 'אין פתוחות', tone: '#C2410C' },
-    { key: 'ambiguous', label: 'כמה מועמדות, צריך לבחור', value: String(ambiguousCount),
-      sub: ambiguousCount ? 'לחצי לבחירה' : 'אין כרגע', tone: '#A16207' },
-    { key: 'closed', label: 'נסגרו החודש', value: String(closedThisMonth.length),
-      sub: `מתוכן ${closedAuto} קושרו אוטומטית`, tone: '#166534' },
   ]
 
   return (

@@ -1,6 +1,6 @@
 import { demoTables, demoUser } from '../data/demoData'
 import { todayIso } from './clock'
-import { matchDeliveries, returnForCredit, MATCHING_START_KEY, type DnLink } from './matching'
+import { matchDeliveries, returnForCredit, MATCHING_START_KEY, DN_MATCH_MODE_KEY, type DnLink } from './matching'
 
 /**
  * The few writes demo mode actually APPLIES, against its in-memory tables.
@@ -724,12 +724,25 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
       return { success: false, error: 'INVOICE_BEFORE_ORDER' } as unknown as Row
     }
     if (!links.some(l => l.delivery_note_id === note.id && l.invoice_id === invoiceId)) {
-      links.push({ delivery_note_id: note.id, invoice_id: invoiceId, created_at: nowIso(), matched_by: 'manual' })
+      // A person chose this pair — approved at once, in both modes (05.11 §35).
+      links.push({ delivery_note_id: note.id, invoice_id: invoiceId, created_at: nowIso(), matched_by: 'manual', approved_at: nowIso(), approved_by: DEMO_AUTHOR })
     }
     note.invoice_id = invoiceId
     note.status = 'linked'
     note.stage = invoice.ledger_approved_at ? 'in_ledger' : 'awaiting_approval'
     return { success: true, stage: note.stage }
+  }
+
+  // ── PUT /delivery-notes/:id/approve | unapprove (05.11 §35) ──────────────
+  // "אשר התאמה": every link row of the note gets her stamp; the note closes as
+  // approved and leaves the lists (it stays in the table, under "ארכיון").
+  const appr = path.match(/^\/delivery-notes\/([^/]+)\/(approve|unapprove)$/)
+  if (method === 'PUT' && appr) {
+    const mine = links.filter(l => String(l.delivery_note_id) === appr[1])
+    if (!mine.length) return null
+    const on = appr[2] === 'approve'
+    for (const l of mine) { l.approved_at = on ? nowIso() : null; l.approved_by = on ? DEMO_AUTHOR : null }
+    return { success: true, approved: on }
   }
 
   // ── PUT /delivery-notes/:id/unlink ───────────────────────────────────────
@@ -988,8 +1001,10 @@ function applyMatchingWrite(method: string, path: string, b: Row): Row | null {
     // Payments are NOT linked here (05.11 §12): she marks "שולם" herself.
     const dnl = demoTables.delivery_note_invoices ?? []
     const dn = matchDeliveries({ notes: demoTables.delivery_notes ?? [], invoices, links: dnl as unknown as DnLink[], startDate: start, now })
+    // "התאמה אוטומטית מוחלטת" approves at link time; the default waits for her.
+    const absolute = (demoTables.app_settings ?? []).find(r => r.key === DN_MATCH_MODE_KEY)?.value === 'auto'
     for (const l of dn.add) {
-      dnl.push(l as Row)
+      dnl.push({ ...l, approved_at: absolute ? now : null, approved_by: absolute ? 'אוטומטי' : null } as Row)
       const note = find('delivery_notes', l.delivery_note_id)
       if (note) note.invoice_id = l.invoice_id
     }
