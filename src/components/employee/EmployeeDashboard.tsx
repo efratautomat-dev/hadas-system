@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react'
 import UpdateBanner from '../UpdateBanner'
-import { Camera, X, LogOut, Truck, ChevronRight, Plus } from 'lucide-react'
+import { Camera, X, LogOut, Truck, ChevronRight, Plus, Search } from 'lucide-react'
+import GlobalSearch, { type SearchTarget } from '../GlobalSearch'
+import { useSearchHotkey } from '../../lib/searchHotkey'
 import CaptureDocument from '../CaptureDocument'
 import OrderForm from '../pipeline/OrderForm'
 import { useOrders, upcomingOrders, type ArrivalCandidate } from '../../hooks/useOrders'
@@ -93,6 +95,19 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
 
   const selectedSupplier = suppliers.find(s => s.id === selectedSupplierId) ?? null
 
+  // ── Global search (05.11) — the same box the manager has, employee mode: no
+  // payments, statements, returns or notes, and never a figure. A result lands on
+  // its supplier; a delivery opens its page, as everywhere else on her screen.
+  const [searchOpen, setSearchOpen] = useState(false)
+  useSearchHotkey(() => setSearchOpen(true))
+  const openSearchResult = (t: SearchTarget) => {
+    if (t.kind === 'delivery') { setOpenNoteId(t.id); return }
+    if (t.kind === 'order' && t.deliveryNoteId) { setOpenNoteId(t.deliveryNoteId); return }
+    const supplierId = t.kind === 'supplier' ? t.id
+      : t.kind === 'invoice' || t.kind === 'order' ? t.supplierId : ''
+    if (supplierId) { setSelectedSupplierId(supplierId); go('invoices') }
+  }
+
   // The delivery opens as a PAGE for the employee too — same component, same
   // layout, fewer props. Comparing two documents needs the width whoever is doing
   // it, and handing her a cramped dialog for the job the manager gets a page for
@@ -172,7 +187,18 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
           {getGreeting()}
         </h2>
 
-        {/* Last child → LEFT in RTL: logout */}
+        {/* Last child → LEFT in RTL: search, then logout */}
+        <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setSearchOpen(true)}
+          aria-label="חיפוש"
+          title="חיפוש"
+          className="flex items-center justify-center gap-2 rounded-xl font-medium"
+          style={{ minHeight: '44px', minWidth: '44px', padding: '0 12px', background: 'rgba(255,255,255,0.18)', color: '#FFFFFF', border: 'none', cursor: 'pointer', fontSize: '14px' }}
+        >
+          <Search className="w-4 h-4" />
+        </button>
         <button
           onClick={onLogout}
           className="flex items-center gap-2 rounded-xl font-medium transition-colors"
@@ -184,7 +210,11 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
           <LogOut className="w-4 h-4" />
           יציאה
         </button>
+        </div>
       </header>
+      {searchOpen && (
+        <GlobalSearch mode="employee" onClose={() => setSearchOpen(false)} onSelect={openSearchResult} />
+      )}
 
       {/* ── Content ──
           Two columns from 1024px up: the screen keeps its 1000px column on the
