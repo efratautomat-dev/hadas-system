@@ -236,6 +236,8 @@ function invoiceSource(i: Invoice): string {
 
 const DN_SOURCE: Record<string, string> = {
   email: 'מהמייל', photo: 'צולמה', sheet: 'דף בכתב יד', manual: 'הוקלדה',
+  // Goods recorded on a row an order / an invoice opened in advance.
+  order: 'נקלטה על הזמנה', invoice: 'נקלטה על חשבונית',
 }
 
 function deliverySource(n: DeliveryNote): string {
@@ -397,7 +399,12 @@ export function buildSupplierTimeline(input: TimelineInput): TimelineRow[] {
   // ── Deliveries — goods only ────────────────────────────────────────────────
   for (const n of deliveries) {
     if (n.supplierId !== supplierId) continue
-    if (n.intakeSource === 'order' || n.intakeSource === 'invoice' || n.isDuplicate) continue
+    // A placeholder (an order or an invoice waiting for goods) is not goods yet.
+    // Filtered by STAGE, not by source: goods typed in against an existing order
+    // keep the row's original `intake_source`, and filtering on it dropped real,
+    // received goods from the ledger (owner, 05.11 §34 — the ledger is the
+    // source of truth, manual intake included).
+    if (n.stage === 'awaiting_goods' || n.isDuplicate) continue
     const entered = n.createdAt || n.receivedAt || n.isoDate || ''
     const invs = [...(invForDn.get(n.id) ?? [])]
     const extra: string[] = []
