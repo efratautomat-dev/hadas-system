@@ -6,8 +6,8 @@ import type { InvoicePaymentLink } from '../lib/matching'
 
 // ── Which payment paid which invoice ─────────────────────────────────────────
 //
-// Written by the weekly matching job (`matched_by: 'auto'`, only when exactly
-// one invoice fits) or by her choice (`'manual'`). Manager-only by RLS — an
+// Written only by her choice (05.11 §12): "שולם" with a date, and either a
+// payment she picked from the suggestions or none. Manager-only by RLS — an
 // employee never sees payments.
 export function useInvoicePayments() {
   const [links, setLinks] = useState<InvoicePaymentLink[]>([])
@@ -17,7 +17,8 @@ export function useInvoicePayments() {
     if (error) { console.warn('[useInvoicePayments] read failed:', error.message); return }
     setLinks(((data ?? []) as Record<string, unknown>[]).map(r => ({
       invoice_id: String(r.invoice_id),
-      payment_id: String(r.payment_id),
+      payment_id: r.payment_id == null ? null : String(r.payment_id),
+      paid_date: String(r.paid_date ?? ''),
       matched_by: r.matched_by === 'manual' ? 'manual' : 'auto',
       matched_at: String(r.matched_at ?? ''),
     })))
@@ -26,9 +27,12 @@ export function useInvoicePayments() {
   useEffect(() => { load() }, [load])
   useEffect(() => subscribe(['invoice_payments'], load), [load])
 
-  const link = (invoiceId: string, paymentId: string) => api.post('/invoice-payments', { invoiceId, paymentId })
-  const unlink = (invoiceId: string, paymentId: string) =>
-    api.delete(`/invoice-payments/${encodeURIComponent(invoiceId)}/${encodeURIComponent(paymentId)}`)
+  /** Mark paid: with a payment she picked, or with a date only (`paymentId` null). */
+  const link = (invoiceId: string, paymentId: string | null, paidDate?: string) =>
+    api.post('/invoice-payments', { invoiceId, paymentId, paidDate })
+  /** Undo one mark. `null` = the date-only mark. */
+  const unlink = (invoiceId: string, paymentId: string | null) =>
+    api.delete(`/invoice-payments/${encodeURIComponent(invoiceId)}/${encodeURIComponent(paymentId ?? 'none')}`)
 
   return { links, link, unlink }
 }

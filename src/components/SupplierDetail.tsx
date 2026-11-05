@@ -3,6 +3,8 @@ import { ledgerRowProps, type OpenLedgerRow } from '../lib/ledgerOpen'
 import { SupplierInfoStrip } from './shared/SupplierInfoStrip'
 import SupplierTabs, { type RecordTab } from './shared/SupplierTabs'
 import { RecentDocuments } from './shared/RecentDocuments'
+import { PaidCell } from './shared/PaidMark'
+import { usePaidMarks } from '../hooks/usePaidMarks'
 import { FormModal as ReturnFormModal, emptyForm as emptyReturnForm, type FormState as ReturnFormState } from './Returns'
 import { PdfPreviewModal } from './PdfPreviewModal'
 import { supabase } from '../lib/supabase'
@@ -204,6 +206,8 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
     setTab('supplierOrders')
     setFocus({ key: `ord:${orderId}`, view: 'arrived' })
   }
+  // "שולם" on each invoice row — the same cell as the invoices screen (§12).
+  const paidMarks = usePaidMarks()
   const [returnOpen, setReturnOpen] = useState(false)
   const [returnForm, setReturnForm] = useState<ReturnFormState>(emptyReturnForm())
   const [docView, setDocView] = useState<{ url: string; previewSrc?: string } | null>(null)
@@ -527,6 +531,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
         orders={allOrders.filter(o => o.supplierId === supplier.id)}
         returns={returns}
         onOpenInvoice={inv => onOpenInvoice?.(inv.id)}
+        invoiceExtra={inv => <PaidCell invoice={inv} marks={paidMarks} compact />}
         onOpenDelivery={onOpenDelivery}
         onArriveOrder={id => { void arriveAndOpen(id) }}
         onOpenDoc={(link, path) => { void openDoc(link, path) }}

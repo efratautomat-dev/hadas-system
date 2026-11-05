@@ -29,10 +29,10 @@ import { useDateField } from './ui/form'
 import { newestFirst } from '../lib/recency'
 import { WorkMode, WorkModeButton } from './shared/WorkMode'
 import { RecordNotesThread } from './shared/RecordNotesThread'
-import { useInvoicePayments } from '../hooks/useInvoicePayments'
-import { useMatchingStart } from '../hooks/useMatchingStart'
-import { usePayments, paymentRow, type Payment } from '../hooks/usePayments'
-import { paidState, unmatchedPayments, type InvoicePaymentLink, type PaidState, type PaymentDecision } from '../lib/matching'
+import { paymentRow } from '../hooks/usePayments'
+import { unmatchedPayments, type PaidState, type PaymentDecision } from '../lib/matching'
+import { PaidCell } from './shared/PaidMark'
+import { usePaidMarks, PRE_TRACKING_BG, type PaidMarks } from '../hooks/usePaidMarks'
 import { invoiceRow } from '../lib/dnSuggest'
 import { LIVE_FEATURES } from '../lib/features'
 import NotActiveYet from './ui/NotActiveYet'
@@ -1185,70 +1185,19 @@ export interface DuplicateResolution {
 // ── Payment ↔ invoice matching on the list (DEMO, 31.10.2026) ──────────────
 // Production renders the screen exactly as before and never reads
 // `invoice_payments` (the table exists only in the demo so far).
-interface MatchingData {
-  links: InvoicePaymentLink[]
-  startDate: string | null
-  payments: Payment[]
-  link: (invoiceId: string, paymentId: string) => Promise<unknown>
-  unlink: (invoiceId: string, paymentId: string) => Promise<unknown>
-}
+type MatchingData = PaidMarks
 
 export default function Invoices(props: InvoicesProps) {
   return <InvoicesWithMatching {...props} />
 }
 
 function InvoicesWithMatching(props: InvoicesProps) {
-  const { links, link, unlink } = useInvoicePayments()
-  const { startDate } = useMatchingStart()
-  const { data: payments } = usePayments()
-  const matching = useMemo<MatchingData>(
-    () => ({ links, startDate, payments, link, unlink }),
-    // link/unlink are plain wrappers over api; they never change meaning.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [links, startDate, payments])
+  const matching = usePaidMarks()
   return <InvoicesScreen {...props} matching={matching} />
 }
 
 const isoDay = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : iso)
-const PRE_TRACKING_BG = '#5B21B6'
 const PRE_TRACKING_STRIPE = 'repeating-linear-gradient(135deg, #F5F3FF 0 10px, #FFFFFF 10px 20px)'
-
-/** The payment-status cell: unpaid / paid (and how) / before tracking / nothing for a credit. */
-function PayCell({ state, onUnlink }: { state: PaidState | undefined; onUnlink: (paymentId: string) => Promise<unknown> }) {
-  const [busy, setBusy] = useState(false)
-  if (!state || state.kind === 'credit') return <span style={{ fontSize: '12px', color: '#D1D5DB' }}>—</span>
-  const chip: React.CSSProperties = { fontSize: '12px', fontWeight: 700, padding: '3px 9px', borderRadius: '7px', whiteSpace: 'nowrap' }
-  if (state.kind === 'pre_tracking') {
-    return (
-      <span title="החשבונית מתוארכת לפני תאריך תחילת מעקב ההתאמות — לא נבדקה מול תשלומים"
-        style={{ ...chip, background: PRE_TRACKING_BG, color: 'white', boxShadow: '0 0 0 2px #DDD6FE' }}>
-        לפני תחילת המעקב
-      </span>
-    )
-  }
-  if (state.kind === 'unpaid') return <span style={{ ...chip, background: STATUS.orange.bg, color: STATUS.orange.fg }}>לא שולמה</span>
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }} onClick={e => e.stopPropagation()}>
-      <span style={{ ...chip, background: STATUS.green.bg, color: STATUS.green.fg }}>
-        שולמה · {state.paymentIds.join(', ')}
-      </span>
-      {state.auto && <span style={{ fontSize: '11px', fontWeight: 700, color: STATUS.blue.fg }}>אוטומטית</span>}
-      <button
-        type="button"
-        disabled={busy}
-        title="ביטול השיוך — החשבונית תחזור ל״לא שולמה״"
-        onClick={async e => {
-          e.stopPropagation()
-          setBusy(true)
-          try { for (const id of state.paymentIds) await onUnlink(id) } finally { setBusy(false) }
-        }}
-        style={{ fontSize: '11.5px', color: '#6B7280', textDecoration: 'underline', background: 'none', border: 'none', cursor: 'pointer', minHeight: 44, minWidth: 44, padding: '0 4px', fontFamily: 'inherit' }}
-      >
-        ביטול
-      </button>
-    </div>
-  )
-}
 
 function InvoicesScreen({
   initialFilter = 'all', alerts = [], controlledSelectedId, initialDuplicateInvoiceId,
@@ -1324,7 +1273,7 @@ function InvoicesScreen({
   const payStateOf = useMemo(() => {
     const m = new Map<string, PaidState>()
     if (!matching) return m
-    for (const inv of invoices) m.set(inv.id, paidState(invoiceRow(inv), matching.links, matching.startDate))
+    for (const inv of invoices) m.set(inv.id, matching.stateOf(inv))
     return m
   }, [invoices, matching])
   const decisions = useMemo<PaymentDecision[]>(
@@ -1633,15 +1582,15 @@ function InvoicesScreen({
 
       {matching && !startDate && (
         <div className="rounded-xl p-3 text-sm text-right" style={{ background: '#FEF9C3', color: '#92400E' }}>
-          לא נקבע תאריך תחילת מעקב התאמות (בהגדרות) — עד שייקבע, שום תשלום לא משויך לחשבונית.
+          לא נקבע תאריך תחילת מעקב (בהגדרות). אפשר לסמן ״שולם״ על כל חשבונית גם בלעדיו.
         </div>
       )}
       {matching && startDate && (
         <>
           <div className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))' }}>
             {([
-              { key: 'unpaid' as const, label: `לא שולמו (מאז ${isoDay(startDate)})`, value: String(unpaidList.length), sub: formatILS(unpaidTotal), tone: STATUS.orange.fg },
-              { key: 'unmatched' as const, label: 'תשלומים שלא הותאמו', value: String(decisions.length), sub: decisions.length ? 'מחכים להחלטה שלך — למטה' : 'הכול הותאם', tone: '#A16207' },
+              { key: 'unpaid' as const, label: `לא סומנו כשולמו (מאז ${isoDay(startDate)})`, value: String(unpaidList.length), sub: formatILS(unpaidTotal), tone: STATUS.orange.fg },
+              { key: 'unmatched' as const, label: 'תשלומים שעוד לא סומנו', value: String(decisions.length), sub: decisions.length ? 'הצעות לסימון — למטה' : 'כל התשלומים סומנו', tone: '#A16207' },
               { key: 'pre' as const, label: 'לפני תחילת המעקב', value: String(preCount), sub: 'לא נבדקו מול תשלומים', tone: PRE_TRACKING_BG },
             ]).map(t => (
               <button
@@ -1668,9 +1617,9 @@ function InvoicesScreen({
             <div className="bg-white rounded-2xl border" style={{ borderColor: '#FCD34D', padding: '14px 16px' }}>
               <div className="flex items-center gap-2" style={{ marginBottom: '8px' }}>
                 <AlertTriangle className="w-5 h-5" style={{ color: '#D97706' }} />
-                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: '#92400E' }}>צריך החלטה שלך</h3>
+                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: '#92400E' }}>תשלומים לסימון</h3>
                 <span style={{ fontSize: '12px', color: '#6B7280' }}>
-                  {decisions.length} תשלומים מאז {isoDay(startDate)} שלא שויכו אוטומטית — כי יש יותר מחשבונית אחת באותו סכום, או אף אחת
+                  {decisions.length} תשלומים מאז {isoDay(startDate)} שעוד לא סומנו על חשבונית. המערכת לא משייכת לבד — רק מציעה
                 </span>
               </div>
               <div className="flex flex-col" style={{ gap: '8px' }}>
@@ -1686,7 +1635,7 @@ function InvoicesScreen({
                           {d.candidates.length >= 2
                             ? `${d.candidates.length} חשבוניות פתוחות באותו סכום — לאיזו שייך?`
                             : d.candidates.length === 1
-                              ? 'חשבונית אחת מתאימה — תשויך בהרצה הבאה, או עכשיו'
+                              ? 'חשבונית אחת באותו סכום — אפשר לסמן בלחיצה'
                               : 'אין חשבונית באותו סכום — אולי תשלום על כמה חשבוניות, או תשלום חלקי'}
                         </div>
                       </div>
@@ -1891,7 +1840,7 @@ function InvoicesScreen({
                     </div>
                     {matching && isMobile && (
                       <div style={{ marginTop: '4px' }}>
-                        <PayCell state={payState} onUnlink={pid => matching.unlink(inv.id, pid)} />
+                        <PaidCell invoice={inv} marks={matching} />
                       </div>
                     )}
                     {flags.length > 0 && (
@@ -1971,7 +1920,7 @@ function InvoicesScreen({
                     )}
                   </div>
                   {showPayCol && matching && (
-                    <PayCell state={payState} onUnlink={pid => matching.unlink(inv.id, pid)} />
+                    <PaidCell invoice={inv} marks={matching} />
                   )}
                 </div>
               )

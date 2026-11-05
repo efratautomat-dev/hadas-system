@@ -368,7 +368,7 @@ export function buildSupplierTimeline(input: TimelineInput): TimelineRow[] {
     const extra: string[] = []
     if (inv && !isCredit) {
       const st = paidState(invoiceAsRow(inv), invoicePayments, startDate)
-      if (st.kind === 'paid') extra.push(`שולמה ע״י ${st.paymentIds.join(', ')}`)
+      if (st.kind === 'paid') extra.push(['שולם', st.paidDate && isoToDisplay(st.paidDate), st.paymentIds.length && `ע״י ${st.paymentIds.join(', ')}`].filter(Boolean).join(' '))
       else if (st.kind === 'unpaid' && startDate) extra.push('טרם שולמה')
       else if (st.kind === 'pre_tracking') extra.push('לפני תחילת המעקב')
     }

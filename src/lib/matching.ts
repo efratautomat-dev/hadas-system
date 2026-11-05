@@ -6,9 +6,13 @@
 // * Everything counts only from `matching_start_date` (app_settings). An invoice
 //   dated before it is "paid before tracking began": shown loudly, never treated
 //   as the truth, never asking for work.
-// * A link is made automatically ONLY when it is unambiguous: exactly one
-//   candidate, same supplier, same amount to the agora. Two candidates, a partial
-//   or a combined payment — nothing is linked; the row waits for her decision.
+// * Payments are NEVER linked automatically (owner, 05.11 §12 — replaces the
+//   weekly job). She marks a document "שולם" with a date; the system SUGGESTS the
+//   supplier's payments that fit (same amount first, then nearest by date) and she
+//   picks one, or enters only the date by hand.
+// * Delivery note ↔ invoice and credit ↔ return still link automatically, and
+//   only when unambiguous: exactly one candidate, same supplier, same amount to
+//   the agora. Two candidates, a partial or a combined one — nothing is linked.
 // * A payment is dated by its EXECUTION date (`payment_date`), never by when the
 //   money leaves the bank (`value_date`). A post-dated cheque pays the invoice the
 //   day it is written.
@@ -50,25 +54,57 @@ const isLivePayment = (p: Row) => !p.cancelled_at && str(p.status) !== 'cancelle
 
 export type InvoicePaymentLink = {
   invoice_id: string
-  payment_id: string
-  /** 'auto' — the unambiguous rule linked it; 'manual' — she chose it. */
+  /** The payment she picked — or null: marked paid with a date only. */
+  payment_id: string | null
+  /** When it was paid: the picked payment's execution date, or the date she typed. */
+  paid_date: string
+  /** 'manual' — she chose it. ('auto' survives only on rows written before 05.11.) */
   matched_by: 'auto' | 'manual'
   matched_at: string
 }
 
 export type PaidState =
   | { kind: 'pre_tracking' }
-  | { kind: 'paid'; paymentIds: string[]; auto: boolean }
+  | { kind: 'paid'; paymentIds: string[]; paidDate: string; auto: boolean }
   | { kind: 'unpaid' }
   | { kind: 'credit' }
 
 /** Where an invoice stands, payment-wise. */
 export function paidState(inv: Row, links: InvoicePaymentLink[], startDate: string | null): PaidState {
   if (isCredit(inv)) return { kind: 'credit' }
-  if (startDate && day(inv.invoice_date) && day(inv.invoice_date) < startDate) return { kind: 'pre_tracking' }
   const mine = links.filter(l => l.invoice_id === str(inv.id))
-  if (mine.length) return { kind: 'paid', paymentIds: mine.map(l => l.payment_id), auto: mine.every(l => l.matched_by === 'auto') }
+  // Her own mark wins over "before tracking": she can still record that an old
+  // invoice was paid, and when.
+  if (mine.length) return {
+    kind: 'paid',
+    paymentIds: mine.map(l => l.payment_id).filter((x): x is string => !!x),
+    paidDate: mine.map(l => day(l.paid_date)).filter(Boolean).sort().pop() ?? '',
+    auto: mine.every(l => l.matched_by === 'auto'),
+  }
+  if (startDate && day(inv.invoice_date) && day(inv.invoice_date) < startDate) return { kind: 'pre_tracking' }
   return { kind: 'unpaid' }
+}
+
+export type PaymentSuggestion = { payment: Row; sameAmount: boolean; days: number; takenBy: string[] }
+
+/**
+ * The supplier's payments, best guess first, for "סמני שולם" (05.11 §12):
+ * same amount to the agora first, then nearest to `around` (the date she is
+ * typing, else the invoice date). A SUGGESTION — nothing is written until she
+ * picks. Payments already tied to other invoices are listed, marked `takenBy`:
+ * one cheque can pay two invoices, so they are not hidden, only said.
+ */
+export function suggestPayments(inv: Row, payments: Row[], links: InvoicePaymentLink[], around?: string): PaymentSuggestion[] {
+  const when = day(around) || day(inv.invoice_date)
+  return payments
+    .filter(p => isLivePayment(p) && str(p.supplier_id) === str(inv.supplier_id))
+    .map(p => ({
+      payment: p,
+      sameAmount: sameMoney(inv.total_amount, p.amount),
+      days: when ? daysApart(day(p.payment_date) || day(p.value_date), when) : Infinity,
+      takenBy: links.filter(l => l.payment_id === str(p.id) && l.invoice_id !== str(inv.id)).map(l => l.invoice_id),
+    }))
+    .sort((a, b) => Number(b.sameAmount) - Number(a.sameAmount) || a.days - b.days)
 }
 
 export type PaymentDecision = {
@@ -78,9 +114,9 @@ export type PaymentDecision = {
 }
 
 /**
- * One pass of the weekly job. `paymentsFrom` is the window's first day — the
- * server passes today−7; the demo passes the start date, as if every weekly run
- * since then had happened.
+ * The UNAMBIGUOUS pairs only — used today just to seed the demo with the picks
+ * she would have made. Never run against live data: payments are not linked
+ * automatically since 05.11 (§12).
  */
 export function matchPayments(opts: {
   payments: Row[]
@@ -107,7 +143,7 @@ export function matchPayments(opts: {
       !linkedInv.has(str(inv.id)) &&
       sameMoney(inv.total_amount, p.amount))
     if (candidates.length === 1) {
-      const l: InvoicePaymentLink = { invoice_id: str(candidates[0].id), payment_id: str(p.id), matched_by: 'auto', matched_at: now }
+      const l: InvoicePaymentLink = { invoice_id: str(candidates[0].id), payment_id: str(p.id), paid_date: day(p.payment_date), matched_by: 'manual', matched_at: now }
       add.push(l)
       linkedInv.add(l.invoice_id)
       linkedPay.add(l.payment_id)

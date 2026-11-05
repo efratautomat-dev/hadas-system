@@ -1,6 +1,6 @@
 import { demoTables, demoUser } from '../data/demoData'
 import { todayIso } from './clock'
-import { matchDeliveries, matchPayments, returnForCredit, MATCHING_START_KEY, type DnLink, type InvoicePaymentLink } from './matching'
+import { matchDeliveries, returnForCredit, MATCHING_START_KEY, type DnLink } from './matching'
 
 /**
  * The few writes demo mode actually APPLIES, against its in-memory tables.
@@ -940,16 +940,24 @@ function applyMatchingWrite(method: string, path: string, b: Row): Row | null {
 
   if (method === 'POST' && path === '/invoice-payments') {
     const links = demoTables.invoice_payments
-    if (!links || !b.invoiceId || !b.paymentId) return null
-    const row: Row = { invoice_id: String(b.invoiceId), payment_id: String(b.paymentId), matched_by: 'manual', matched_at: nowIso() }
-    if (!links.some(l => l.invoice_id === row.invoice_id && l.payment_id === row.payment_id)) links.push(row)
+    if (!links || !b.invoiceId) return null
+    const pay = b.paymentId ? find('payments', String(b.paymentId)) : undefined
+    if (b.paymentId && !pay) return null
+    const paidDate = String(b.paidDate || pay?.payment_date || '').slice(0, 10)
+    if (!paidDate) return null
+    const row: Row = { invoice_id: String(b.invoiceId), payment_id: pay ? String(pay.id) : null, paid_date: paidDate, matched_by: 'manual', matched_at: nowIso() }
+    // One date-only mark per invoice; a payment once per invoice.
+    const same = (l: Row) => l.invoice_id === row.invoice_id && (l.payment_id ?? null) === row.payment_id
+    const at = links.findIndex(same)
+    if (at >= 0) links[at] = row; else links.push(row)
     return row
   }
   const ipDel = path.match(/^\/invoice-payments\/([^/]+)\/([^/]+)$/)
   if (method === 'DELETE' && ipDel) {
     const links = demoTables.invoice_payments
     if (!links) return null
-    const i = links.findIndex(l => l.invoice_id === ipDel[1] && l.payment_id === ipDel[2])
+    const payId = ipDel[2] === 'none' ? null : ipDel[2]
+    const i = links.findIndex(l => l.invoice_id === ipDel[1] && (l.payment_id ?? null) === payId)
     if (i >= 0) links.splice(i, 1)
     return { success: true }
   }
@@ -977,9 +985,7 @@ function applyMatchingWrite(method: string, path: string, b: Row): Row | null {
     if (!start) return { linked: 0, reason: 'no_start_date' }
     const now = nowIso()
     const invoices = demoTables.invoices ?? []
-    const ip = demoTables.invoice_payments ?? []
-    const pay = matchPayments({ payments: demoTables.payments ?? [], invoices, links: ip as unknown as InvoicePaymentLink[], startDate: start, paymentsFrom: start, now })
-    ip.push(...(pay.add as unknown as Row[]))
+    // Payments are NOT linked here (05.11 §12): she marks "שולם" herself.
     const dnl = demoTables.delivery_note_invoices ?? []
     const dn = matchDeliveries({ notes: demoTables.delivery_notes ?? [], invoices, links: dnl as unknown as DnLink[], startDate: start, now })
     for (const l of dn.add) {
@@ -997,7 +1003,7 @@ function applyMatchingWrite(method: string, path: string, b: Row): Row | null {
       else returns.unshift({ id: `ret_${c.id}`, supplier_id: c.supplier_id, date: c.invoice_date, amount: Math.abs(Number(c.total_amount)), reason: 'נפתח מחשבונית זיכוי', opened_by_credit: true, created_by: 'מהמייל', ...fields })
       credits++
     }
-    return { linked: pay.add.length + dn.add.length + credits }
+    return { linked: dn.add.length + credits }
   }
   return null
 }
