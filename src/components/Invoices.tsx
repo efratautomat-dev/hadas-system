@@ -34,6 +34,8 @@ import { useMatchingStart } from '../hooks/useMatchingStart'
 import { usePayments, paymentRow, type Payment } from '../hooks/usePayments'
 import { paidState, unmatchedPayments, type InvoicePaymentLink, type PaidState, type PaymentDecision } from '../lib/matching'
 import { invoiceRow } from '../lib/dnSuggest'
+import { LIVE_FEATURES } from '../lib/features'
+import NotActiveYet from './ui/NotActiveYet'
 
 // ── Constants ──────────────────────────────────────────────────────────────
 
@@ -415,6 +417,15 @@ export function InvoiceDetail({
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [reviewing, setReviewing] = useState(false)
   const [noteState, setNoteState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  // Sending the note to the supplier: simulated in the demo, the shared
+  // "not active yet" popup in production (src/lib/features.ts).
+  const [noteSent, setNoteSent] = useState<string | null>(null)
+  const [notActive, setNotActive] = useState<string | null>(null)
+  const sendNote = (via: 'mail' | 'whatsapp') => {
+    const label = via === 'mail' ? 'שליחה במייל' : 'שליחה בוואטסאפ'
+    if (!LIVE_FEATURES.noteSend) { setNotActive(label); return }
+    setNoteSent(via === 'mail' ? 'ההערה נשלחה לספק במייל (הדמיה)' : 'ההערה נשלחה לספק בוואטסאפ (הדמיה)')
+  }
   const [lineDraftOpen, setLineDraftOpen] = useState(false)
   const [lineDraft, setLineDraft] = useState<Line[]>([])
 
@@ -875,23 +886,26 @@ export function InvoiceDetail({
             >שמירת הערה</button>
             <button
               type="button"
-              disabled
+              onClick={() => sendNote('mail')}
+              disabled={!(form.notes ?? '').trim()}
               className="rounded-xl font-bold"
-              style={{ background: 'white', color: '#9CA3AF', border: '1px solid #E2E4E9', padding: '7px 14px', fontSize: '13px', cursor: 'not-allowed', fontFamily: 'inherit' }}
+              style={{ background: 'white', color: 'var(--brand-primary)', border: '1px solid var(--brand-primary)', padding: '7px 14px', fontSize: '13px', cursor: 'pointer', fontFamily: 'inherit', opacity: (form.notes ?? '').trim() ? 1 : 0.45 }}
             >שליחה במייל</button>
             <button
               type="button"
-              disabled
+              onClick={() => sendNote('whatsapp')}
+              disabled={!(form.notes ?? '').trim()}
               className="rounded-xl font-bold"
-              style={{ background: 'white', color: '#9CA3AF', border: '1px solid #E2E4E9', padding: '7px 14px', fontSize: '13px', cursor: 'not-allowed', fontFamily: 'inherit' }}
+              style={{ background: 'white', color: 'var(--brand-primary)', border: '1px solid var(--brand-primary)', padding: '7px 14px', fontSize: '13px', cursor: 'pointer', fontFamily: 'inherit', opacity: (form.notes ?? '').trim() ? 1 : 0.45 }}
             >שליחה בוואטסאפ</button>
             <span style={{ marginInlineStart: 'auto', fontSize: '11.5px', color: noteState === 'error' ? '#DC2626' : '#9CA3AF' }}>
               {noteState === 'saving' ? 'שומר…'
                 : noteState === 'saved' ? 'ההערה נשמרה'
                 : noteState === 'error' ? 'ההערה לא נשמרה — נסי שוב'
-                : 'השליחה תופעל בהמשך'}
+                : noteSent ?? ''}
             </span>
           </div>
+          <NotActiveYet open={!!notActive} feature={notActive ?? undefined} onClose={() => setNotActive(null)} />
           {/* The record's note thread (demo): the conversation about THIS
               invoice, the field above shown first as its opening entry. */}
           <div style={{ marginTop: '12px', paddingTop: '10px', borderTop: '1px solid #EEEEF2' }}>
