@@ -24,6 +24,7 @@ import Alerts from './Alerts'
 import Settings from '../pages/Settings'
 import Integrations from './Integrations'
 import SystemLogs from '../pages/SystemLogs'
+import ActivityLog from '../pages/ActivityLog'
 import type { Alert } from '../data/mockData'
 import { useAlerts } from '../hooks/useAlerts'
 import { useDeliveryNotes } from '../hooks/useDeliveryNotes'
@@ -477,7 +478,8 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
       />
     )
     if (activePage === 'integrations')   return <Integrations />
-    if (activePage === 'system-logs')    return <SystemLogs />
+    // Demo only: the readable logs screen. Production keeps SystemLogs.
+    if (activePage === 'system-logs')    return DEMO_MODE ? <ActivityLog /> : <SystemLogs />
     if (activePage === 'settings')       return <Settings />
     return <ComingSoon page={activePage} />
   }
