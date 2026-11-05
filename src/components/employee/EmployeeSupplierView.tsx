@@ -26,7 +26,7 @@ import { DateField } from '../ui/form'
 import { newestFirst } from '../../lib/recency'
 import { RecentDocuments } from '../shared/RecentDocuments'
 import { RecordNotesThread } from '../shared/RecordNotesThread'
-import EmployeeSupplierTabs, { type EmployeeTab } from './EmployeeSupplierTabs'
+import SupplierTabs, { type RecordTab } from '../shared/SupplierTabs'
 
 export type EmployeeSection = 'invoices' | 'deliveries' | 'returns'
 
@@ -352,7 +352,7 @@ export default function EmployeeSupplierView({ supplier, onOpenPipeline, userEma
     setCustomerStatus, cancel: cancelOrder, uncancel: uncancelOrder, update: updateOrder,
   } = useOrders()
   // DEMO: which of the five tabs is open. Starts on invoices, like the old cards.
-  const [tab, setTab] = useState<EmployeeTab>('invoices')
+  const [tab, setTab] = useState<RecordTab | string>('invoices')
   const isWide = useIsWide()
 
 
@@ -528,7 +528,7 @@ export default function EmployeeSupplierView({ supplier, onOpenPipeline, userEma
       {/* Contact details — the manager's own strip (the owner, 03.11: same system). */}
       <SupplierInfoStrip supplier={supplier} />
 
-      <EmployeeSupplierTabs
+      <SupplierTabs
         supplier={supplier}
         tab={tab}
         onTab={t => { setTab(t); setIntake(false); setNewOrder(false) }}
@@ -550,7 +550,7 @@ export default function EmployeeSupplierView({ supplier, onOpenPipeline, userEma
       >
         {intake && tab === 'deliveries' && intakeForm}
         {newOrder && tab === 'customerOrders' && customerOrderForm}
-      </EmployeeSupplierTabs>
+      </SupplierTabs>
 
       {/* ── Invoices ── */}
 

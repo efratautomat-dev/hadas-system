@@ -1,39 +1,56 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { ChevronDown, Eye, Plus, Search, Users } from 'lucide-react'
-import { StatusBadge } from '../StatusBadge'
 import CustomerOrdersBook from '../pipeline/CustomerOrdersBook'
-import { RecordNotesThread } from '../shared/RecordNotesThread'
+import { RecordNotesThread } from './RecordNotesThread'
 import { useDeliveryLinks } from '../../hooks/useDeliveryLinks'
 import { intakeShort } from '../../lib/intakeSource'
-import { invoiceStatusKey } from '../../lib/invoiceStatus'
 import { newestFirst, enteredAt } from '../../lib/recency'
 import { STATUS } from '../../theme/status'
+import { fmtILS } from '../../utils/pdf/pdfConfig'
 import type { Invoice, DeliveryNote } from '../../data/mockData'
 import { isWaitingCustomerOrder, type Order, type CustomerStatus } from '../../hooks/useOrders'
-import { LikeButton } from './UpcomingOrders'
+import { LikeButton } from '../employee/UpcomingOrders'
 import type { ReturnEntry } from '../../hooks/useReturns'
 
-// ── The employee's supplier card, as five tabs (DEMO ONLY, 31.10.2026) ───────
+// ── The supplier card's record tabs — ONE component for both roles ───────────
 //
-// The owner's approved design: a tab bar like the manager's supplier card, one
-// list per tab, NO amounts anywhere (the `_v` views already NULL them; leaving the
-// column out keeps an empty cell from reading as ₪0). A row opens in place and
-// shows its note thread with a box to add one — employees have no notes tab.
+// The owner (31.10 design; 03.11 and 05.11 "it is the same system"): the
+// employee's supplier card and Hadas's are the same card. These five tabs are
+// rendered by BOTH — `SupplierDetail` (manager, `showAmounts`) and
+// `EmployeeSupplierView` (employee). The manager's card adds its own tabs
+// (כרטסת, תשלומים, התאמת כרטסת) to the same bar through `before`/`after`; their
+// content stays in SupplierDetail.
+//
+// Amounts: only with `showAmounts`. An employee reads the `_v` views, which NULL
+// every figure anyway — but the column is left OUT rather than shown empty, so an
+// empty cell never reads as ₪0.
+//
+// No status labels (owner, 05.11 — customer orders are the one exception, and
+// they live in CustomerOrdersBook). A row opens in place with its note thread.
 // Newest first everywhere. Touch targets ≥ 44px.
 //
 // The customer-orders tab IS the notebook (`CustomerOrdersBook`), filtered to
 // this supplier — one source of truth for buckets, editing and notes.
 
-export type EmployeeTab = 'invoices' | 'deliveries' | 'supplierOrders' | 'customerOrders' | 'returns'
+export type RecordTab = 'invoices' | 'deliveries' | 'supplierOrders' | 'customerOrders' | 'returns'
+/** A tab the parent adds to the same bar (the manager's ledger, payments…). */
+export interface ExtraTab { key: string; label: string; count?: number; alerts?: number }
 
 const MIN = 44
 const HAIR = '#EEEEF2'
-const NO_ALERTS: never[] = []
 
-const returnStatusStyle: Record<string, { bg: string; color: string }> = {
-  'אושר':   { bg: STATUS.green.bg,  color: STATUS.green.fg },
-  'בטיפול': { bg: STATUS.orange.bg, color: STATUS.orange.fg },
-  'נדחה':   { bg: STATUS.red.bg,    color: STATUS.red.fg },
+/** An amount for the row's sub-line — or nothing at all without `showAmounts`. */
+function amt(show: boolean, n: number | null | undefined): string | false {
+  return show && typeof n === 'number' && n !== 0 && fmtILS(n)
+}
+
+const RECORD_TABS: RecordTab[] = ['invoices', 'deliveries', 'supplierOrders', 'customerOrders', 'returns']
+export function isRecordTab(t: string): t is RecordTab { return (RECORD_TABS as string[]).includes(t) }
+
+/** "2026-06-14…" → "14/06". */
+function shortIso(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso)
+  return m ? `${m[3]}/${m[2]}` : iso
 }
 
 /** A credit note — by its sub-type, or by sign where the amount is visible. */
@@ -41,7 +58,20 @@ function isCredit(inv: Invoice): boolean {
   return inv.invoice_type === 'זיכוי' || (typeof inv.amount === 'number' && inv.amount < 0)
 }
 
-export interface EmployeeSupplierTabsProps {
+export interface SupplierTabsProps {
+  /** Manager: figures on every row. Employee: none, not even an empty column. */
+  showAmounts?: boolean
+  /** Parent-owned tabs, drawn on the same bar before / after the five. */
+  before?: ExtraTab[]
+  after?: ExtraTab[]
+  /** Open this row on mount (e.g. `ord:<id>` after a 👍). */
+  initialOpenKey?: string | null
+  /** Supplier-orders sub-view on mount. */
+  initialOrderView?: 'open' | 'arrived'
+  /** A new supplier order (restock). Absent = no button. */
+  onNewOrder?: () => void
+  /** Extra actions on an invoice row (the manager's "שולם"). */
+  invoiceExtra?: (inv: Invoice) => React.ReactNode
   supplier: { id: string; name: string }
   invoices: Invoice[]
   deliveries: DeliveryNote[]
@@ -61,11 +91,11 @@ export interface EmployeeSupplierTabsProps {
   onUpdateOrder: (orderId: string, body: { description: string; customerName: string; customerPhone: string; expectedDate: string }) => Promise<void>
   /** Inline forms (intake / customer order) rendered above the tab's list. */
   children?: React.ReactNode
-  tab: EmployeeTab
-  onTab: (t: EmployeeTab) => void
+  tab: RecordTab | string
+  onTab: (t: RecordTab | string) => void
 }
 
-function TabButton({ label, count, selected, onClick }: { label: string; count: number; selected: boolean; onClick: () => void }) {
+function TabButton({ label, count, alerts, selected, onClick }: { label: string; count?: number; alerts?: number; selected: boolean; onClick: () => void }) {
   return (
     <button
       type="button"
@@ -82,7 +112,10 @@ function TabButton({ label, count, selected, onClick }: { label: string; count: 
       }}
     >
       {label}
-      <span style={{ fontSize: '12px', color: '#9CA3AF', fontWeight: 600 }}>{count}</span>
+      {count != null && <span style={{ fontSize: '12px', color: '#9CA3AF', fontWeight: 600 }}>{count}</span>}
+      {!!alerts && (
+        <span className="rounded-full" style={{ background: STATUS.red.bg, color: STATUS.red.fg, fontSize: '11px', fontWeight: 800, padding: '1px 7px' }}>{alerts}</span>
+      )}
     </button>
   )
 }
@@ -174,12 +207,18 @@ function Chips<K extends string>({ value, onChange, items }: { value: K; onChang
   )
 }
 
-export default function EmployeeSupplierTabs(p: EmployeeSupplierTabsProps) {
+export default function SupplierTabs(p: SupplierTabsProps) {
   const { supplier, tab, onTab } = p
+  const show = !!p.showAmounts
   const { invoicesFor, deliveriesFor } = useDeliveryLinks()
-  const [openKey, setOpenKey] = useState<string | null>(null)
+  const [openKey, setOpenKey] = useState<string | null>(p.initialOpenKey ?? null)
   const [q, setQ] = useState('')
-  const [orderView, setOrderView] = useState<'open' | 'arrived'>('open')
+  const [orderView, setOrderView] = useState<'open' | 'arrived'>(p.initialOrderView ?? 'open')
+  // A later 👍 on the same card re-targets the row without remounting it.
+  useEffect(() => {
+    if (p.initialOpenKey) setOpenKey(p.initialOpenKey)
+    if (p.initialOrderView) setOrderView(p.initialOrderView)
+  }, [p.initialOpenKey, p.initialOrderView])
   const toggle = (k: string) => setOpenKey(openKey === k ? null : k)
 
   const invoices = p.invoices.filter(i => !isCredit(i)).sort(newestFirst)
@@ -214,7 +253,7 @@ export default function EmployeeSupplierTabs(p: EmployeeSupplierTabsProps) {
     ? invoices.filter(i => `${i.invoiceNumber ?? ''} ${i.id}`.toLowerCase().includes(qq))
     : invoices
 
-  const tabs: [EmployeeTab, string, number][] = [
+  const tabs: [RecordTab, string, number][] = [
     ['invoices', 'חשבוניות', invoices.length],
     ['deliveries', 'תעודות משלוח', deliveries.length],
     ['supplierOrders', 'הזמנות מספקים', openOrders.length],
@@ -224,6 +263,8 @@ export default function EmployeeSupplierTabs(p: EmployeeSupplierTabsProps) {
 
   const action = tab === 'deliveries'
     ? <ActionButton primary onClick={p.onIntake}><Plus className="w-4 h-4" />קליטת סחורה</ActionButton>
+    : tab === 'supplierOrders' && p.onNewOrder
+      ? <ActionButton onClick={p.onNewOrder}><Plus className="w-4 h-4" />הזמנה חדשה מהספק</ActionButton>
     : tab === 'customerOrders'
       ? <ActionButton onClick={p.onNewCustomerOrder}><Plus className="w-4 h-4" />הזמנה ללקוחה</ActionButton>
       : tab === 'returns'
@@ -233,8 +274,14 @@ export default function EmployeeSupplierTabs(p: EmployeeSupplierTabsProps) {
   return (
     <div className="space-y-3" dir="rtl">
       <div role="tablist" aria-label="אזורי הספק" className="flex flex-wrap" style={{ borderBottom: '2px solid #E2E4E9', gap: '2px' }}>
+        {(p.before ?? []).map(t => (
+          <TabButton key={t.key} label={t.label} count={t.count} alerts={t.alerts} selected={tab === t.key} onClick={() => { onTab(t.key); setOpenKey(null) }} />
+        ))}
         {tabs.map(([k, label, n]) => (
           <TabButton key={k} label={label} count={n} selected={tab === k} onClick={() => { onTab(k); setOpenKey(null) }} />
+        ))}
+        {(p.after ?? []).map(t => (
+          <TabButton key={t.key} label={t.label} count={t.count} alerts={t.alerts} selected={tab === t.key} onClick={() => { onTab(t.key); setOpenKey(null) }} />
         ))}
       </div>
 
@@ -257,7 +304,7 @@ export default function EmployeeSupplierTabs(p: EmployeeSupplierTabsProps) {
       )}
 
       {action && <div className="flex justify-end">{action}</div>}
-      {p.children}
+      {isRecordTab(tab) && p.children}
 
       {tab === 'invoices' && (
         <div className="bg-white rounded-2xl border overflow-hidden" style={{ borderColor: HAIR }}>
@@ -282,8 +329,8 @@ export default function EmployeeSupplierTabs(p: EmployeeSupplierTabsProps) {
                 open={openKey === k}
                 onToggle={() => toggle(k)}
                 title={`חשבונית ${inv.invoiceNumber || inv.id}`}
-                sub={[inv.date, notes.length > 0 && `תעודת משלוח ${notes.map(n => n.noteNumber || n.date).join(', ')}`].filter(Boolean).join(' · ')}
-                badge={<StatusBadge status={invoiceStatusKey(inv, NO_ALERTS)} />}
+                sub={[inv.date, amt(show, inv.amount), notes.length > 0 && `תעודת משלוח ${notes.map(n => n.noteNumber || n.date).join(', ')}`].filter(Boolean).join(' · ')}
+                badge={p.invoiceExtra?.(inv)}
               >
                 <div className="flex gap-2 flex-wrap">
                   <ActionButton primary onClick={() => p.onOpenInvoice(inv)}><Eye className="w-4 h-4" />פתיחת החשבונית</ActionButton>
@@ -314,11 +361,10 @@ export default function EmployeeSupplierTabs(p: EmployeeSupplierTabsProps) {
                 onToggle={() => toggle(k)}
                 title={n.noteNumber ? `תעודה ${n.noteNumber}` : 'תעודה ללא מספר'}
                 sub={[
-                  n.date, intakeShort(n.intakeSource),
+                  n.date, amt(show, n.amount), intakeShort(n.intakeSource),
                   o ? `הזמנה: ${o.description || o.date}` : 'בלי הזמנה',
                   linked.length > 0 ? `חשבונית ${linked.map(i => i.invoiceNumber || '—').join(', ')}` : 'עוד בלי חשבונית',
-                ].join(' · ')}
-                badge={n.stage ? <StatusBadge status={n.stage} /> : undefined}
+                ].filter(Boolean).join(' · ')}
               >
                 <div className="rounded-xl p-3 text-sm" style={{ background: '#F9FAFB', border: `1px solid ${HAIR}` }}>
                   {lines.length > 0
@@ -363,7 +409,7 @@ export default function EmployeeSupplierTabs(p: EmployeeSupplierTabsProps) {
                 ].filter(Boolean).join(' · ')}
                 badge={o.status !== 'order_arrived' && p.onArriveOrder
                   ? <LikeButton onClick={() => p.onArriveOrder!(o.id)} />
-                  : <StatusBadge status={o.status} />}
+                  : o.arrivedAt ? <span style={{ fontSize: '12px', color: '#6B7280' }}>הגיעה {shortIso(o.arrivedAt)}</span> : undefined}
               >
                 <div className="flex gap-2 flex-wrap">
                   {hasGoods && <ActionButton onClick={() => p.onOpenDelivery?.(note!.id)}>תעודת משלוח ←</ActionButton>}
@@ -401,7 +447,7 @@ export default function EmployeeSupplierTabs(p: EmployeeSupplierTabsProps) {
                   open={openKey === k}
                   onToggle={() => toggle(k)}
                   title={`זיכוי ${inv.invoiceNumber || inv.id}`}
-                  sub={inv.date}
+                  sub={[inv.date, amt(show, inv.amount)].filter(Boolean).join(' · ')}
                   badge={<span className="rounded-lg font-bold" style={{ background: '#FDF2F4', color: '#8C1733', fontSize: '12px', padding: '4px 8px' }}>זיכוי</span>}
                 >
                   <div className="flex gap-2 flex-wrap">
@@ -413,15 +459,13 @@ export default function EmployeeSupplierTabs(p: EmployeeSupplierTabsProps) {
             }
             const r = item.r
             const k = `ret:${r.id}`
-            const st = returnStatusStyle[r.status] ?? { bg: '#F3F4F6', color: '#6B7280' }
             return (
               <Row
                 key={k}
                 open={openKey === k}
                 onToggle={() => toggle(k)}
                 title={r.reason || 'החזרה'}
-                sub={[`חזרה · ${r.date}`, r.creditInvoiceId && invById.get(r.creditInvoiceId) && `זיכוי ${invById.get(r.creditInvoiceId)!.invoiceNumber || ''}`].filter(Boolean).join(' · ')}
-                badge={<span className="rounded-lg font-bold" style={{ background: st.bg, color: st.color, fontSize: '12px', padding: '4px 8px' }}>{r.status}</span>}
+                sub={[`חזרה · ${r.date}`, amt(show, r.amount), r.creditInvoiceId && invById.get(r.creditInvoiceId) && `זיכוי ${invById.get(r.creditInvoiceId)!.invoiceNumber || ''}`].filter(Boolean).join(' · ')}
               >
                 {r.detail?.trim() && (
                   <div className="rounded-xl p-3 text-sm whitespace-pre-wrap" style={{ background: '#F9FAFB', border: `1px solid ${HAIR}` }}>{r.detail}</div>

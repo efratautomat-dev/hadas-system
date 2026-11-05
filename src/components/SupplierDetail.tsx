@@ -1,15 +1,21 @@
 import { useState, useEffect, useMemo } from 'react'
 import { ledgerRowProps, type OpenLedgerRow } from '../lib/ledgerOpen'
 import { SupplierInfoStrip } from './shared/SupplierInfoStrip'
-import { FileText, CreditCard, Pencil, BookOpen, Trash2, AlertCircle, AlertTriangle, Power, GitMerge, Truck, RotateCcw, Plus, PackageCheck } from 'lucide-react'
+import SupplierTabs, { type RecordTab } from './shared/SupplierTabs'
+import { RecentDocuments } from './shared/RecentDocuments'
+import { FormModal as ReturnFormModal, emptyForm as emptyReturnForm, type FormState as ReturnFormState } from './Returns'
+import { PdfPreviewModal } from './PdfPreviewModal'
+import { supabase } from '../lib/supabase'
+import { isoToDisplay } from '../lib/dates'
+import { useEmployees } from '../hooks/useEmployees'
+import { useSuppliers } from '../hooks/useSuppliers'
+import { FileText, CreditCard, Pencil, BookOpen, Trash2, AlertCircle, AlertTriangle, Power, GitMerge, RotateCcw } from 'lucide-react'
 import { useInvoices } from '../hooks/useInvoices'
 import { computedAmountNotes } from '../lib/computedAmount'
 import { useDeliveryLinks } from '../hooks/useDeliveryLinks'
 import { useOrders } from '../hooks/useOrders'
 import OrderForm from './pipeline/OrderForm'
 import GoodsIntake from './pipeline/GoodsIntake'
-import { PipelineStrip } from './pipeline/PipelineStrip'
-import type { PipelineStage } from '../data/mockData'
 import { usePayments } from '../hooks/usePayments'
 import { useDeliveryNotes } from '../hooks/useDeliveryNotes'
 import { useReturns } from '../hooks/useReturns'
@@ -21,9 +27,6 @@ import { LedgerResetControl } from './LedgerResetControl'
 import { ActionsMenu } from './ui/ActionsMenu'
 import { newestFirst } from '../lib/recency'
 import { useNotesTarget } from '../lib/notesTargetContext'
-import { useAlerts } from '../hooks/useAlerts'
-import { invoiceStatusKey } from '../lib/invoiceStatus'
-import { StatusBadge } from './StatusBadge'
 import SectionHeader from './SectionHeader'
 import { Button } from './ui/Button'
 import { useAppLogo } from '../hooks/useAppLogo'
@@ -101,6 +104,10 @@ interface Props {
    * the demo's enriched ledger; absent = those rows show no link.
    */
   onNavigate?: (intent: NoteOpenIntent) => void
+  /** Open on this tab / with this row expanded (the home 👍, a search result). */
+  initialTab?: string
+  initialOpenKey?: string | null
+  initialOrderView?: 'open' | 'arrived'
 }
 
 // invoiceStatusStyle removed: it keyed on the STORED vocabulary (ממתין/שולם/בטיפול),
@@ -109,14 +116,6 @@ interface Props {
 // Returns carry a MIXED vocabulary — the UI writes אושר/בטיפול/נדחה while ingest
 // closes a matched return with הסתיים (see docs/07-OPEN-ISSUES). Both are live,
 // so every value is listed and anything unknown falls through to gray.
-const returnStatusStyle: Record<string, { background: string; color: string }> = {
-  'אושר':   { background: '#DCFCE7', color: '#166534' },
-  'הסתיים': { background: '#DCFCE7', color: '#166534' },
-  'נסגר':   { background: '#DCFCE7', color: '#166534' },
-  'בטיפול': { background: '#FEF9C3', color: '#A16207' },
-  'נדחה':   { background: '#FEE2E2', color: '#DC2626' },
-}
-
 const statementStatusStyle: Record<string, { background: string; color: string }> = {
   matched:       { background: '#DCFCE7', color: '#166534' },
   mismatch:      { background: '#FEE2E2', color: '#DC2626' },
@@ -136,53 +135,12 @@ function formatILS(n: number | null | undefined) {
 
 // ── Section cards ───────────────────────────────────────────────────────────
 
-type TabKey = 'ledger' | 'invoices' | 'notes' | 'returns' | 'payments' | 'statements'
+type TabKey = RecordTab | 'ledger' | 'payments' | 'statements' | string
 
 // One tab in the section bar. These used to be six summary CARDS ("קוביות") in
 // a grid above the panel; the owner asked for the orders screen's shape instead
 // (21.10): one row of tabs, the open section's table under it. The figure rides
 // along as a small count — the headline money already sits in the strip above.
-function TabCard({
-  label, value, selected, onClick, alerts = 0,
-}: {
-  label: string
-  /** A count, shown small beside the label. */
-  value: string
-  selected: boolean
-  onClick: () => void
-  /** Rows needing attention; surfaced as a red badge on the tab. */
-  alerts?: number
-}) {
-  return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={selected}
-      onClick={onClick}
-      className="inline-flex items-center gap-1.5 whitespace-nowrap"
-      style={{
-        background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit',
-        padding: '11px 14px', minHeight: '44px', marginBottom: '-2px',
-        fontSize: '14.5px', fontWeight: selected ? 800 : 600,
-        color: selected ? 'var(--brand-primary)' : '#4B5563',
-        borderBottom: `3px solid ${selected ? 'var(--brand-primary)' : 'transparent'}`,
-      }}
-    >
-      {label}
-      {value !== '' && <span style={{ fontSize: '12px', color: '#9CA3AF', fontWeight: 600 }}>{value}</span>}
-      {alerts > 0 && (
-        <span
-          className="rounded-full font-bold inline-flex items-center justify-center"
-          title={`${alerts} דורשות טיפול`}
-          style={{ minWidth: '20px', height: '20px', padding: '0 6px', background: '#FEE2E2', color: '#DC2626', fontSize: '11px' }}
-        >
-          {alerts}
-        </span>
-      )}
-    </button>
-  )
-}
-
 // The white shell every section panel sits in — matches the employee view.
 function Panel({ title, Icon, action, children }: {
   title: string
@@ -217,7 +175,7 @@ function fmtDate(d: string): string {
   return `${day}/${m}/${y}`
 }
 
-export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onMerge, onViewPayments, onOpenInvoice, onToggleActive, onOpenDelivery, onOpenRow, onOpenStatement, onNavigate }: Props) {
+export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onMerge, onViewPayments, onOpenInvoice, onToggleActive, onOpenDelivery, onOpenRow, onOpenStatement, onNavigate, initialTab, initialOpenKey, initialOrderView }: Props) {
   const isTablet = useIsTablet()
   const isMobile = useIsMobile()
   const [modal, setModal] = useState<null | 'blocked' | 'confirm'>(null)
@@ -226,10 +184,34 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
   // chosen section renders full width beneath them — these tables are wide
   // (תאריך·סוג·אסמכתא·חובה·זכות·יתרה) and a half-screen pane would force
   // horizontal scrolling, especially on tablet.
-  const { data: allOrders, openForSupplier, create: createOrder } = useOrders()
+  const {
+    data: allOrders, openForSupplier, create: createOrder, markArrived,
+    setCustomerStatus, cancel: cancelOrder, uncancel: uncancelOrder, update: updateOrder,
+  } = useOrders()
   const [newOrder, setNewOrder] = useState(false)
+  const [newCustomerOrder, setNewCustomerOrder] = useState(false)
   const [intake, setIntake] = useState(false)
-  const [tab, setTab] = useState<TabKey>('ledger')
+  const [tab, setTab] = useState<TabKey>(initialTab ?? 'ledger')
+  // A row to open on arrival — the 👍 lands on the order it marked (owner, 05.11 §20).
+  const [focus, setFocus] = useState<{ key: string; view: 'open' | 'arrived' } | null>(
+    initialOpenKey ? { key: initialOpenKey, view: initialOrderView ?? 'open' } : null,
+  )
+  const arriveAndOpen = async (orderId: string) => {
+    await markArrived(orderId, false)
+    setTab('supplierOrders')
+    setFocus({ key: `ord:${orderId}`, view: 'arrived' })
+  }
+  const [returnOpen, setReturnOpen] = useState(false)
+  const [returnForm, setReturnForm] = useState<ReturnFormState>(emptyReturnForm())
+  const [docView, setDocView] = useState<{ url: string; previewSrc?: string } | null>(null)
+  // Drive links go straight to the preview; a Storage path is signed first.
+  async function openDoc(driveLink?: string, storagePath?: string) {
+    if (driveLink) { setDocView({ url: driveLink }); return }
+    if (storagePath) {
+      const { data } = await supabase.storage.from('documents').createSignedUrl(storagePath, 3600)
+      if (data?.signedUrl) setDocView({ url: storagePath, previewSrc: data.signedUrl })
+    }
+  }
   const { logoUrl } = useAppLogo()
   const [resetOpen, setResetOpen] = useState(false)
   const { data: allInvoices } = useInvoices()
@@ -240,13 +222,10 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
   const computedRows = computedAmountNotes(
     allNotes.filter(n => n.supplierId === supplier.id),
   )
-  const { data: allReturns } = useReturns()
+  const { data: allReturns, create: createReturn } = useReturns()
+  const { data: employees } = useEmployees()
+  const { data: allSuppliers } = useSuppliers()
   const { data: allStatements } = useStatements()
-  // Invoice status is DERIVED, never read from the stored column (CLAUDE.md:
-  // "the stored status column is considered unreliable and ignored for display").
-  // This screen used to print inv.status raw, which is why a status changed on the
-  // invoices screen still showed the OLD value here.
-  const { data: alerts } = useAlerts()
 
   // Everything links to this supplier by SUPPLIER_ID, not by name
   // (spec/06-RULES.md §2b). Cancelled payments are excluded from the balance.
@@ -261,15 +240,6 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
   // Matched by id only — every order is created through the picker, so it always
   // carries one, and matching on name too would attach a namesake's order here.
   const orders     = openForSupplier(supplier.id)
-  // What each delivery row's order says, and who is waiting for it. Both were
-  // only in the separate panel that is now gone.
-  const orderMeta = new Map(orders.filter(o => o.deliveryNoteId)
-    .map(o => [o.deliveryNoteId as string, { description: o.description }]))
-  const customersByNote = new Map<string, string[]>()
-  for (const o of orders) {
-    if (!o.deliveryNoteId || !o.customerName) continue
-    customersByNote.set(o.deliveryNoteId, [...(customersByNote.get(o.deliveryNoteId) ?? []), o.customerName])
-  }
   const returns    = allReturns.filter((r) => r.supplierId === supplier.id).sort(newestFirst)
   const statements = allStatements.filter((s) => s.supplier_id === supplier.id).sort(newestFirst)
   // Statements needing attention drive the warning badge on the card.
@@ -501,6 +471,15 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
           Borrowed from the employee view: say it once, say it tightly. */}
       <SupplierInfoStrip supplier={supplier} />
 
+      {/* This supplier's newest documents — inside the card on Hadas's side too
+          (owner, 05.11 §11), the same block the employee's card shows. */}
+      <RecentDocuments
+        supplierId={supplier.id}
+        title="מסמכים אחרונים"
+        hideAmounts={false}
+        onOpen={d => { if (d.kind === 'delivery') onOpenDelivery?.(d.id); else onOpenInvoice?.(d.id) }}
+      />
+
       {/* Money — one strip, not four big cards. The current balance keeps the
           emphasis; the opening balance rides along instead of on its own line. */}
       <div
@@ -525,23 +504,38 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
         ))}
       </div>
 
-      {/* ── Section cards — click one to open it in the panel below ── */}
-      <div
-        role="tablist"
-        aria-label="אזורי הספק"
-        className="flex flex-wrap"
-        style={{ borderBottom: '2px solid #E2E4E9', gap: '2px' }}
-      >
-        <TabCard label="כרטסת" value="" selected={tab === 'ledger'} onClick={() => setTab('ledger')} />
-        <TabCard label="חשבוניות" value={String(invoices.length)} selected={tab === 'invoices'} onClick={() => setTab('invoices')} />
-        <TabCard label="הזמנות וסחורה" value={String(orders.length + notes.length)} selected={tab === 'notes'} onClick={() => setTab('notes')} />
-        <TabCard label="חזרות" value={String(returns.length)} selected={tab === 'returns'} onClick={() => setTab('returns')} />
-        <TabCard label="תשלומים" value={String(payments.length)} selected={tab === 'payments'} onClick={() => setTab('payments')} />
-        <TabCard
-          label="התאמת כרטסת" value={String(statements.length)} alerts={statementAlerts}
-          selected={tab === 'statements'} onClick={() => setTab('statements')}
-        />
-      </div>
+      {/* ── One tab bar, the employee's five plus the manager's own three ──
+          The record tabs are the SAME component the employee's card renders
+          (shared/SupplierTabs) — the owner, 05.11: one system, every role. */}
+      <SupplierTabs
+        supplier={supplier}
+        showAmounts
+        before={[{ key: 'ledger', label: 'כרטסת' }]}
+        after={[
+          { key: 'payments', label: 'תשלומים', count: payments.length },
+          { key: 'statements', label: 'התאמת כרטסת', count: statements.length, alerts: statementAlerts },
+        ]}
+        tab={tab}
+        onTab={t => setTab(t)}
+        initialOpenKey={focus?.key ?? null}
+        initialOrderView={focus?.view}
+        invoices={invoices}
+        deliveries={notes}
+        orders={allOrders.filter(o => o.supplierId === supplier.id)}
+        returns={returns}
+        onOpenInvoice={inv => onOpenInvoice?.(inv.id)}
+        onOpenDelivery={onOpenDelivery}
+        onArriveOrder={id => { void arriveAndOpen(id) }}
+        onOpenDoc={(link, path) => { void openDoc(link, path) }}
+        onIntake={() => setIntake(true)}
+        onNewOrder={() => setNewOrder(true)}
+        onNewCustomerOrder={() => setNewCustomerOrder(true)}
+        onAddReturn={() => { setReturnForm({ ...emptyReturnForm(), supplierId: supplier.id }); setReturnOpen(true) }}
+        onSetCustomerStatus={setCustomerStatus}
+        onCancelOrder={cancelOrder}
+        onUncancelOrder={uncancelOrder}
+        onUpdateOrder={updateOrder}
+      />
 
       {/* ── כרטסת (ledger) ── */}
       {/* The enriched ledger (owner's design, 31.10; production since 05.11). */}
@@ -569,67 +563,6 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
       )}
 
       {/* ── Invoices ── */}
-      {tab === 'invoices' && (
-      <div className="bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: '#E2E4E9' }}>
-        <SectionHeader
-          className="px-5 py-4 border-b"
-          style={{ borderColor: '#E2E4E9' }}
-          title={<><h2 className="font-bold text-gray-800">חשבוניות</h2><FileText className="w-4 h-4 text-gray-400" /></>}
-        />
-        {invoices.length === 0 ? (
-          <p className="text-center text-gray-400 py-8" style={{ fontSize: '15px' }}>אין חשבוניות עבור ספק זה</p>
-        ) : (
-          <div>
-            <div
-              className="grid border-b font-semibold text-gray-400 uppercase tracking-wider"
-              style={{ gridTemplateColumns: '1fr 80px 120px', borderColor: '#E2E4E9', fontSize: '11px', padding: '10px 16px' }}
-            >
-              <span className="text-right">תאריך · מספר</span>
-              <span className="text-center">סטטוס</span>
-              <span className="text-left">סכום</span>
-            </div>
-            {invoices.map((inv) => {
-              const statusKey = invoiceStatusKey(inv, alerts)
-              const clickable = !!onOpenInvoice
-              return (
-                <div
-                  key={inv.id}
-                  className="grid items-center"
-                  style={{
-                    gridTemplateColumns: '1fr 80px 120px',
-                    borderBottom: '1px solid #E2E4E9',
-                    minHeight: '56px',
-                    padding: '12px 16px',
-                    cursor: clickable ? 'pointer' : 'default',
-                    transition: 'background 0.12s',
-                  }}
-                  onClick={clickable ? () => onOpenInvoice!(inv.id) : undefined}
-                  onMouseEnter={clickable ? (e) => ((e.currentTarget as HTMLElement).style.background = '#FDF5F6') : undefined}
-                  onMouseLeave={clickable ? (e) => ((e.currentTarget as HTMLElement).style.background = 'transparent') : undefined}
-                >
-                  <p className="text-right text-gray-400" style={{ fontSize: '12px' }}>{inv.id} · {inv.date}</p>
-                  <div className="flex justify-center items-center gap-1.5 flex-wrap">
-                    <StatusBadge status={statusKey} style={{ fontSize: '12px', padding: '4px 10px', fontWeight: 700 }} />
-                    {paymentArrangement && (
-                      <span
-                        className="rounded-lg font-bold"
-                        title="ספק בהסדר תשלום (מידע בלבד — אינו משנה את סטטוס החשבונית)"
-                        style={{ fontSize: '11px', padding: '3px 8px', background: '#DBEAFE', color: '#1E40AF' }}
-                      >
-                        בהסדר
-                      </span>
-                    )}
-                  </div>
-                  <span className="text-left font-black text-gray-800" style={{ fontSize: fs('15px', '14px') }}>
-                    {formatILS(inv.amount)}
-                  </span>
-                </div>
-              )
-            })}
-          </div>
-        )}
-      </div>
-      )}
 
       {/* ── הזמנות וסחורה ─────────────────────────────────────────────────────
           Orders live here too, above the goods and with the same name the area
@@ -637,140 +570,8 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
           calling this "תעודות משלוח" and still unable to show — or open — an
           order, which made it the last place the two roles disagreed. */}
 
-      {tab === 'notes' && (
-        <Panel
-          title="הזמנות וסחורה"
-          Icon={Truck}
-          action={
-            <div className="flex items-center gap-2">
-            <button
-              onClick={() => setIntake(true)}
-              className="flex items-center gap-1.5 font-bold"
-              style={{ minHeight: '36px', padding: '0 14px', background: 'var(--brand-primary)', color: 'white', border: 'none', fontSize: '13px', cursor: 'pointer' }}
-            >
-              <PackageCheck className="w-4 h-4" />
-              קליטת סחורה
-            </button>
-            <button
-              onClick={() => setNewOrder(true)}
-              className="flex items-center gap-1.5 font-bold"
-              style={{ minHeight: '36px', padding: '0 14px', background: 'white', color: 'var(--brand-primary)', border: '1px solid var(--brand-primary)', fontSize: '13px', cursor: 'pointer' }}
-            >
-              <Plus className="w-4 h-4" />
-              הזמנה חדשה
-            </button>
-            </div>
-          }
-        >
-          {notes.length === 0 ? (
-            <EmptyPanel text="אין סחורה עבור ספק זה" />
-          ) : (
-            <div>
-              <div
-                className="grid border-b font-semibold text-gray-400 uppercase tracking-wider"
-                style={{ gridTemplateColumns: '1fr 110px 120px', borderColor: '#E2E4E9', fontSize: '11px', padding: '10px 16px' }}
-              >
-                <span className="text-right">מצב · תעודה</span>
-                <span className="text-center">שלב</span>
-                <span className="text-left">סכום</span>
-              </div>
-              {notes.map((n) => (
-                <div
-                  key={n.id}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => onOpenDelivery?.(n.id)}
-                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onOpenDelivery?.(n.id) }}
-                  className="grid items-center"
-                  style={{
-                    gridTemplateColumns: '1fr 110px 120px', borderBottom: '1px solid #E2E4E9',
-                    minHeight: '56px', padding: '12px 16px',
-                    cursor: onOpenDelivery ? 'pointer' : undefined,
-                  }}
-                >
-                  {/* The pipeline, in the manager's supplier card too. It had the
-                      old source pill and nothing about the chain — so the one
-                      screen she opens per supplier was the one that could not say
-                      where that supplier's goods stood. */}
-                  <div className="flex items-center gap-3" style={{ minWidth: 0 }}>
-                    <PipelineStrip
-                      stage={(n.stage as PipelineStage) ?? 'awaiting_invoice'}
-                      hasInvoice={!!n.linkedInvoiceId}
-                      compact
-                      showLabels={false}
-                    />
-                    <div style={{ minWidth: 0 }}>
-                      <p className="text-right text-gray-600" style={{ fontSize: '13px', margin: 0 }}>
-                        {orderMeta.get(n.id)?.description || n.noteNumber || n.id}
-                        <span className="text-gray-400"> · {n.date}</span>
-                      </p>
-                      {customersByNote.get(n.id)?.length ? (
-                        <p style={{ fontSize: '11.5px', color: 'var(--brand-primary)', fontWeight: 700, margin: '2px 0 0' }}>
-                          {customersByNote.get(n.id)!.length === 1
-                            ? `עבור ${customersByNote.get(n.id)![0]}`
-                            : `${customersByNote.get(n.id)!.length} לקוחות מחכות`}
-                        </p>
-                      ) : null}
-                    </div>
-                  </div>
-                  <span className="text-center">
-                    <StatusBadge status={(n.stage as string) ?? 'awaiting_invoice'} />
-                  </span>
-                  <span className="text-left font-black text-gray-800" style={{ fontSize: fs('15px', '14px') }}>
-                    {n.amount ? formatILS(n.amount) : '—'}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </Panel>
-      )}
 
       {/* ── חזרות ── NEW for the manager */}
-      {tab === 'returns' && (
-        <Panel title="חזרות" Icon={RotateCcw} action={<span className="text-sm text-gray-400">{returns.length} רשומות</span>}>
-          {returns.length === 0 ? (
-            <EmptyPanel text="אין חזרות עבור ספק זה" />
-          ) : (
-            <div>
-              <div
-                className="grid border-b font-semibold text-gray-400 uppercase tracking-wider"
-                style={{ gridTemplateColumns: '1fr 100px 120px', borderColor: '#E2E4E9', fontSize: '11px', padding: '10px 16px' }}
-              >
-                <span className="text-right">תאריך · סיבה</span>
-                <span className="text-center">סטטוס</span>
-                <span className="text-left">סכום</span>
-              </div>
-              {returns.map((r) => (
-                <div
-                  key={r.id}
-                  className="grid items-center"
-                  style={{ gridTemplateColumns: '1fr 100px 120px', borderBottom: '1px solid #E2E4E9', minHeight: '56px', padding: '12px 16px' }}
-                >
-                  <div className="text-right">
-                    <p className="text-gray-600 font-medium" style={{ fontSize: '13px' }}>{r.reason || '—'}</p>
-                    <p className="text-gray-400" style={{ fontSize: '12px' }}>{r.date}</p>
-                  </div>
-                  {/* StatusBadge's gray fallback rule (06-RULES §1): returns carry a
-                      mixed vocabulary (אושר/בטיפול/נדחה from the UI, הסתיים from
-                      ingest), so an unknown value must render gray, never crash. */}
-                  <span className="text-center">
-                    <span
-                      className="rounded-lg font-bold"
-                      style={{ fontSize: '12px', padding: '4px 10px', ...(returnStatusStyle[r.status] ?? { background: '#F3F4F6', color: '#6B7280' }) }}
-                    >
-                      {r.status || '—'}
-                    </span>
-                  </span>
-                  <span className="text-left font-black text-gray-800" style={{ fontSize: fs('15px', '14px') }}>
-                    {r.amount ? formatILS(r.amount) : '—'}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </Panel>
-      )}
 
       {/* ── Payments ── */}
       {tab === 'payments' && (
@@ -972,6 +773,59 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
           // closed as though it had saved — the goods were never written.
           onCreate={d => createDeliveryNote(d)}
         />
+      )}
+
+      {newCustomerOrder && (
+        <OrderForm
+          suppliers={[]}
+          lockedSupplier={{ id: supplier.id, name: supplier.name }}
+          customerOnly
+          openOrders={orders
+            .filter(o => o.status !== 'order_arrived' && !o.cancelledAt)
+            .map(o => ({
+              id: o.id, supplierId: o.supplierId, description: o.description,
+              date: o.date, expectedDate: o.expectedDate, customerName: o.customerName,
+              customerStatus: o.customerStatus,
+            }))}
+          onClose={() => setNewCustomerOrder(false)}
+          onCreate={async d => { await createOrder(d) }}
+        />
+      )}
+
+      {returnOpen && (
+        <ReturnFormModal
+          form={returnForm}
+          setForm={setReturnForm}
+          isEdit={false}
+          onSave={async () => {
+            if (!returnForm.reason.trim() || !returnForm.dateIso) return
+            const emp = employees.find(e => e.id === returnForm.employeeId)
+            setReturnOpen(false)
+            try {
+              await createReturn({
+                date: isoToDisplay(returnForm.dateIso),
+                dateIso: returnForm.dateIso,
+                supplierId: supplier.id,
+                supplier: supplier.name,
+                amount: Number(returnForm.amountStr) || 0,
+                reason: returnForm.reason,
+                detail: returnForm.detail,
+                originalInvoiceId: returnForm.originalInvoiceId || null,
+                status: returnForm.status,
+                employeeId: returnForm.employeeId || null,
+                createdBy: emp?.name ?? '',
+              } as Parameters<typeof createReturn>[0])
+            } catch { /* the hook surfaces it */ }
+          }}
+          onClose={() => setReturnOpen(false)}
+          suppliers={allSuppliers}
+          invoices={allInvoices}
+          employees={employees}
+        />
+      )}
+
+      {docView && (
+        <PdfPreviewModal url={docView.url} previewSrc={docView.previewSrc} onClose={() => setDocView(null)} />
       )}
 
       {newOrder && (
