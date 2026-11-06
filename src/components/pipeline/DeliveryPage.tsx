@@ -12,6 +12,7 @@ import LineItemsEditor from './LineItemsEditor'
 import { newLine, linesToText as linesToStored, type Line } from '../../lib/lineItems'
 import { ReceiptSettle } from './ReceiptSettle'
 import { parseLines, parsedTotal, type ParsedLine } from '../../lib/lineItemsFormat'
+import { useHidePrices } from '../../lib/viewerRole'
 import { PdfPreviewButton, PdfPreviewModal, DocumentBody } from '../PdfPreviewModal'
 import { supabase } from '../../lib/supabase'
 import type { OrderLink } from '../../lib/pipelineSteps'
@@ -65,7 +66,9 @@ const BTN_QUIET: React.CSSProperties = {
 // it appears ONLY when every line carries a price. A partial sum looks like the
 // delivery's value and is not — and nobody re-checks a number already sitting there.
 function LineItemsTable({ lines, isoDate }: { lines: ParsedLine[]; isoDate?: string | null }) {
-  const total = parsedTotal(lines)
+  // An employee sees what arrived and how many — never a price (05.11).
+  const hidePrices = useHidePrices()
+  const total = hidePrices ? null : parsedTotal(lines)
   // The price column on a supplier's note is printed BEFORE VAT, and so is the
   // one an employee types. Showing their sum alone as "סה‏ה‏כ" leaves the
   // reader to guess whether the delivery is worth that or 18% more — which is
@@ -83,8 +86,8 @@ function LineItemsTable({ lines, isoDate }: { lines: ParsedLine[]; isoDate?: str
             <th style={{ textAlign: 'start', padding: '0 0 5px' }}>פריט</th>
             {anySku && <th style={{ textAlign: 'start', padding: '0 0 5px', width: '84px' }}>דגם / מק״ט</th>}
             {anyFigures && <th style={{ textAlign: 'start', padding: '0 0 5px', width: '58px' }}>כמות</th>}
-            {anyFigures && <th style={{ textAlign: 'start', padding: '0 0 5px', width: '74px' }}>מחיר ליחידה</th>}
-            {anyFigures && <th style={{ textAlign: 'start', padding: '0 0 5px', width: '74px' }}>סה"כ</th>}
+            {anyFigures && !hidePrices && <th style={{ textAlign: 'start', padding: '0 0 5px', width: '74px' }}>מחיר ליחידה</th>}
+            {anyFigures && !hidePrices && <th style={{ textAlign: 'start', padding: '0 0 5px', width: '74px' }}>סה"כ</th>}
           </tr>
         </thead>
         <tbody>
@@ -95,8 +98,8 @@ function LineItemsTable({ lines, isoDate }: { lines: ParsedLine[]; isoDate?: str
                 <td style={{ padding: '5px 0', color: '#4B5563' }}>{l.item || '—'}</td>
                 {anySku && <td style={{ padding: '5px 0', color: '#6B6E73' }}>{l.sku || '—'}</td>}
                 {anyFigures && <td style={{ padding: '5px 0', color: '#6B6E73', fontVariantNumeric: 'tabular-nums' }}>{l.quantity || '—'}</td>}
-                {anyFigures && <td style={{ padding: '5px 0', color: '#6B6E73', fontVariantNumeric: 'tabular-nums' }}>{l.price ? fmtILS(Number(l.price)) : '—'}</td>}
-                {anyFigures && <td style={{ padding: '5px 0', color: '#4B5563', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{row == null ? '—' : fmtILS(row)}</td>}
+                {anyFigures && !hidePrices && <td style={{ padding: '5px 0', color: '#6B6E73', fontVariantNumeric: 'tabular-nums' }}>{l.price ? fmtILS(Number(l.price)) : '—'}</td>}
+                {anyFigures && !hidePrices && <td style={{ padding: '5px 0', color: '#4B5563', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{row == null ? '—' : fmtILS(row)}</td>}
               </tr>
             )
           })}
@@ -258,6 +261,7 @@ export default function DeliveryPage({
   pendingPair?: DeliveryNote | null
   onResolvePair?: (arrivedId: string, action: 'absorb' | 'keep') => Promise<void>
 }) {
+  const hidePrices = useHidePrices()
   const [candidates, setCandidates] = useState<InvoiceCandidate[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [confirm, setConfirm] = useState<'approve' | 'dismantle' | 'arrived' | 'goodsWithInvoice' | null>(null)
@@ -567,7 +571,7 @@ export default function DeliveryPage({
                 <h4 className="font-bold" style={{ fontSize: '11.5px', color: '#9CA3AF', margin: '0 0 9px' }}>מה הגיע</h4>
                 <Row k="תעודה" v={note.noteNumber || '—'} />
                 <Row k="תאריך" v={note.date || '—'} />
-                <Row k="סכום" v={fmtILS(note.amount || null)} />
+                {!hidePrices && <Row k="סכום" v={fmtILS(note.amount || null)} />}
                 {editingLines ? (
                   <div style={{ marginTop: '10px' }}>
                     <LineItemsEditor lines={lineDraft} onChange={setLineDraft} isoDate={note.isoDate} />
@@ -664,9 +668,9 @@ export default function DeliveryPage({
                     <div key={inv.id} style={{ paddingTop: i > 0 ? '10px' : 0, marginTop: i > 0 ? '10px' : 0, borderTop: i > 0 ? '1px solid #F3F4F6' : undefined }}>
                       <Row k="חשבונית" v={inv.invoiceNumber || inv.id} />
                       <Row k="תאריך" v={inv.date || '—'} />
-                      {/* NULL for an employee — the masking view decides that, not
-                          this screen. A dash is honest; ₪0 would not be. */}
-                      <Row k="סכום" v={fmtILS(inv.amount ?? null)} />
+                      {/* The employee gets no amount row at all — the same rule as the
+                          supplier card: omit the column, don't show an empty one. */}
+                      {!hidePrices && <Row k="סכום" v={fmtILS(inv.amount ?? null)} />}
                       <div className="flex items-center gap-2" style={{ marginTop: '6px' }}>
                         {inv.driveFileLink ? (
                           <PdfPreviewButton url={inv.driveFileLink} title="צפייה בחשבונית" />

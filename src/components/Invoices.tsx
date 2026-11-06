@@ -22,7 +22,7 @@ import { tierAllows } from '../lib/tiers'
 import { useNotesTarget } from '../lib/notesTargetContext'
 import LineItemsEditor from './pipeline/LineItemsEditor'
 import { newLine, linesToText as linesToStored, type Line } from '../lib/lineItems'
-import { parseLines } from '../lib/lineItemsFormat'
+import { parseLines, stripPrices } from '../lib/lineItemsFormat'
 import { vatRateFor, vatPercentFor, completeAmounts, type EditedAmount } from '../lib/vat'
 import { useDateField } from './ui/form'
 import { newestFirst } from '../lib/recency'
@@ -866,7 +866,8 @@ export function InvoiceDetail({
               </>
             ) : (
               <p style={{ margin: 0, fontSize: '13px', lineHeight: 1.6, whiteSpace: 'pre-wrap', color: '#4B5563' }}>
-                {form.lineDetails}
+                {/* The item text carries the unit price inline — an employee reads it without. */}
+                {employee ? stripPrices(form.lineDetails) : form.lineDetails}
               </p>
             )}
           </div>
@@ -1642,7 +1643,7 @@ function InvoicesScreen({
                   return (
                     <div key={pid} className="flex items-center flex-wrap rounded-xl" style={{ gap: '8px', padding: '8px 10px', background: '#FFFBEB' }}>
                       <div style={{ fontSize: '13.5px', flex: '1 1 260px', minWidth: 0 }}>
-                        <b>{supplierName(p.supplier_id)}</b> · תשלום {pid} · <b>{formatILS(Number(p.amount) || 0)}</b> · {isoDay(String(p.payment_date ?? ''))}
+                        <b>{supplierName(p.supplier_id)}</b> · תשלום · <b>{formatILS(Number(p.amount) || 0)}</b> · {isoDay(String(p.payment_date ?? ''))}
                         {p.payment_type ? <span style={{ color: '#6B7280' }}> · {String(p.payment_type)}</span> : null}
                         <div style={{ fontSize: '12px', color: '#6B7280' }}>
                           {d.candidates.length >= 2
@@ -1949,7 +1950,7 @@ function InvoicesScreen({
             onClick={() => setPickFor(null)}>
             <div dir="rtl" style={{ background: 'white', borderRadius: '18px', width: '100%', maxWidth: '560px', maxHeight: '88vh', overflowY: 'auto', padding: '20px' }}
               onClick={e => e.stopPropagation()}>
-              <h3 style={{ margin: '0 0 4px', fontSize: '17px', fontWeight: 800 }}>שיוך תשלום {pid} — {supplierName(p.supplier_id)}</h3>
+              <h3 style={{ margin: '0 0 4px', fontSize: '17px', fontWeight: 800 }}>שיוך תשלום — {supplierName(p.supplier_id)}</h3>
               <p style={{ margin: '0 0 12px', fontSize: '13px', color: '#6B7280' }}>
                 {formatILS(payAmt)} · {isoDay(String(p.payment_date ?? ''))}. סמני את החשבוניות שהתשלום הזה משלם — אחת או כמה.
               </p>

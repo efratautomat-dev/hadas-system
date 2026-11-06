@@ -53,7 +53,7 @@ interface SidebarProps {
 }
 
 const navItems = [
-  { id: 'dashboard', label: 'דשבורד', Icon: LayoutDashboard },
+  { id: 'dashboard', label: 'בית', Icon: LayoutDashboard },
   { id: 'capture',   label: 'צילום מסמך', Icon: Camera },
   { id: 'alerts',    label: 'התראות',  Icon: Bell },
   { id: 'suppliers', label: 'ספקים', Icon: Users },

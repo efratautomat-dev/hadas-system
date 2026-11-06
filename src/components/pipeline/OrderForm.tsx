@@ -277,7 +277,7 @@ export default function OrderForm({
               rows={3}
               value={description}
               onChange={setDescription}
-              placeholder="2 ארגזי חלב 3%, 1 ארגז קוטג׳"
+              placeholder="3 גלילי סרט סאטן לבן, 2 קופסאות כפתורי צדף"
             />
             <p style={{ margin: '3px 2px 0', fontSize: '11.5px', color: '#9CA3AF' }}>
               טקסט חופשי — בדיוק כפי שנרשם היום בקבוצה. אפשר גם להשאיר ריק ולהשלים

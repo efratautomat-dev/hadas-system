@@ -66,6 +66,12 @@ export interface Invoice {
   // of the amounts by `lib/creditNote.ts` — never set it on its own. Optional:
   // mock rows and legacy rows omit it.
   invoice_type?: string | null
+  // A credit note by its SIGN, computed in `invoices_v` for every role. The
+  // employee's amount is masked to NULL, so without this she cannot tell a credit
+  // from a charge, and the same document would sit on a different tab for her
+  // than for the owner. A sign is not a figure. Absent in the demo (no views) —
+  // there the amount itself is visible and serves the same test.
+  is_credit?: boolean | null
 }
 
 export const mockInvoices: Invoice[] = [

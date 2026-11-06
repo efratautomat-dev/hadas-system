@@ -77,7 +77,7 @@ export default function AlertSettingsPanel() {
         <div className="bg-white rounded-2xl border text-right" style={{ borderColor: '#EEEEF2', padding: '14px 18px', fontSize: '14px', color: '#4B5563', lineHeight: 1.6, flex: '1 1 420px' }}>
           כל סוגי ההתראות שהמערכת יודעת לשלוח.{' '}
           <b style={{ color: '#1F2937' }}>התראה כבויה לא מוצגת ולא נספרת</b>
-          {' '}— לא בפעמון, לא בדשבורד ולא במסך ההתראות. אפשר להדליק אותה שוב בכל רגע, וההתראות שלה יחזרו.
+          {' '}— לא בפעמון, לא במסך הבית ולא במסך ההתראות. אפשר להדליק אותה שוב בכל רגע, וההתראות שלה יחזרו.
         </div>
         <div className="flex items-center gap-2">
           <button

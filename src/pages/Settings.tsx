@@ -59,7 +59,8 @@ const TABS: { id: Tab; label: string; Icon: React.ComponentType<{ className?: st
   { id: 'vat',           label: 'בקרת תשומות',   Icon: FileCheck2 },
 ]
 
-const DATE_FORMATS = ['DD/MM/YYYY', 'MM/DD/YYYY', 'YYYY-MM-DD', 'DD.MM.YYYY']
+// Day-first only: an Israeli date is never month-first (CLAUDE.md), so the option is not offered.
+const DATE_FORMATS = ['DD/MM/YYYY', 'YYYY-MM-DD', 'DD.MM.YYYY']
 const COLOR_PRESETS = ['#E8645A', 'var(--brand-primary-dark)', '#E8A020', '#22C55E', '#3B82F6', '#8B5CF6', '#EC4899', '#14B8A6']
 
 function SaveToast({ visible }: { visible: boolean }) {
@@ -611,6 +612,17 @@ function MonthlyAccountantPanel() {
     finally { setBusy(false) }
   }
 
+  // Demo only (production never reaches "פעיל"): the run is recorded in the
+  // activity log, so "הרץ עכשיו" leaves the same trace a scheduled run would.
+  async function onRunNow() {
+    setBusy(true); setMsg(null)
+    try {
+      await api.post('/monthly-accountant/run', { email: email.trim() })
+      setMsg({ type: 'ok', text: `נשלח ל-${email.trim()} (הדמיה) · נרשם ביומן הפעילות` })
+    } catch (e) { setMsg({ type: 'err', text: errMessage(e, 'ההרצה נכשלה') }) }
+    finally { setBusy(false) }
+  }
+
   return (
     <SectionCard title="משימה חודשית — שליחה לרו״ח">
       <p className="text-sm text-gray-500 mb-3" style={{ lineHeight: 1.6 }}>
@@ -643,7 +655,7 @@ function MonthlyAccountantPanel() {
           <span className="text-sm font-semibold" style={{ color: '#166534' }}>
             פעיל · הריצה הבאה: {nextRunOn(Number(day), todayIso())}
           </span>
-          <Button variant="outline" style={{ minHeight: 44 }} onClick={() => setMsg({ type: 'ok', text: `נשלח ל-${email.trim()} (הדמיה)` })}>
+          <Button variant="outline" style={{ minHeight: 44 }} onClick={() => void onRunNow()}>
             הרץ עכשיו (הדמיה)
           </Button>
         </div>

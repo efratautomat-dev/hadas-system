@@ -509,15 +509,26 @@ returns.push(
   { id: 'ret_open', supplier_id: 'sup_07', date: '2026-06-13', amount: 980, reason: 'גוון לא תואם — 2 סלילים', detail: '', invoice_id: null, status: 'בטיפול', employee_id: null, created_by: 'נועה כהן', drive_file_link: '', supplier_credit_note_number: null, supplier_credit_note_date: null, supplier_credit_note_amount: null },
 )
 
-// The weekly job, as if every run since the start date had happened.
-const invoice_payments: Row[] = matchPayments({
+// "שולם" is HER mark (05.11 §12) — nothing links payments behind her back, so
+// the demo must not open with a screen full of marks nobody made. Two marks she
+// made with a payment picked, and one with a date only, so each paid state has a
+// row to show; every other payment since the start date waits in "תשלומים לסימון".
+// (matchPayments is used only to FIND two clean single-candidate pairs.)
+const pickedPairs = matchPayments({
   payments: [...payments, ...pendingPayments],
   invoices,
   links: [],
   startDate: DEMO_MATCHING_START,
   paymentsFrom: DEMO_MATCHING_START,
   now: '2026-06-14T06:00:00',
-}).add as InvoicePaymentLink[] as unknown as Row[]
+}).add.slice(0, 2)
+const dateOnly = invoices.find(i =>
+  String(i.invoice_date ?? '') >= DEMO_MATCHING_START && Number(i.total_amount) > 0 &&
+  !i.is_duplicate && !pickedPairs.some(l => l.invoice_id === String(i.id)))
+const invoice_payments: Row[] = [
+  ...pickedPairs,
+  ...(dateOnly ? [{ invoice_id: String(dateOnly.id), payment_id: null, paid_date: '2026-06-15', matched_by: 'manual', matched_at: '2026-06-15T12:00:00' } as InvoicePaymentLink] : []),
+] as unknown as Row[]
 
 // Delivery ↔ invoice: the same rule, applied when each invoice came in.
 for (const l of matchDeliveries({
