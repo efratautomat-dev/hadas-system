@@ -1,5 +1,6 @@
 import { DEMO_MODE } from './demo'
-import { applyDemoWrite } from './demoWrites'
+import { applyDemoWrite, demoCapture } from './demoWrites'
+import { persistDemoTables } from './demoPersist'
 import { supabase } from './supabase'
 import { notify, resourcesFor } from './dataBus'
 
@@ -9,22 +10,18 @@ async function call(method: string, path: string, body?: unknown): Promise<unkno
   // Demo mode: never hit the network. Accept the write and echo a synthetic id
   // so optimistic UI flows (e.g. supplier create) keep working on fake data.
   if (DEMO_MODE) {
-    // Supplier notes and the PIPELINE gestures are what the demo APPLIES, to its
-    // in-memory tables. Everything else stays a no-op: an invoice or a payment is
-    // a financial record whose demo dataset is curated, and mutating it would make
-    // the walkthrough drift.
-    //
-    // The exceptions share one test — is the gesture the feature? Writing a note
-    // is the whole point of the notes panel; marking an order arrived, attaching
-    // an invoice and approving into the ledger ARE the pipeline. A demo whose
-    // central button silently does nothing teaches the opposite of the feature.
-    // None of them touches money: the amounts stay exactly as seeded, and only
-    // the stage a row sits at moves.
+    // The demo APPLIES what the screens write, to its in-memory tables — notes,
+    // the pipeline gestures, and (06.11) the records themselves: a supplier, an
+    // invoice edit, a payment, a return. A demo that answers "נשמר" and shows
+    // nothing teaches that the system loses what you type, and the shop writes
+    // its procedures against this demo. The tables persist per tab, so a role
+    // switch keeps them, and "איפוס הדמו" restores the seeded story
+    // (src/lib/demoPersist.ts).
     const applied = applyDemoWrite(method, path, body)
     if (applied) {
       // Demo writes mutate in-memory tables, so every other screen holding a copy
       // must be told — the same wire the real path uses, for the same reason.
-      if (method !== 'GET') notify(resourcesFor(path))
+      if (method !== 'GET') { persistDemoTables(); notify(resourcesFor(path)) }
       return applied
     }
     console.warn(`[DEMO MODE] stubbed ${method} ${path} — no network call`)
@@ -123,11 +120,22 @@ export async function captureDocument(input: {
    * new row would split one delivery across two.
    */
   deliveryNoteId?: string
+  /**
+   * The supplier card the capture was started from. DEMO ONLY: the real camera
+   * branch reads the supplier off the document and never receives this (it is
+   * stripped before sending); the demo has no reader, so it files the row on
+   * the card the photo was taken from.
+   */
+  supplierId?: string
 }): Promise<CaptureResult> {
   if (DEMO_MODE) {
-    console.warn('[DEMO MODE] stubbed captureDocument — no network call')
-    return { ok: true, outcome: 'created', docType: input.docType, captureId: `demo-${Date.now()}` }
+    const res = demoCapture(input) as unknown as CaptureResult
+    persistDemoTables()
+    notify(['invoices', 'delivery_notes', 'returns', 'statements'])
+    return res
   }
+  const { supplierId: _demoOnly, ...wire } = input
+  void _demoOnly
   // invoices-ingest now accepts the logged-in user's Supabase JWT (same as call()).
   const { data: { session } } = await supabase.auth.getSession()
   const token = session?.access_token
@@ -135,7 +143,7 @@ export async function captureDocument(input: {
   const res = await fetch(INGEST_BASE, {
     method:  'POST',
     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-    body:    JSON.stringify({ source: 'camera', ...input }),
+    body:    JSON.stringify({ source: 'camera', ...wire }),
   })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {

@@ -23,6 +23,22 @@ export function todayIso(): string {
 }
 
 /**
+ * Now, as a timestamp — on the demo's today in the demo.
+ *
+ * Anything the demo WRITES (an arrival, a note, a capture) must be stamped inside
+ * the story's own week, or it lands months after "today": an order marked arrived
+ * reads "הגיעה 06/11" in a June story, and a new delivery falls out of "מסמכים
+ * אחרונים", whose window is measured from `todayIso()`. The time of day stays the
+ * real one, so two writes in a row still sort in the order they were made.
+ */
+export function nowIso(): string {
+  const d = new Date()
+  if (!DEMO_MODE) return d.toISOString()
+  const t = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`
+  return `${DEMO_TODAY}T${t}`
+}
+
+/**
  * Whole days from `fromIso` to `toIso`, by calendar date. Either side may be a
  * full timestamp — only the date part is read, so a row that came in at 23:50
  * yesterday is one day old, not zero. Null when either side is not a date.

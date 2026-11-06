@@ -3,6 +3,8 @@ import { X, Check, Package } from 'lucide-react'
 import { SearchableSelect } from '../SearchableSelect'
 import { FieldLabel, TextInput, Textarea } from '../ui/form'
 import { FormShell } from './FormShell'
+import { todayIso } from '../../lib/clock'
+import { isoToDisplay } from '../../lib/dates'
 
 // ── Opening an order (spec ch. 7) ────────────────────────────────────────────
 //
@@ -295,7 +297,7 @@ export default function OrderForm({
                 style={{ background: '#F3F4F6', border: '1px solid #E2E4E9', padding: '10px 14px', fontSize: '13.5px', color: '#4B5563' }}
               >
                 <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-                  {new Date().toLocaleDateString('he-IL')}
+                  {isoToDisplay(todayIso())}
                 </span>
                 <small style={{ fontSize: '10.5px', color: '#9CA3AF', fontWeight: 700 }}>היום</small>
               </div>

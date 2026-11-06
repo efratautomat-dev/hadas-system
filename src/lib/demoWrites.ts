@@ -1,5 +1,6 @@
 import { demoTables, demoUser } from '../data/demoData'
-import { todayIso } from './clock'
+import { todayIso, nowIso } from './clock'
+import { getDemoRole } from './demoGate'
 import { matchDeliveries, returnForCredit, MATCHING_START_KEY, DN_MATCH_MODE_KEY, type DnLink } from './matching'
 
 /**
@@ -23,6 +24,22 @@ type Row = Record<string, unknown>
 // during the walkthrough must carry the same author as the seeded ones, and two
 // copies of one address drift the moment the demo is rebranded.
 const DEMO_AUTHOR = demoUser.email
+const DEMO_AUTHOR_NAME = String((demoUser.user_metadata as { name?: string }).name ?? '')
+
+/**
+ * Who is writing, in the demo: whichever side of the role switcher is showing.
+ *
+ * The demo signs in ONE fictitious user for both roles, so taking the author from
+ * the session wrote every employee note as the manager — and the round-trip the
+ * notes exist for ("the employee writes it, the manager reads who wrote it") then
+ * showed the manager talking to herself. The employee is the seed's own employee
+ * row, the same name her seeded notes already carry.
+ */
+function demoAuthor(): { email: string; name: string } {
+  if (getDemoRole() !== 'employee') return { email: DEMO_AUTHOR, name: DEMO_AUTHOR_NAME }
+  const emp = (demoTables.employees ?? []).find(e => e.role === 'עובדת' && e.active !== false)
+  return { email: 'noa@demo.co.il', name: String(emp?.name ?? 'עובדת') }
+}
 
 export function applyDemoWrite(method: string, path: string, body?: unknown): Row | null {
   const b = (body ?? {}) as Row
@@ -42,17 +59,20 @@ export function applyDemoWrite(method: string, path: string, body?: unknown): Ro
   const personal = applyPersonalWrite(method, path, b)
   if (personal) return personal
 
+  const record = applyRecordWrite(method, path, b)
+  if (record) return record
+
   const notes = demoTables.supplier_notes
   if (!notes) return null
 
   if (method === 'POST' && path === '/supplier-notes') {
-    const now = new Date().toISOString()
+    const now = nowIso()
     const row: Row = {
       id: `note_${Date.now()}`,
       supplier_id: String(b.supplierId ?? ''),
       body: String(b.body ?? ''),
       tag: String(b.tag ?? 'suppliers'),
-      author_email: DEMO_AUTHOR,
+      author_email: demoAuthor().email,
       created_at: now,
       updated_at: now,
     }
@@ -68,7 +88,7 @@ export function applyDemoWrite(method: string, path: string, body?: unknown): Ro
     const row = notes.find(n => String(n.id) === id)
     if (!row) return null
     row.body = String(b.body ?? row.body)
-    row.updated_at = new Date().toISOString()
+    row.updated_at = nowIso()
     return row
   }
 
@@ -93,7 +113,6 @@ export function applyDemoWrite(method: string, path: string, body?: unknown): Ro
 // teaches a pipeline the system does not have.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const nowIso = () => new Date().toISOString()
 
 function find(table: string, id: string): Row | undefined {
   return demoTables[table]?.find(r => String(r.id) === id)
@@ -725,7 +744,7 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
     }
     if (!links.some(l => l.delivery_note_id === note.id && l.invoice_id === invoiceId)) {
       // A person chose this pair — approved at once, in both modes (05.11 §35).
-      links.push({ delivery_note_id: note.id, invoice_id: invoiceId, created_at: nowIso(), matched_by: 'manual', approved_at: nowIso(), approved_by: DEMO_AUTHOR })
+      links.push({ delivery_note_id: note.id, invoice_id: invoiceId, created_at: nowIso(), matched_by: 'manual', approved_at: nowIso(), approved_by: demoAuthor().email })
     }
     note.invoice_id = invoiceId
     note.status = 'linked'
@@ -741,7 +760,7 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
     const mine = links.filter(l => String(l.delivery_note_id) === appr[1])
     if (!mine.length) return null
     const on = appr[2] === 'approve'
-    for (const l of mine) { l.approved_at = on ? nowIso() : null; l.approved_by = on ? DEMO_AUTHOR : null }
+    for (const l of mine) { l.approved_at = on ? nowIso() : null; l.approved_by = on ? demoAuthor().email : null }
     return { success: true, approved: on }
   }
 
@@ -886,7 +905,6 @@ function carryArrival(order: Row) {
 // sticks, so each is applied — in memory, like everything else here.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const DEMO_AUTHOR_NAME = String((demoUser.user_metadata as { name?: string }).name ?? '')
 // Long enough for a real note, short enough that a paste of a whole e-mail is
 // refused rather than stored — the same cap the server applies.
 export const RECORD_NOTE_MAX = 2000
@@ -904,7 +922,7 @@ function applyMatchingWrite(method: string, path: string, b: Row): Row | null {
     const supplierId = String(b.supplierId ?? ''), rowId = String(b.rowId ?? '')
     if (!supplierId || !rowId) return null
     const i = marks.findIndex(m => m.supplier_id === supplierId && m.row_id === rowId)
-    if (b.marked && i < 0) marks.push({ supplier_id: supplierId, row_id: rowId, marked_at: nowIso(), marked_by: DEMO_AUTHOR })
+    if (b.marked && i < 0) marks.push({ supplier_id: supplierId, row_id: rowId, marked_at: nowIso(), marked_by: demoAuthor().email })
     if (!b.marked && i >= 0) marks.splice(i, 1)
     return { success: true }
   }
@@ -920,8 +938,8 @@ function applyMatchingWrite(method: string, path: string, b: Row): Row | null {
       record_type: String(b.recordType),
       record_id: String(b.recordId),
       body,
-      author_email: DEMO_AUTHOR,
-      author_name: DEMO_AUTHOR_NAME,
+      author_email: demoAuthor().email,
+      author_name: demoAuthor().name,
       created_at: nowIso(),
     }
     notes.push(row)
@@ -946,7 +964,7 @@ function applyMatchingWrite(method: string, path: string, b: Row): Row | null {
     if (!checks) return null
     const status = b.status === 'mismatch' ? 'mismatch' : b.status === 'match' ? 'match' : null
     if (!status || !b.supplierId) return null
-    const row: Row = { supplier_id: String(b.supplierId), status, checked_at: nowIso(), checked_by: DEMO_AUTHOR }
+    const row: Row = { supplier_id: String(b.supplierId), status, checked_at: nowIso(), checked_by: demoAuthor().email }
     checks.push(row)
     return row
   }
@@ -1021,4 +1039,300 @@ function applyMatchingWrite(method: string, path: string, b: Row): Row | null {
     return { linked: dn.add.length + credits }
   }
   return null
+}
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The records themselves: suppliers, invoices, payments, returns (06.11).
+//
+// These were left as no-ops to keep the walkthrough's story fixed — and the
+// result was a demo that said "נשמר בהצלחה" and showed nothing: a return the
+// employee opened never appeared on the card, a payment never reached the list.
+// Testing the shop's procedures against it taught that the system loses what
+// you type. So they are applied too, mirroring hadas-api's field mapping, and
+// the story is protected differently: it lives in sessionStorage per tab and
+// "איפוס הדמו" puts it back (see demoPersist.ts).
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** hadas-api's invoiceToRow, camelCase half — the frontend's names for the columns. */
+const INVOICE_CAMEL: Record<string, string> = {
+  supplierId: 'supplier_id', supplier: 'supplier_name', invoiceDate: 'invoice_date',
+  invoiceNumber: 'invoice_number', category: 'category', amountBeforeVat: 'amount_before_vat',
+  vat: 'vat_amount', amount: 'total_amount', lineDetails: 'line_items', notes: 'notes',
+  senderName: 'sender_name', senderEmail: 'email_sender', driveFileLink: 'drive_file_link',
+  monthFolderLink: 'drive_folder_link', originalEmailLink: 'message_link',
+  emailReceivedAt: 'received_at', decodeQuality: 'ai_confidence', status: 'status',
+  isDuplicate: 'is_duplicate', hasError: 'has_error', isPartialReturn: 'partial_return',
+}
+const INVOICE_SNAKE = new Set(Object.values(INVOICE_CAMEL).concat(['invoice_type', 'external_link', 'transferred_at']))
+
+function invoiceToRow(b: Row): Row {
+  const row: Row = {}
+  for (const [k, v] of Object.entries(b)) if (INVOICE_SNAKE.has(k) && v !== undefined) row[k] = v
+  for (const [fe, col] of Object.entries(INVOICE_CAMEL)) if (b[fe] !== undefined) row[col] = b[fe]
+  if (b.sentToAccountant !== undefined) row.transferred_at = b.sentToAccountant ? nowIso() : null
+  if (row.supplier_id && !row.supplier_name) row.supplier_name = find('suppliers', String(row.supplier_id))?.name ?? ''
+  return row
+}
+
+/** hadas-api's paymentToRow. */
+function paymentToRow(b: Row): Row {
+  const row: Row = {}
+  const sid = b.supplier_id ? String(b.supplier_id)
+    : b.supplier ? String((demoTables.suppliers ?? []).find(s => s.name === b.supplier)?.id ?? '') : ''
+  if (sid) row.supplier_id = sid
+  if (b.amount !== undefined) row.amount = b.amount
+  if (b.type !== undefined) row.payment_type = b.type
+  if (b.date !== undefined) row.payment_date = b.date
+  if (b.ref !== undefined) row.reference = b.ref
+  if (b.valueDate !== undefined) row.value_date = b.valueDate || null
+  if (b.notes !== undefined) row.notes = b.notes
+  if (b.status !== undefined) row.status = b.status
+  return row
+}
+
+/** hadas-api's returnToRow. */
+function returnToRow(b: Row): Row {
+  const row: Row = {}
+  if (b.supplierId !== undefined) row.supplier_id = b.supplierId
+  if (b.dateIso !== undefined) row.date = b.dateIso
+  if (b.amount !== undefined) row.amount = b.amount
+  if (b.reason !== undefined) row.reason = b.reason
+  if (b.detail !== undefined) row.detail = b.detail
+  if (b.originalInvoiceId !== undefined) row.invoice_id = b.originalInvoiceId
+  if (b.status !== undefined) row.status = b.status
+  if (b.employeeId !== undefined) row.employee_id = b.employeeId || null
+  return row
+}
+
+const SUPPLIER_FIELDS: Record<string, string> = {
+  name: 'name', hp: 'hp', category: 'category', contact: 'contact', email: 'email', phone: 'phone',
+  openingBalance: 'opening_balance', paymentArrangement: 'payment_arrangement',
+  partialReturn: 'partial_return', notes: 'notes', active: 'active',
+  needsDetails: 'needs_details', needs_details: 'needs_details',
+}
+
+const digits = (v: unknown) => String(v ?? '').replace(/\D/g, '')
+const squash = (v: unknown) => String(v ?? '').replace(/["'״׳\s.-]/g, '').replace(/בעמ$/, '')
+
+function applyRecordWrite(method: string, path: string, b: Row): Row | null {
+  // ── Suppliers ────────────────────────────────────────────────────────────
+  if (method === 'POST' && path === '/suppliers') {
+    const suppliers = demoTables.suppliers
+    const name = String(b.name ?? '').trim()
+    if (!suppliers || !name) return null
+    if (!b.force) {
+      // The server's dedup, simplified: same ח.פ, or the same name once
+      // punctuation and "בע״מ" are set aside. Asked, never silent.
+      const hp = digits(b.hp)
+      const dup = (hp && suppliers.find(s => digits(s.hp) === hp))
+        || suppliers.find(s => squash(s.name) === squash(name))
+      if (dup) return { duplicate: true, existing: { id: dup.id, name: dup.name, hp: dup.hp } }
+    }
+    const row: Row = {
+      id: `sup_${Date.now()}`, name, hp: b.hp ?? null, category: b.category ?? null,
+      contact: b.contact ?? null, email: b.email ?? null, phone: b.phone ?? null,
+      opening_balance: b.openingBalance ?? 0, payment_arrangement: b.paymentArrangement ?? false,
+      partial_return: !!b.partialReturn, notes: b.notes ?? null,
+      alt_names: Array.isArray(b.altNames ?? b.alt_names) ? (b.altNames ?? b.alt_names) : [],
+      active: true, created_at: nowIso(),
+    }
+    suppliers.push(row)
+    return { id: row.id }
+  }
+  const sup = path.match(/^\/suppliers\/([^/]+)$/)
+  if (sup && method === 'PUT') {
+    const row = find('suppliers', sup[1])
+    if (!row) return null
+    for (const [k, col] of Object.entries(SUPPLIER_FIELDS)) if (b[k] !== undefined) row[col] = b[k]
+    const alt = b.altNames ?? b.alt_names
+    if (Array.isArray(alt)) row.alt_names = alt.map(String).map(x => x.trim()).filter(x => x && x !== row.name)
+    return { success: true }
+  }
+
+  // ── Invoices ─────────────────────────────────────────────────────────────
+  if (method === 'POST' && path === '/invoices') {
+    const invoices = demoTables.invoices
+    if (!invoices) return null
+    const row: Row = { id: `inv_${Date.now()}`, received_at: nowIso(), created_at: nowIso(), status: '', is_duplicate: false, has_error: false, ...invoiceToRow(b) }
+    invoices.unshift(row)
+    return { id: row.id }
+  }
+  const invApprove = path.match(/^\/invoices\/([^/]+)\/approve$/)
+  if (method === 'PUT' && invApprove) {
+    const row = find('invoices', invApprove[1])
+    if (!row) return null
+    row.awaiting_approval = false
+    return { success: true }
+  }
+  const invStatus = path.match(/^\/invoices\/([^/]+)\/status$/)
+  if (method === 'PUT' && invStatus) {
+    const row = find('invoices', invStatus[1])
+    if (!row || !b.status) return null
+    row.status = b.status
+    return { success: true }
+  }
+  const inv = path.match(/^\/invoices\/([^/]+)$/)
+  if (inv && method === 'PUT') {
+    const row = find('invoices', inv[1])
+    if (!row) return null
+    Object.assign(row, invoiceToRow(b))
+    return { success: true }
+  }
+  if (inv && method === 'DELETE') {
+    // The server removes the row, its file and the alerts about it. The demo has
+    // no file; the row and everything that points at it go.
+    const id = inv[1]
+    const drop = (table: string, keep: (r: Row) => boolean) => {
+      const t = demoTables[table]
+      if (t) { const kept = t.filter(keep); t.length = 0; t.push(...kept) }
+    }
+    drop('invoices', r => String(r.id) !== id)
+    drop('delivery_note_invoices', r => String(r.invoice_id) !== id)
+    drop('invoice_payments', r => String(r.invoice_id) !== id)
+    drop('alerts', r => {
+      const p = (r.payload ?? {}) as Row
+      return String(p.invoice_id ?? p.invoiceId ?? '') !== id
+    })
+    return { success: true }
+  }
+
+  // ── Payments ─────────────────────────────────────────────────────────────
+  // The twin question is asked earlier (applyPipelineWrite); reaching here means
+  // there was no twin, or she answered "רשמי בכל זאת".
+  if (method === 'POST' && path === '/payments') {
+    const payments = demoTables.payments
+    if (!payments || !b.amount || !b.date) return null
+    const row: Row = { id: `pay_${Date.now()}`, status: 'pending', bizbox_exported_at: null, created_at: nowIso(), ...paymentToRow(b) }
+    payments.push(row)
+    return { id: row.id }
+  }
+  const payCancel = path.match(/^\/payments\/([^/]+)\/cancel$/)
+  if (method === 'PUT' && payCancel) {
+    const row = find('payments', payCancel[1])
+    if (!row) return null
+    row.status = 'cancelled'; row.cancelled_at = nowIso()
+    return { success: true }
+  }
+  const pay = path.match(/^\/payments\/([^/]+)$/)
+  if (pay && method === 'PUT') {
+    const row = find('payments', pay[1])
+    if (!row) return null
+    Object.assign(row, paymentToRow(b))
+    return { success: true }
+  }
+  if (pay && method === 'DELETE') {
+    const t = demoTables.payments
+    const i = t ? t.findIndex(r => String(r.id) === pay[1]) : -1
+    if (t && i >= 0) t.splice(i, 1)
+    return { success: true }
+  }
+
+  // ── Returns ──────────────────────────────────────────────────────────────
+  if (method === 'POST' && path === '/returns') {
+    const returns = demoTables.returns
+    if (!returns || !b.supplierId || !b.reason) return null
+    const emp = b.employeeId ? find('employees', String(b.employeeId)) : undefined
+    const row: Row = {
+      id: `ret_${Date.now()}`, status: 'בטיפול', detail: '', invoice_id: null, employee_id: null,
+      drive_file_link: '', supplier_credit_note_number: null, supplier_credit_note_date: null,
+      supplier_credit_note_amount: null, created_at: nowIso(),
+      ...returnToRow(b),
+      amount: b.amount ?? 0,
+      date: b.dateIso ?? todayIso(),
+      created_by: String(emp?.name ?? demoAuthor().name),
+    }
+    returns.unshift(row)
+    return { id: row.id }
+  }
+  const retStatus = path.match(/^\/returns\/([^/]+)\/status$/)
+  if (method === 'PUT' && retStatus) {
+    const row = find('returns', retStatus[1])
+    if (!row || !b.status) return null
+    row.status = b.status
+    return { success: true }
+  }
+  const ret = path.match(/^\/returns\/([^/]+)$/)
+  if (ret && method === 'PUT') {
+    const row = find('returns', ret[1])
+    if (!row) return null
+    Object.assign(row, returnToRow(b))
+    return { success: true }
+  }
+
+  return null
+}
+
+// ── Capture, in the demo ─────────────────────────────────────────────────────
+//
+// The camera's answer used to be a bare "נקלט בהצלחה" with nothing behind it —
+// so the one flow the employee runs most often taught her that a photo vanishes.
+// The demo has no model to read the photo, so the row it files says so: a
+// placeholder number and no figures, exactly what a hand would have to complete.
+// The image itself is NOT kept — a photo is megabytes, and the session store
+// that carries the demo across a role switch holds a few.
+
+export function demoCapture(input: { docType: string; supplierId?: string; deliveryNoteId?: string; capturedBy?: string }): Row {
+  const stamp = nowIso()
+  const today = todayIso()
+  const n = String(Date.now()).slice(-4)
+  const docUrl = String((demoTables.invoices ?? []).find(i => i.storage_url)?.storage_url ?? '')
+  const by = demoAuthor().name
+
+  // Into an existing delivery row (the goods page's "צילום תעודת המשלוח").
+  if (input.deliveryNoteId) {
+    const note = find('delivery_notes', input.deliveryNoteId)
+    if (note) {
+      if (!note.note_number) note.note_number = `צילום-${n}`
+      note.storage_url = note.storage_url || docUrl
+      return { ok: true, outcome: 'attached', docType: input.docType, captureId: `demo-${n}`, deliveryNoteId: note.id }
+    }
+  }
+
+  // Which supplier: the card it was taken from, else the newest invoice's —
+  // the demo cannot read a name off the photo.
+  const sid = input.supplierId
+    || String((demoTables.invoices ?? []).slice().sort((a, b) => String(b.invoice_date ?? '').localeCompare(String(a.invoice_date ?? '')))[0]?.supplier_id ?? '')
+  const supplierName = String(find('suppliers', sid)?.name ?? '')
+
+  if (input.docType === 'delivery_note') {
+    const row: Row = {
+      id: `dn_${Date.now()}`, supplier_id: sid, supplier_name: supplierName, date: today,
+      amount: null, status: 'pending', invoice_id: null, drive_file_link: null, storage_url: docUrl,
+      note_number: `צילום-${n}`, stage: 'awaiting_invoice', intake_source: 'photo',
+      captured_by: by, created_at: stamp, line_items: '',
+    }
+    demoTables.delivery_notes?.unshift(row)
+    return { ok: true, outcome: 'created', docType: 'delivery_note', captureId: `demo-${n}`, deliveryNoteId: row.id, noteNumber: row.note_number, supplierName }
+  }
+  if (input.docType === 'return_doc') {
+    const row: Row = {
+      id: `ret_${Date.now()}`, supplier_id: sid, date: today, amount: 0, reason: 'מסמך שצולם',
+      detail: '', invoice_id: null, status: 'בטיפול', employee_id: null, created_by: by,
+      drive_file_link: docUrl, supplier_credit_note_number: null, supplier_credit_note_date: null,
+      supplier_credit_note_amount: null, created_at: stamp,
+    }
+    demoTables.returns?.unshift(row)
+    return { ok: true, outcome: 'created', docType: 'return_doc', captureId: `demo-${n}`, supplierName }
+  }
+  if (input.docType === 'statement') {
+    const row: Row = {
+      id: `stmt_${Date.now()}`, supplier_id: sid, month: today.slice(0, 7), our_balance: 0,
+      vendor_balance: 0, diff: 0, status: 'pending', uploaded_at: stamp, storage_url: docUrl,
+    }
+    demoTables.vendor_statements?.unshift(row)
+    return { ok: true, outcome: 'created', docType: 'statement', captureId: `demo-${n}`, supplierName }
+  }
+  // Invoice. No amounts: nothing read them, and a figure the demo made up would
+  // be read as one the system extracted.
+  const row: Row = {
+    id: `inv_${Date.now()}`, invoice_number: `צילום-${n}`, invoice_date: today, received_at: stamp,
+    created_at: stamp, total_amount: 0, amount_before_vat: 0, vat_amount: 0,
+    supplier_id: sid, supplier_name: supplierName, category: '', status: '', is_duplicate: false,
+    has_error: false, awaiting_approval: false, ledger_approved_at: null, notes: '',
+    storage_url: docUrl, drive_file_link: docUrl, sender_name: by, email_sender: '',
+    ai_confidence: 'low',
+  }
+  demoTables.invoices?.unshift(row)
+  return { ok: true, outcome: 'created', docType: 'invoice', captureId: `demo-${n}`, invoiceId: row.id, invoiceNumber: row.invoice_number, supplierName }
 }

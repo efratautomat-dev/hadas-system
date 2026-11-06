@@ -80,7 +80,7 @@ export function useSuppliersWithNotes(): Set<string> {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void load() }, [load])
   useEffect(
-    () => subscribe(['supplier_notes', 'suppliers', 'invoices', 'payments', 'returns', 'statements', 'delivery_notes'], load),
+    () => subscribe(['supplier_notes', 'suppliers', 'invoices', 'payments', 'returns', 'statements', 'delivery_notes', 'record_notes'], load),
     [load],
   )
 
