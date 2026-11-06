@@ -10,7 +10,7 @@ import { newestFirst, enteredAt } from '../../lib/recency'
 import { STATUS } from '../../theme/status'
 import { fmtILS } from '../../utils/pdf/pdfConfig'
 import type { Invoice, DeliveryNote } from '../../data/mockData'
-import { isWaitingCustomerOrder, type Order, type CustomerStatus } from '../../hooks/useOrders'
+import { isWaitingCustomerOrder, isOnTheWay, hasArrived, type Order, type CustomerStatus } from '../../hooks/useOrders'
 import { LikeButton } from '../employee/UpcomingOrders'
 import type { ReturnEntry } from '../../hooks/useReturns'
 
@@ -248,9 +248,9 @@ export default function SupplierTabs(p: SupplierTabsProps) {
   const invById = new Map(p.invoices.map(i => [i.id, i]))
   const live = p.orders.filter(o => !o.cancelledAt)
   const supplierOrders = live.filter(o => !o.carriedBy)
-  const openOrders = supplierOrders.filter(o => o.status !== 'order_arrived')
+  const openOrders = supplierOrders.filter(isOnTheWay)
     .sort((a, b) => (b.isoDate || '').localeCompare(a.isoDate || ''))
-  const arrivedOrders = supplierOrders.filter(o => o.status === 'order_arrived')
+  const arrivedOrders = supplierOrders.filter(hasArrived)
     .sort((a, b) => (b.arrivedAt || b.isoDate || '').localeCompare(a.arrivedAt || a.isoDate || ''))
   const customerOrders = p.orders.filter(o => !!o.customerName)
   const waitingCustomers = customerOrders.filter(isWaitingCustomerOrder).length
@@ -443,7 +443,7 @@ export default function SupplierTabs(p: SupplierTabsProps) {
                   `הוזמן ${o.date}`, o.expectedDate && `צפי ${o.expectedDate}`,
                   riders.length > 0 && `עבור ${riders.map(c => c.customerName).join(', ')}`,
                 ].filter(Boolean).join(' · ')}
-                badge={o.status !== 'order_arrived' && p.onArriveOrder
+                badge={isOnTheWay(o) && p.onArriveOrder
                   ? <LikeButton onClick={() => p.onArriveOrder!(o.id)} />
                   : o.arrivedAt ? <span style={{ fontSize: '12px', color: '#6B7280' }}>הגיעה {shortIso(o.arrivedAt)}</span> : undefined}
               >
@@ -462,6 +462,7 @@ export default function SupplierTabs(p: SupplierTabsProps) {
         <CustomerOrdersBook
           orders={customerOrders}
           hideSupplier
+          focusId={openKey?.startsWith('ord:') ? openKey.slice(4) : null}
           onOpen={p.onOpenDelivery}
           onSetStatus={p.onSetCustomerStatus}
           onCancel={p.onCancelOrder}

@@ -26,7 +26,7 @@ type Mode = 'choose' | 'photo' | 'sheet' | 'manual'
 
 export default function GoodsIntake({
   suppliers, lockedSupplier, capturedBy, onClose, onCreate, onOpenDelivery,
-  inline = false, adoptNoteId,
+  inline = false, adoptNoteId, onSaved,
 }: {
   suppliers: { id: string; name: string; hp?: string }[]
   lockedSupplier?: { id: string; name: string }
@@ -48,6 +48,12 @@ export default function GoodsIntake({
   /** Passed to the photo door: a note already on file opens instead of filing. */
   onOpenDelivery?: (deliveryNoteId: string) => void
   onClose: () => void
+  /**
+   * After something was actually RECORDED (typed, sheet, or a photo attached) —
+   * never on cancel. The orders screen marks its order arrived here, so closing
+   * the form without saving leaves the order on its way (05.11).
+   */
+  onSaved?: () => void | Promise<void>
   onCreate: (draft: {
     supplierId: string; supplierName: string
     isoDate: string; lineItems: string; noteNumber?: string
@@ -115,6 +121,7 @@ export default function GoodsIntake({
         setChoice({ candidates: res.candidates ?? [], draft })
         return
       }
+      await onSaved?.()
       onClose()
     } catch (e) {
       // A failed save used to be COMPLETELY silent here: the hook logged, set its
@@ -259,7 +266,7 @@ export default function GoodsIntake({
               capturedBy={capturedBy}
               onOpenDelivery={onOpenDelivery}
               attachToNoteId={adoptNoteId}
-              onAttached={onClose}
+              onAttached={async () => { await onSaved?.(); onClose() }}
             />
           </div>
         )}

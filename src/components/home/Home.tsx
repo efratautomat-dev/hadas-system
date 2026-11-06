@@ -81,6 +81,8 @@ export interface HomeProps {
   onOpenInvoiceDuplicate:         (id: string) => void
   onOpenInvoiceByGmailMessageId?: (msgId: string) => void
   onOpenSupplier:                 (id: string) => void
+  /** A customer's order, open in its supplier's card (customers tab, that row). */
+  onOpenCustomerOrder?:           (o: { id: string; supplierId: string }) => void
   onOpenSupplierByName?:          (name: string) => void
   onOpenReturn?:                  (id: string) => void
   onOpenStatement:                (id: string) => void
@@ -167,6 +169,8 @@ export default function Home(props: HomeProps) {
   )
   const due       = scope.payments   ? dueSoon(payments, today) : []
   const customers = scope.deliveries ? customersWaiting(orders, today) : []
+  const openCustomer = (o: { id: string; supplierId: string }) =>
+    props.onOpenCustomerOrder ? props.onOpenCustomerOrder(o) : onOpenSupplier(o.supplierId)
   const flow      = scope.deliveries ? flowCounts(deliveries) : []
   // A note whose record sits on a screen outside the tier cannot be opened, so it
   // is not offered — the same rule as every other pointer on this screen.
@@ -406,8 +410,11 @@ export default function Home(props: HomeProps) {
             <Block title="לקוחות שמחכות" count={String(customers.length)}>
               {customers.map(({ order: o, state, days }) => (
                 <div key={o.id} role="button" tabIndex={0}
-                  onClick={() => o.deliveryNoteId ? onOpenDeliveryNote(o.deliveryNoteId) : onPageChange('deliveries')}
-                  onKeyDown={e => { if (e.key === 'Enter') { if (o.deliveryNoteId) onOpenDeliveryNote(o.deliveryNoteId); else onPageChange('deliveries') } }}
+                  // The customer, not a delivery note: she is calling a person, and the
+                  // person's order (phone, what was ordered, "נמסרה הודעה") is on the
+                  // supplier's customers tab (05.11).
+                  onClick={() => openCustomer(o)}
+                  onKeyDown={e => { if (e.key === 'Enter') openCustomer(o) }}
                   className="px-4 py-3 grid gap-1 cursor-pointer" style={{ borderTop: '1px solid #F5F5F7' }} {...rowHover}
                 >
                   <div className="flex items-center gap-2">

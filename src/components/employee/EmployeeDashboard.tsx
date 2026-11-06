@@ -5,7 +5,8 @@ import GlobalSearch, { type SearchTarget } from '../GlobalSearch'
 import { useSearchHotkey } from '../../lib/searchHotkey'
 import CaptureDocument from '../CaptureDocument'
 import OrderForm from '../pipeline/OrderForm'
-import { useOrders, upcomingOrders, type ArrivalCandidate } from '../../hooks/useOrders'
+import { useOrders, upcomingOrders } from '../../hooks/useOrders'
+import { useArrival } from '../../hooks/useArrival'
 import ArrivalChoice from '../pipeline/ArrivalChoice'
 import DeliveryPage from '../pipeline/DeliveryPage'
 import SupplierPicker from '../pipeline/SupplierPicker'
@@ -58,11 +59,6 @@ interface Props {
 export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
   const { data: suppliers } = useSuppliers()
   const { data: orders, markArrived, setCustomerStatus, create: createOrder } = useOrders()
-  // The employee hits this more often than the manager does: the note is almost
-  // always already in the inbox by the time the goods reach the counter.
-  const [arrival, setArrival] = useState<
-    { orderId: string; partial: boolean; candidates: ArrivalCandidate[] } | null
-  >(null)
 
   // The SAME panel the manager opens. The role difference is which props are
   // passed, not which component renders: no onDismantle here, and the amounts are
@@ -115,37 +111,38 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
   const [reassign, setReassign] = useState<string | null>(null)
   const openNote = allNotes.find(n => n.id === openNoteId)
 
-  const arrive = async (id: string, partial: boolean, choice?: { adopt?: string; forceNew?: boolean }) => {
-    const res = await markArrived(id, partial, choice)
-    if (res.needsChoice) { setArrival({ orderId: id, partial, candidates: res.candidates ?? [] }); return }
-    setArrival(null)
-    // Same as the manager's board: arrival opens the chain rather than leaving the
-    // employee to go looking for what the order became.
-    if (res.deliveryNoteId) { await reloadNotes(); setOpenNoteId(res.deliveryNoteId) }
-  }
+  // DEMO (03.11): the upcoming supplier orders sit in the action row, folded by default.
+  const [upcomingOpen, setUpcomingOpen] = useState(false)
+  const scrollToCard = useRef(false)
+  const supplierCardRef = useRef<HTMLDivElement | null>(null)
   // The 👍 on a supplier order (owner, 05.11 §20): marks it arrived AND opens
   // that order inside its supplier — orders tab, row open — the same from the
-  // home list and from inside the card. From there she sees whether a document
-  // came, writes a note, records goods by hand, sees the customer's order. A
-  // supplier with deliveries already waiting stops first to ask which one it was.
-  const likeArrived = async (id: string) => {
-    const res = await markArrived(id, false)
-    if (res.needsChoice) { setArrival({ orderId: id, partial: false, candidates: res.candidates ?? [] }); return }
+  // home list, from inside the card, and after answering "which delivery was it?"
+  // (that answer used to land on the delivery page instead). The question and the
+  // marking are one hook shared with the manager's card.
+  const arrival = useArrival(markArrived, id => {
     const o = orders.find(x => x.id === id)
     const at = { tab: 'supplierOrders', openKey: `ord:${id}`, orderView: 'arrived' as const }
     if (o && o.supplierId !== navRef.current.supplierId) {
-      // From the home list: the list folds away and the card takes the screen.
+      // From the home list: the list folds away and the card takes the screen —
+      // scrolled to the card itself, not the top of the page (on a phone the top
+      // is the action row, and the card was a long scroll below it).
       setUpcomingOpen(false)
+      scrollToCard.current = true
       openSupplier(o.supplierId, at)
-      window.scrollTo({ top: 0 })
     } else replace(at)
-  }
+  })
+  const likeArrived = (id: string) => arrival.arrive(id)
   const selectedSupplierId = nav.supplierId
+  // After a 👍 from the home list: bring the opened card into view once it renders.
+  useEffect(() => {
+    if (!scrollToCard.current || !selectedSupplierId) return
+    scrollToCard.current = false
+    supplierCardRef.current?.scrollIntoView({ block: 'start' })
+  }, [selectedSupplierId])
   const showCapture = nav.capture
   const setShowCapture = (open: boolean) => { if (open) push({ capture: true }); else back() }
   const [newCustomerOrder, setNewCustomerOrder] = useState(false)
-  // DEMO (03.11): the upcoming supplier orders sit in the action row, folded by default.
-  const [upcomingOpen, setUpcomingOpen] = useState(false)
 
 
   const selectedSupplier = suppliers.find(s => s.id === selectedSupplierId) ?? null
@@ -388,7 +385,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
 
         {/* Scoped supplier view, or empty hint */}
         {selectedSupplier ? (
-          <div className="space-y-4">
+          <div className="space-y-4" ref={supplierCardRef} style={{ scrollMarginTop: 72 }}>
             <button
               onClick={backToSearch}
               className="flex items-center gap-1.5 font-medium transition-colors"
@@ -444,13 +441,13 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
       )}
 
 
-      {arrival && (
+      {arrival.pending && (
         <ArrivalChoice
-          supplierName={orders.find(o => o.id === arrival.orderId)?.supplierName ?? ''}
-          candidates={arrival.candidates}
-          onClose={() => setArrival(null)}
-          onPick={async id => { await arrive(arrival.orderId, arrival.partial, { adopt: id }) }}
-          onNew={async () => { await arrive(arrival.orderId, arrival.partial, { forceNew: true }) }}
+          supplierName={orders.find(o => o.id === arrival.pending!.orderId)?.supplierName ?? ''}
+          candidates={arrival.pending.candidates}
+          onClose={arrival.dismiss}
+          onPick={arrival.pick}
+          onNew={arrival.fresh}
         />
       )}
     </div>

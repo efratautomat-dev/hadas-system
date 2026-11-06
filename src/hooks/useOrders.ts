@@ -28,7 +28,15 @@ export interface ArrivalCandidate {
    *  order opened are answered differently, and the question is unanswerable
    *  without knowing which one you are looking at. */
   intake_source?: string | null
+  /** `awaiting_goods` = the row an ORDER opened and goods have not reached yet. */
+  stage?: string | null
+  /** When the row is an order's own: what was ordered (text only — never a figure). */
+  order_description?: string | null
 }
+
+/** Is this candidate an order still waiting for goods, rather than a supplier's note? */
+export const isOrderCandidate = (c: ArrivalCandidate) =>
+  c.intake_source === 'order' || c.stage === 'awaiting_goods'
 
 export interface Order {
   id: string
@@ -74,8 +82,22 @@ export const isWaitingCustomerOrder = (o: Order) =>
   !!o.customerName && !o.cancelledAt && o.customerStatus !== 'customer_delivered'
 
 /** Supplier orders still on their way — the employee's "upcoming" list and its count. */
-export const upcomingOrders = (orders: Order[]) =>
-  orders.filter(o => !o.cancelledAt && !o.carriedBy && o.status !== 'order_arrived')
+export const upcomingOrders = (orders: Order[]) => orders.filter(isOnTheWay)
+
+/** Goods for this row are here. `order_partial` IS the part that arrived — its own
+ *  row ("הגיע: …"); the rest stays on the original order, which is still on its way. */
+export const hasArrived = (o: Order) => o.status === 'order_arrived' || o.status === 'order_partial'
+
+/**
+ * Still coming from the supplier — the ONE rule behind "בדרך", the employee's
+ * upcoming list and the orders screen (05.11). Not here: a customer's request
+ * nobody has ordered from the supplier yet (it waits in the customers book, and a
+ * 👍 beside it claimed goods were on the way), and the arrived part of a partial
+ * delivery (it read as a second open order).
+ */
+export const isOnTheWay = (o: Order) =>
+  !o.cancelledAt && !o.carriedBy && !hasArrived(o)
+  && !(o.customerName && (o.customerStatus ?? 'customer_waiting') === 'customer_waiting')
 
 export function useOrders() {
   const [data, setData]       = useState<Order[]>([])

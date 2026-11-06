@@ -3,7 +3,7 @@ import { RecordNotesThread } from '../shared/RecordNotesThread'
 import { DateField } from '../ui/form'
 import { Phone, User, Check, Ban, Pencil, ChevronDown } from 'lucide-react'
 import { StatusBadge } from '../StatusBadge'
-import type { Order } from '../../hooks/useOrders'
+import { hasArrived, type Order } from '../../hooks/useOrders'
 import { CUSTOMER_STATUS_FLOW, CUSTOMER_STATUS_LABEL, type CustomerStatus } from '../../lib/customerStatus'
 
 // ── מחברת ההזמנות ────────────────────────────────────────────────────────────
@@ -56,6 +56,8 @@ export interface CustomerOrdersBookProps {
   onUpdate?: (orderId: string, body: { description: string; customerName: string; customerPhone: string; expectedDate: string }) => Promise<void>
   /** Inside a supplier's card the supplier name on every line is noise. */
   hideSupplier?: boolean
+  /** Open on this order — its bucket chosen, its line open (home "לקוחות שמחכות", search). */
+  focusId?: string | null
 }
 
 // The 31.10 notebook: three buckets, inline edit, a note thread per entry.
@@ -80,7 +82,7 @@ function toIso(display: string): string {
   return m ? `${m[3]}-${m[2]}-${m[1]}` : ''
 }
 
-function BucketBook({ orders, onOpen, onSetStatus, onCancel, onUncancel, onUpdate, hideSupplier }: CustomerOrdersBookProps) {
+function BucketBook({ orders, onOpen, onSetStatus, onCancel, onUncancel, onUpdate, hideSupplier, focusId }: CustomerOrdersBookProps) {
   const all = orders
     .filter(o => !!o.customerName)
     .sort((a, b) => (b.isoDate || '').localeCompare(a.isoDate || ''))
@@ -88,6 +90,15 @@ function BucketBook({ orders, onOpen, onSetStatus, onCancel, onUncancel, onUpdat
     o.cancelledAt ? 'cancelled' : o.customerStatus === 'customer_delivered' ? 'delivered' : 'active'
   const [bucket, setBucket] = useState<Bucket>('active')
   const [openId, setOpenId] = useState<string | null>(null)
+  // Land on the asked-for order once it is loaded — the orders usually arrive
+  // after the first render, so this is adjusted during render, not on mount.
+  const [focusDone, setFocusDone] = useState<string | null>(null)
+  const focused = focusId && focusId !== focusDone ? all.find(o => o.id === focusId) : undefined
+  if (focused) {
+    setFocusDone(focused.id)
+    setBucket(bucketOf(focused))
+    setOpenId(focused.id)
+  }
   const shown = all.filter(o => bucketOf(o) === bucket)
 
   const chips: [Bucket, string][] = [['active', 'פעילות'], ['delivered', 'נמסרו'], ['cancelled', 'לא רלוונטיות']]
@@ -193,10 +204,16 @@ function BucketRow({ order: o, open, onToggle, hideSupplier, onOpen, onSetStatus
             <User className="w-3.5 h-3.5" style={{ color: 'var(--brand-primary)', flex: 'none' }} />
             {o.customerName}
             {o.customerPhone && (
-              <span className="inline-flex items-center gap-1" style={{ fontSize: '12.5px', color: '#6B6E73', fontWeight: 400 }}>
-                <Phone className="w-3 h-3" style={{ color: '#9CA3AF' }} />
+              // Tap to call — on the tablet and the phone that is the whole point of
+              // the number. It stays plain, readable text for a desk without a dialler.
+              <a href={`tel:${o.customerPhone.replace(/[^\d+]/g, '')}`}
+                onClick={e => e.stopPropagation()}
+                onKeyDown={e => e.stopPropagation()}
+                className="inline-flex items-center gap-1"
+                style={{ fontSize: '12.5px', color: 'var(--brand-primary)', fontWeight: 600, textDecoration: 'underline', minHeight: 32 }}>
+                <Phone className="w-3 h-3" />
                 <span dir="ltr">{o.customerPhone}</span>
-              </span>
+              </a>
             )}
           </p>
           <p style={{
@@ -243,7 +260,9 @@ function BucketRow({ order: o, open, onToggle, hideSupplier, onOpen, onSetStatus
                 <Ban className="w-4 h-4 inline ml-1" />לא רלוונטית
               </button>
             )}
-            {o.deliveryNoteId && onOpen && (
+            {/* Only once goods came — before that the row is the order's own empty
+                shell, and the button opened a "delivery note" with nothing in it. */}
+            {o.deliveryNoteId && hasArrived(o) && onOpen && (
               <button type="button" style={btn()} onClick={() => onOpen(o.deliveryNoteId!)}>לתעודת המשלוח ←</button>
             )}
           </div>

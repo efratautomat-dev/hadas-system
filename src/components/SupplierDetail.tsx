@@ -18,6 +18,8 @@ import { useDeliveryLinks } from '../hooks/useDeliveryLinks'
 import { useOrders } from '../hooks/useOrders'
 import OrderForm from './pipeline/OrderForm'
 import GoodsIntake from './pipeline/GoodsIntake'
+import ArrivalChoice from './pipeline/ArrivalChoice'
+import { useArrival } from '../hooks/useArrival'
 import { usePayments } from '../hooks/usePayments'
 import { useDeliveryNotes } from '../hooks/useDeliveryNotes'
 import { useReturns } from '../hooks/useReturns'
@@ -185,11 +187,13 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
     initialOpenKey ? { key: initialOpenKey, view: initialOrderView ?? 'open' } : null,
   )
   useEffect(() => { onTabChange?.(tab) }, [tab, onTabChange])
-  const arriveAndOpen = async (orderId: string) => {
-    await markArrived(orderId, false)
+  // Same hook as the employee: a supplier with a row already waiting asks
+  // "which delivery was it?" before marking — this card used to skip the question
+  // and the 👍 silently did nothing there.
+  const arrival = useArrival(markArrived, orderId => {
     setTab('supplierOrders')
     setFocus({ key: `ord:${orderId}`, view: 'arrived' })
-  }
+  })
   // "שולם" on each invoice row — the same cell as the invoices screen (§12).
   const paidMarks = usePaidMarks()
   const [returnOpen, setReturnOpen] = useState(false)
@@ -517,7 +521,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
         onOpenInvoice={inv => onOpenInvoice?.(inv.id)}
         invoiceExtra={inv => <PaidCell invoice={inv} marks={paidMarks} compact />}
         onOpenDelivery={onOpenDelivery}
-        onArriveOrder={id => { void arriveAndOpen(id) }}
+        onArriveOrder={id => { void arrival.arrive(id) }}
         onOpenDoc={(link, path) => { void openDoc(link, path) }}
         onIntake={() => setIntake(true)}
         onNewOrder={() => setNewOrder(true)}
@@ -741,6 +745,16 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
         </div>
       )}
 
+
+      {arrival.pending && (
+        <ArrivalChoice
+          supplierName={supplier.name}
+          candidates={arrival.pending.candidates}
+          onClose={arrival.dismiss}
+          onPick={arrival.pick}
+          onNew={arrival.fresh}
+        />
+      )}
 
       {intake && (
         <GoodsIntake

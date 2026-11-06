@@ -324,16 +324,23 @@ export function customersWaiting(orders: Order[], today: string): CustomerWait[]
 
 // ── The pipeline at a glance ─────────────────────────────────────────────────
 
-// Same words and the same functional colours as the stage badge (StatusBadge), so
-// a segment here and a row on the goods screen cannot be told apart.
+// One segment per thing she would do about it. `awaiting_goods` holds TWO kinds
+// of row: an order's own row (goods on their way — nothing wrong) and the shell
+// an invoice opened before any goods came (that one IS "חשבונית ללא סחורה").
+// Counting both under the invoice's words called every ordinary order a missing
+// delivery (05.11), so they are split by the door the row came through.
 export const FLOW_STAGES = [
-  { stage: 'awaiting_goods',    label: 'חשבונית ללא סחורה', color: SEMANTIC.mismatch.fg },
-  { stage: 'awaiting_invoice',  label: 'ממתין לחשבונית',    color: SEMANTIC.new.fg },
-  { stage: 'awaiting_approval', label: 'ממתין לאישור',      color: SEMANTIC.in_progress.fg },
+  { stage: 'awaiting_goods:order', label: 'הזמנה בדרך',        color: SEMANTIC.neutral.fg },
+  { stage: 'awaiting_goods',       label: 'חשבונית ללא סחורה', color: SEMANTIC.mismatch.fg },
+  { stage: 'awaiting_invoice',     label: 'ממתין לחשבונית',    color: SEMANTIC.new.fg },
+  { stage: 'awaiting_approval',    label: 'ממתין לאישור',      color: SEMANTIC.in_progress.fg },
 ] as const
+
+const flowKey = (d: DeliveryNote) =>
+  d.stage === 'awaiting_goods' && d.intakeSource === 'order' ? 'awaiting_goods:order' : d.stage
 
 export function flowCounts(deliveries: DeliveryNote[]): { stage: string; label: string; color: string; count: number }[] {
   return FLOW_STAGES
-    .map(s => ({ ...s, count: deliveries.filter(d => d.stage === s.stage).length }))
+    .map(s => ({ ...s, count: deliveries.filter(d => flowKey(d) === s.stage).length }))
     .filter(s => s.count > 0)
 }

@@ -13,7 +13,7 @@ import CustomerOrdersBook from '../pipeline/CustomerOrdersBook'
 import DeliveryNotePopup from './DeliveryNotePopup'
 import { useNoteMatching } from './useNoteMatching'
 import { useNarrow } from '../useNarrow'
-import type { ArrivalCandidate, Order } from '../../hooks/useOrders'
+import { isOnTheWay, type ArrivalCandidate, type Order } from '../../hooks/useOrders'
 
 // ── הזמנות וסחורה — one screen, three tabs (DEMO ONLY, 26.10.2026) ──────────
 //
@@ -40,13 +40,13 @@ export default function OrdersHub({ userEmail, initialNoteId = null, onOpenInvoi
   const narrow = useNarrow()
   const [openNote, setOpenNote] = useState<string | null>(initialNoteId)
   const [newOrder, setNewOrder] = useState(false)
-  const [intake, setIntake] = useState<null | { supplier?: { id: string; name: string }; adopt?: string }>(null)
+  const [intake, setIntake] = useState<null | { supplier?: { id: string; name: string }; adopt?: string; orderId?: string }>(null)
   const [arrival, setArrival] = useState<{ order: Order; candidates: ArrivalCandidate[] } | null>(null)
 
   const supplierOpts = suppliers.map(s => ({ id: s.id, name: s.name, hp: (s as { hp?: string }).hp }))
   const live = useMemo(() => orders.filter(o => !o.cancelledAt), [orders])
   const future = useMemo(() => live
-    .filter(o => o.status !== 'order_arrived' && !o.carriedBy)
+    .filter(isOnTheWay)
     .sort((a, b) => (b.isoDate || '').localeCompare(a.isoDate || '')), [live])
   const riders = (o: Order) => live.filter(c => c.carriedBy === o.id)
   const received = useMemo(() => m.notes
@@ -58,6 +58,15 @@ export default function OrdersHub({ userEmail, initialNoteId = null, onOpenInvoi
 
   // "קליטת סחורה" on an order: the goods arrive INTO the row the order opened,
   // then the intake doors (photo / typing / handwritten sheet) record what came.
+  // The order is marked arrived only when something was SAVED (05.11): closing
+  // the form used to leave it "arrived" with nothing recorded. An order without
+  // its own row (older data) still takes the old path, which has to open one.
+  const startIntake = (o: Order) => {
+    const own = o.deliveryNoteId ? m.noteById.get(o.deliveryNoteId) : undefined
+    if (own && own.stage === 'awaiting_goods') {
+      setIntake({ supplier: { id: o.supplierId, name: o.supplierName }, adopt: own.id, orderId: o.id })
+    } else void arrive(o)
+  }
   const arrive = async (o: Order, choice?: { adopt?: string; forceNew?: boolean }) => {
     const res = await markArrived(o.id, false, choice)
     if (res.needsChoice) { setArrival({ order: o, candidates: res.candidates ?? [] }); return }
@@ -116,7 +125,7 @@ export default function OrdersHub({ userEmail, initialNoteId = null, onOpenInvoi
                   </div>
                 )}
                 <div className="flex gap-2 flex-wrap mt-3">
-                  {!hasGoods && <Button onClick={() => void arrive(o)}>קליטת סחורה</Button>}
+                  {!hasGoods && <Button onClick={() => startIntake(o)}>קליטת סחורה</Button>}
                   <Button variant="outline" disabled={!hasGoods}
                     title={hasGoods ? '' : 'הסחורה עוד לא הגיעה'}
                     onClick={() => note && setOpenNote(note.id)}>תעודת משלוח</Button>
@@ -160,7 +169,7 @@ export default function OrdersHub({ userEmail, initialNoteId = null, onOpenInvoi
                     </td>
                     <td className="px-3 py-3" style={td}>
                       <div className="flex gap-1.5 flex-wrap">
-                        {!hasGoods && <Button size="sm" onClick={() => void arrive(o)}>קליטת סחורה</Button>}
+                        {!hasGoods && <Button size="sm" onClick={() => startIntake(o)}>קליטת סחורה</Button>}
                         <Button size="sm" variant="outline" disabled={!hasGoods}
                           title={hasGoods ? '' : 'הסחורה עוד לא הגיעה'}
                           onClick={() => note && setOpenNote(note.id)}>תעודת משלוח</Button>
@@ -259,6 +268,10 @@ export default function OrdersHub({ userEmail, initialNoteId = null, onOpenInvoi
           adoptNoteId={intake.adopt}
           capturedBy={userEmail}
           onClose={() => setIntake(null)}
+          onSaved={intake.orderId && intake.adopt ? async () => {
+            const ord = orders.find(o => o.id === intake.orderId)
+            if (ord && ord.status !== 'order_arrived') await markArrived(ord.id, false, { adopt: intake.adopt })
+          } : undefined}
           onOpenDelivery={id => { setIntake(null); setOpenNote(id) }}
           onCreate={async d => {
             const res = await m.notesApi.create(d)

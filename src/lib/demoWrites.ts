@@ -307,6 +307,7 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
             id: String(n.id), note_number: n.note_number ?? null,
             date: n.date ?? null, supplier_name: n.supplier_name ?? null,
             intake_source: n.intake_source ?? null,
+            ...candidateExtra(n),
           })),
         } as unknown as Row
       }
@@ -332,14 +333,7 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
           })
           order.delivery_note_id = null
         } else {
-          order.status = 'order_arrived'
-          carryArrival(order)
-          order.arrived_at = nowIso()
-          // The one automatic step, and only forward.
-          if (order.customer_name && ['customer_waiting', 'customer_ordered', null, undefined]
-              .includes(order.customer_status as string | null)) {
-            order.customer_status = 'customer_arrived'
-          }
+          markOrderArrivedRow(order)
         }
         return { success: true, deliveryNoteId: ownRow }
       }
@@ -354,9 +348,7 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
             status: 'order_partial', arrived_at: nowIso(), delivery_note_id: adopted.id,
           })
         } else {
-          order.status = 'order_arrived'
-          carryArrival(order)
-          order.arrived_at = nowIso()
+          markOrderArrivedRow(order)
           order.delivery_note_id = adopted.id
         }
         return { success: true, deliveryNoteId: adopted.id }
@@ -394,9 +386,7 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
         delivery_note_id: note.id,
       })
     } else {
-      order.status = 'order_arrived'
-      carryArrival(order)
-      order.arrived_at = nowIso()
+      markOrderArrivedRow(order)
       order.delivery_note_id = note.id
     }
     return { success: true, deliveryNoteId: note.id }
@@ -537,6 +527,7 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
             id: String(n.id), note_number: n.note_number ?? null,
             date: n.date ?? null, supplier_name: n.supplier_name ?? null,
             intake_source: n.intake_source ?? null,
+            ...candidateExtra(n),
           })),
         } as unknown as Row
       }
@@ -565,6 +556,13 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
       // invoice, and sending it to "ממתין לאישור" asks for an approval against a
       // document nobody has. Mirrors the server: the link table decides.
       if (target.stage === 'awaiting_goods') {
+        // The goods were recorded INTO an order's row: that order has arrived.
+        // Before, it stayed "בדרך" with a 👍 beside goods already in the system.
+        for (const o of orders) {
+          if (String(o.delivery_note_id ?? '') === String(target.id) && !o.cancelled_at && o.status !== 'order_arrived') {
+            markOrderArrivedRow(o)
+          }
+        }
         const hasInvoice = links.some(l => String(l.delivery_note_id) === String(target.id))
           || !!target.invoice_id
         target.stage = hasInvoice ? 'awaiting_approval' : 'awaiting_invoice'
@@ -866,6 +864,31 @@ function applyPersonalWrite(method: string, path: string, b: Row): Row | null {
     return row
   }
   return null
+}
+
+/**
+ * An arrival candidate that is an ORDER's own row says so, and names what was
+ * ordered (text only), so the question reads "is it this order?" — not "is it a
+ * delivery note waiting for an invoice?". The server must answer the same (step ג).
+ */
+function candidateExtra(n: Row): Row {
+  const owner = (demoTables.orders ?? []).find(o => String(o.delivery_note_id ?? '') === String(n.id) && !o.cancelled_at)
+  return {
+    stage: n.stage ?? null,
+    order_description: owner && (n.intake_source === 'order' || n.stage === 'awaiting_goods') ? String(owner.description ?? '') : null,
+  }
+}
+
+/** One arrival, one place: status, date, the customer's forward step, and the riders. */
+function markOrderArrivedRow(order: Row) {
+  order.status = 'order_arrived'
+  order.arrived_at = nowIso()
+  // The one automatic step, and only forward.
+  if (order.customer_name && ['customer_waiting', 'customer_ordered', null, undefined]
+      .includes(order.customer_status as string | null)) {
+    order.customer_status = 'customer_arrived'
+  }
+  carryArrival(order)
 }
 
 /** A carrying order arrived: the customer orders riding on it arrived too. */

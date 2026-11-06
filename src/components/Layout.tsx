@@ -357,6 +357,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
       onOpenInvoiceDuplicate={(id)       => pushNav({ page: 'invoices',  invoiceDuplicateId: id   })}
       onOpenInvoiceByGmailMessageId={handleOpenInvoiceByGmailMessageId}
       onOpenSupplier={(id)               => pushNav({ page: 'suppliers', supplierViewId:     id   })}
+      onOpenCustomerOrder={o => pushNav({ page: 'suppliers', supplierViewId: o.supplierId, supplierTab: 'customerOrders', supplierOpenKey: `ord:${o.id}` })}
       onOpenSupplierByName={(name)       => pushNav({ page: 'suppliers', supplierViewName:   name })}
       onOpenReturn={(id)                 => pushNav({ page: 'returns',   returnsEditId:      id   })}
       onOpenStatement={(id)              => pushNav({ page: 'reconciliation', statementViewId: id })}
