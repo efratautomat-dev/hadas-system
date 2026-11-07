@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Maximize2 } from 'lucide-react'
+import { useBackToClose } from '../../hooks/useBackToClose'
 
 // ── "מצב עבודה": the same content, the whole screen ──────────────────────────
 //
@@ -28,6 +29,8 @@ export function WorkMode({ open, onClose, title, children }: {
   title: string
   children: ReactNode
 }) {
+  // Back (the browser's, or the tablet's button) leaves work mode, not the screen.
+  useBackToClose(open, onClose)
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }

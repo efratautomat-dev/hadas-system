@@ -9,6 +9,7 @@ import { useOrders } from '../hooks/useOrders'
 import { useReturns } from '../hooks/useReturns'
 import { useOpenNotes } from '../hooks/useOpenNotes'
 import { tierAllows } from '../lib/tiers'
+import { useBackToClose } from '../hooks/useBackToClose'
 
 // ── חיפוש כללי (05.11, item 39) ──────────────────────────────────────────────
 //
@@ -60,10 +61,42 @@ function normNum(v: unknown): string {
   return normText(v).replace(/[\s\-/.]/g, '')
 }
 
-function matches(q: string, qNum: string, texts: unknown[], nums: unknown[] = []): boolean {
-  if (q && texts.some(t => normText(t).includes(q))) return true
-  if (qNum && nums.some(n => { const x = normNum(n); return !!x && x.includes(qNum) })) return true
-  return false
+// A query is read word by word, and EVERY word must match the record — so
+// "רימון 4471" finds that supplier's invoice and not every 4471. A word that
+// only names the kind of record ("חשבונית 2491", "תעודה 84120") is not searched
+// for; it narrows the results to that kind instead.
+const KIND_WORDS: Record<string, string> = {
+  'חשבונית': 'invoices', 'חשבוניות': 'invoices', 'חש': 'invoices',
+  'תעודה': 'deliveries', 'תעודת': 'deliveries', 'תעודות': 'deliveries', 'משלוח': 'deliveries', 'תמ': 'deliveries',
+  'הזמנה': 'orders', 'הזמנת': 'orders', 'הזמנות': 'orders', 'לקוחה': 'orders',
+  'תשלום': 'payments', 'תשלומים': 'payments',
+  'כרטסת': 'statements', 'כרטסות': 'statements',
+  'זיכוי': 'returns', 'חזרה': 'returns', 'זיכויים': 'returns', 'חזרות': 'returns',
+  'ספק': 'suppliers', 'ספקים': 'suppliers',
+}
+const FILLER = new Set(['מס', 'מספר', 'של', 'מ'])
+
+interface Query { words: string[]; kinds: Set<string> }
+function parseQuery(raw: string): Query {
+  const kinds = new Set<string>()
+  const words: string[] = []
+  for (const w of normText(raw).split(' ').filter(Boolean)) {
+    const bare = w.replace(/[.:,]+$/, '')
+    if (KIND_WORDS[bare]) kinds.add(KIND_WORDS[bare])
+    else if (!FILLER.has(bare)) words.push(w)
+  }
+  return { words, kinds }
+}
+
+function matches(q: Query, texts: unknown[], nums: unknown[] = []): boolean {
+  if (!q.words.length) return false
+  const T = texts.map(normText).filter(Boolean)
+  const N = nums.map(normNum).filter(Boolean)
+  return q.words.every(w => {
+    if (T.some(t => t.includes(w))) return true
+    const wn = normNum(w)
+    return /\d/.test(wn) && N.some(n => n.includes(wn))
+  })
 }
 
 const fmtILS = (n: number) => `₪${Math.round(Math.abs(n)).toLocaleString('he-IL')}`
@@ -90,6 +123,8 @@ export default function GlobalSearch({ mode = 'manager', onClose, onSelect }: {
   const { notes }            = useOpenNotes()
 
   useEffect(() => { inputRef.current?.focus() }, [])
+  // Back closes the search, not the screen behind it.
+  useBackToClose(true, onClose)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', onKey)
@@ -103,20 +138,20 @@ export default function GlobalSearch({ mode = 'manager', onClose, onSelect }: {
   }, [suppliers])
 
   const groups: Group[] = useMemo(() => {
-    const q = normText(query)
-    const qNum = normNum(query)
     // One character matches half the database; wait for two.
-    if (q.length < 2) return []
+    if (normText(query).length < 2) return []
+    const q = parseQuery(query)
     const out: Group[] = []
     const push = (g: Omit<Group, 'items'>, items: Result[]) => {
       if (!items.length) return
+      if (q.kinds.size && !q.kinds.has(g.id)) return
       if (!employee && !tierAllows(g.page)) return
       out.push({ ...g, items: items.slice(0, MAX_PER_GROUP) })
     }
 
     push({ id: 'suppliers', label: 'ספקים', Icon: Users, page: 'suppliers' },
       suppliers
-        .filter(s => matches(q, qNum,
+        .filter(s => matches(q,
           [s.name, ...(((s as { alt_names?: string[] }).alt_names) ?? []), (s as { contact?: string }).contact],
           [(s as { hp?: string }).hp]))
         .map(s => ({
@@ -128,7 +163,7 @@ export default function GlobalSearch({ mode = 'manager', onClose, onSelect }: {
 
     push({ id: 'invoices', label: 'חשבוניות', Icon: FileText, page: 'invoices' },
       invoices
-        .filter(i => matches(q, qNum, employee ? [] : [i.supplier], [i.invoiceNumber, i.id]))
+        .filter(i => matches(q, [i.supplier, supName.get(String(i.supplierId))], [i.invoiceNumber, i.id]))
         .map(i => ({
           key: `i:${i.id}`,
           title: i.invoiceNumber ? `חשבונית ${i.invoiceNumber}` : 'חשבונית ללא מספר',
@@ -138,7 +173,7 @@ export default function GlobalSearch({ mode = 'manager', onClose, onSelect }: {
 
     push({ id: 'deliveries', label: 'תעודות משלוח', Icon: ClipboardList, page: 'delivery-notes' },
       deliveries
-        .filter(d => matches(q, qNum, [], [d.noteNumber, d.id]))
+        .filter(d => matches(q, [d.supplierName, supName.get(String(d.supplierId))], [d.noteNumber, d.id]))
         .map(d => ({
           key: `d:${d.id}`,
           title: d.noteNumber ? `תעודה ${d.noteNumber}` : 'תעודה ללא מספר',
@@ -148,7 +183,7 @@ export default function GlobalSearch({ mode = 'manager', onClose, onSelect }: {
 
     push({ id: 'orders', label: 'הזמנות', Icon: Truck, page: 'deliveries' },
       orders
-        .filter(o => matches(q, qNum, [o.description, o.customerName], [o.customerPhone]))
+        .filter(o => matches(q, [o.description, o.customerName, o.supplierName], [o.customerPhone]))
         .map(o => ({
           key: `o:${o.id}`,
           title: o.customerName ? `${o.customerName} · ${o.description}` : o.description || 'הזמנה',
@@ -159,7 +194,7 @@ export default function GlobalSearch({ mode = 'manager', onClose, onSelect }: {
     if (!employee) {
       push({ id: 'payments', label: 'תשלומים', Icon: CreditCard, page: 'payments' },
         payments
-          .filter(p => matches(q, qNum, [p.notes], [p.ref, p.id]))
+          .filter(p => matches(q, [p.notes, p.supplier, supName.get(p.supplier_id)], [p.ref, p.id]))
           .map(p => ({
             key: `p:${p.id}`,
             title: `תשלום ${p.ref || p.type || ''}`.trim(),
@@ -169,7 +204,7 @@ export default function GlobalSearch({ mode = 'manager', onClose, onSelect }: {
 
       push({ id: 'statements', label: 'כרטסות', Icon: BookOpen, page: 'reconciliation' },
         statements
-          .filter(s => matches(q, qNum, [s.resolution_notes], [s.id]))
+          .filter(s => matches(q, [s.resolution_notes, s.supplier_name, supName.get(s.supplier_id)], [s.id]))
           .map(s => ({
             key: `st:${s.id}`,
             title: `כרטסת ${s.month || ''}`.trim(),
@@ -179,7 +214,7 @@ export default function GlobalSearch({ mode = 'manager', onClose, onSelect }: {
 
       push({ id: 'returns', label: 'חזרות וזיכויים', Icon: RotateCcw, page: 'returns' },
         returns
-          .filter(r => matches(q, qNum, [r.reason, r.detail], [r.supplierCreditNoteNumber, r.id]))
+          .filter(r => matches(q, [r.reason, r.detail, r.supplier], [r.supplierCreditNoteNumber, r.id]))
           .map(r => ({
             key: `r:${r.id}`,
             title: r.supplierCreditNoteNumber ? `זיכוי ${r.supplierCreditNoteNumber}` : (r.reason ? `חזרה · ${r.reason}` : 'חזרה'),
@@ -189,7 +224,7 @@ export default function GlobalSearch({ mode = 'manager', onClose, onSelect }: {
 
       push({ id: 'notes', label: 'הערות פתוחות', Icon: MessageSquare, page: 'suppliers' },
         notes
-          .filter(n => matches(q, '', [n.body]))
+          .filter(n => matches(q, [n.body, n.supplierName]))
           .filter(n => tierAllows(n.open.page))
           .map(n => ({
             key: `n:${n.key}`,

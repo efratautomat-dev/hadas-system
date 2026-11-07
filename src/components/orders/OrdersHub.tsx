@@ -5,6 +5,7 @@ import { useOrders } from '../../hooks/useOrders'
 import { useSuppliers } from '../../hooks/useSuppliers'
 import { useEmployees } from '../../hooks/useEmployees'
 import { intakeShort } from '../../lib/intakeSource'
+import { useBackToClose } from '../../hooks/useBackToClose'
 import { CUSTOMER_STATUS_LABEL } from '../../lib/customerStatus'
 import OrderForm from '../pipeline/OrderForm'
 import GoodsIntake from '../pipeline/GoodsIntake'
@@ -39,6 +40,7 @@ export default function OrdersHub({ userEmail, initialNoteId = null, onOpenInvoi
   const [tab, setTab] = useState<Tab>('future')
   const narrow = useNarrow()
   const [openNote, setOpenNote] = useState<string | null>(initialNoteId)
+  useBackToClose(!!openNote, () => setOpenNote(null))
   const [newOrder, setNewOrder] = useState(false)
   const [intake, setIntake] = useState<null | { supplier?: { id: string; name: string }; adopt?: string; orderId?: string }>(null)
   const [arrival, setArrival] = useState<{ order: Order; candidates: ArrivalCandidate[] } | null>(null)

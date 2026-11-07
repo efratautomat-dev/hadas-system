@@ -7,6 +7,7 @@ import { todayIso } from '../../lib/clock'
 import { fmtILS } from '../../utils/pdf/pdfConfig'
 import { STATUS } from '../../theme/status'
 import { DateField } from '../ui/form'
+import { useBackToClose } from '../../hooks/useBackToClose'
 import type { Invoice } from '../../data/mockData'
 
 // ── "שולם" — her mark, with a date (owner, 05.11 §12) ──────────────────────
@@ -84,6 +85,7 @@ export function MarkPaidDialog({ invoice, marks, onClose }: { invoice: Invoice; 
   const [pick, setPick] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  useBackToClose(true, onClose)
   // Esc closes from anywhere, not only while the backdrop has focus.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }

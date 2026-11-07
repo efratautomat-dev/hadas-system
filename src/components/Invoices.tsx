@@ -1171,6 +1171,8 @@ interface DupModal { invoice: Invoice; pair: Invoice }
 
 interface InvoicesProps {
   initialFilter?: Filter
+  /** Opened from a home tile: start on what the tile counted. */
+  initialPayFilter?: 'unpaid' | 'unmatched' | 'pre' | null
   // Alerts are passed down (Layout owns useAlerts) so invoice status can be
   // derived live from linked alerts without a second fetch.
   alerts?: Alert[]
@@ -1221,7 +1223,7 @@ const isoDay = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8
 const PRE_TRACKING_STRIPE = 'repeating-linear-gradient(135deg, #F5F3FF 0 10px, #FFFFFF 10px 20px)'
 
 function InvoicesScreen({
-  initialFilter = 'all', alerts = [], controlledSelectedId, initialDuplicateInvoiceId,
+  initialFilter = 'all', initialPayFilter = null, alerts = [], controlledSelectedId, initialDuplicateInvoiceId,
   onOpenInvoice, onCloseInvoice, onOpenSupplier, onOpenDelivery,
   onDuplicateResolved, onDuplicateDismissed, matching,
 }: InvoicesProps & { matching?: MatchingData }) {
@@ -1302,7 +1304,7 @@ function InvoicesScreen({
       ? unmatchedPayments(matching.payments.map(paymentRow), invoices.map(invoiceRow), matching.links, matching.startDate)
       : [],
     [invoices, matching])
-  const [payFilter, setPayFilter] = useState<'unpaid' | 'unmatched' | 'pre' | null>(null)
+  const [payFilter, setPayFilter] = useState<'unpaid' | 'unmatched' | 'pre' | null>(initialPayFilter)
   const [pickFor, setPickFor] = useState<PaymentDecision | null>(null)
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [linkBusy, setLinkBusy] = useState(false)

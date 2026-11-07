@@ -32,6 +32,8 @@ interface Props {
   /** The supplier card this was opened from. Used by the DEMO only, which has no
    *  reader to take the supplier off the photo (see captureDocument). */
   supplierId?: string
+  /** The employee's screen: no alerts screen to point her to. */
+  employee?: boolean
 }
 
 // UI offers four choices; חזרה and זיכוי both run the return_doc pathway (identical
@@ -66,7 +68,7 @@ function readAsDataUrl(file: File): Promise<string> {
 }
 
 export default function CaptureDocument({
-  capturedBy, onOpenDelivery, onOpenInvoice, attachToNoteId, onAttached, supplierId,
+  capturedBy, onOpenDelivery, onOpenInvoice, attachToNoteId, onAttached, supplierId, employee = false,
 }: Props) {
   // Attaching has exactly one meaning, so the type is not a question.
   const [selected, setSelected] = useState<TypeOption | null>(
@@ -319,7 +321,10 @@ export default function CaptureDocument({
                 : result.outcome === 'exists'
                 ? `תעודה ${result.noteNumber || ''} כבר נקלטה מהמייל — לא נוצרה שורה שנייה.`.replace('  ', ' ')
                 : result.outcome === 'alerted'
-                ? 'נשמר, אך נדרשת בדיקה ידנית — בדקי בהתראות.'
+                ? (employee
+                  // She has no alerts screen; the manager is the one who gets it.
+                  ? 'נשמר, אך נדרשת בדיקה ידנית — המנהלת קיבלה התראה.'
+                  : 'נשמר, אך נדרשת בדיקה ידנית — בדקי בהתראות.')
                 : 'הופעל אותו תהליך חילוץ והעלאה כמו במסמכים שמגיעים במייל.'}
             </p>
             {/* Two things she is TOLD rather than left to discover. Neither stops

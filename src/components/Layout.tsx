@@ -93,6 +93,8 @@ function ComingSoon({ page }: { page: string }) {
 
 interface NavEntry {
   page: string
+  /** A list opened from a home tile, already filtered to what the tile counted. */
+  listFilter?: string
   ledgerSupplierId?: string
   supplierViewId?: string
   supplierViewName?: string
@@ -195,7 +197,8 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     if (Object.entries(patch).every(([k, v]) => top[k as keyof NavEntry] === v)) return
     stack[stack.length - 1] = { ...top, ...patch }
     stackRef.current = stack
-    history.replaceState({ stack }, '')
+    // Keep whatever else the entry carries (an open window's Back token).
+    history.replaceState({ ...(history.state ?? {}), stack }, '')
   }
   // Leave a screen whose place lives in local state (the statement open on the
   // reconciliation screen, the supplier on the ledger): write that place into the
@@ -352,6 +355,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
       alerts={countOnly ? [] : alerts}
       alertsCount={countOnly ? newAlertsCount : undefined}
       onPageChange={handlePageChange}
+      onOpenList={(page, listFilter) => pushNav({ page, listFilter })}
       onMarkRead={handleMarkRead}
       onOpenInvoice={(id)                => pushNav({ page: 'invoices',  invoiceSelectedId:  id   })}
       onOpenInvoiceDuplicate={(id)       => pushNav({ page: 'invoices',  invoiceDuplicateId: id   })}
@@ -361,7 +365,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
       onOpenSupplierByName={(name)       => pushNav({ page: 'suppliers', supplierViewName:   name })}
       onOpenReturn={(id)                 => pushNav({ page: 'returns',   returnsEditId:      id   })}
       onOpenStatement={(id)              => pushNav({ page: 'reconciliation', statementViewId: id })}
-      onOpenDeliveryNote={(id)           => pushNav({ page: 'deliveries', deliverySelectedId: id })}
+      onOpenDeliveryNote={(id)           => pushNav({ page: 'delivery-notes', deliverySelectedId: id })}
       onOpenPayment={(id)                => pushNav({ page: 'payments',  paymentOpenId:      id   })}
       onCreateSupplierFromAlert={handleCreateSupplierFromAlert}
       onNavigate={handleOpenNoteRecord}
@@ -395,7 +399,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
         onOpenStatement={(id)              => pushNav({ page: 'reconciliation', statementViewId: id })}
         // Same nav intent the supplier card uses, so an alert and a supplier row
         // land on exactly the same page rather than on two versions of it.
-        onOpenDeliveryNote={(id)           => pushNav({ page: 'deliveries', deliverySelectedId: id })}
+        onOpenDeliveryNote={(id)           => pushNav({ page: 'delivery-notes', deliverySelectedId: id })}
         onPageChange={handlePageChange}
         savedScrollY={alertsScrollY.current}
         onScrollSave={(y) => { alertsScrollY.current = y }}
@@ -403,7 +407,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     )
     if (activePage === 'suppliers')      return (
       <Suppliers
-        onOpenDelivery={(id) => pushNav({ page: 'deliveries', deliverySelectedId: id })}
+        onOpenDelivery={(id) => pushNav({ page: 'delivery-notes', deliverySelectedId: id })}
         onViewPayments={(name) => pushNav({ page: 'payments', paymentsSupplierFilter: name })}
         controlledViewId={currentNav.supplierViewId ?? null}
         controlledViewName={currentNav.supplierViewName ?? null}
@@ -433,6 +437,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     if (activePage === 'invoices') return (
       <Invoices
         key="invoices"
+        initialPayFilter={currentNav.listFilter === 'unpaid' ? 'unpaid' : null}
         alerts={alerts}
         controlledSelectedId={currentNav.invoiceSelectedId ?? null}
         initialDuplicateInvoiceId={currentNav.invoiceDuplicateId ?? null}
@@ -453,7 +458,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
         onOpenInvoice={(id) => pushNav({ page: 'invoices-duplicates', invoiceSelectedId: id })}
         onCloseInvoice={goBack}
         onOpenSupplier={(id) => pushNav({ page: 'suppliers', supplierViewId: id })}
-        onOpenDelivery={(id) => pushNav({ page: 'deliveries', deliverySelectedId: id })}
+        onOpenDelivery={(id) => pushNav({ page: 'delivery-notes', deliverySelectedId: id })}
         onDuplicateResolved={handleDuplicateResolved}
         onDuplicateDismissed={goBack}
       />
@@ -481,8 +486,13 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     if (activePage === 'delivery-notes') return (
       <DeliveryNotesPage
         key={currentNav.deliverySelectedId ?? 'list'}
+        initialFilter={currentNav.listFilter === 'open' ? 'open' : 'all'}
         initialNoteId={currentNav.deliverySelectedId ?? null}
         onOpenInvoice={(id) => pushNav({ page: 'invoices', invoiceSelectedId: id })}
+        // Every entry point opens a note HERE (search, invoice, home, supplier
+        // card, duplicates, camera — 05.11), and closing it goes back to where
+        // she was rather than leaving her on a list she did not ask for.
+        onCloseInitial={currentNav.deliverySelectedId ? goBack : undefined}
       />
     )
     if (activePage === 'reconciliation') return <StatementReconciliation initialStatementId={currentNav.statementViewId ?? null} onOpenRow={openLedgerRow} />
@@ -496,7 +506,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
       // same ones <Alerts> already uses.
       <CaptureDocument
         capturedBy={userEmail}
-        onOpenDelivery={(id) => pushNav({ page: 'deliveries', deliverySelectedId: id })}
+        onOpenDelivery={(id) => pushNav({ page: 'delivery-notes', deliverySelectedId: id })}
         onOpenInvoice={(id) => pushNav({ page: 'invoices', invoiceSelectedId: id })}
       />
     )
@@ -626,7 +636,9 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
               </h2>
             )}
 
-            {countOnly ? <AlertsCountOnly count={newAlertsCount} compact /> : (
+            {/* The app shows the count once: the home screen carries the full line,
+                every other screen this compact one. */}
+            {countOnly ? (activePage === 'dashboard' ? null : <AlertsCountOnly count={newAlertsCount} compact />) : (
             <button
               onClick={() => handlePageChange('alerts')}
               className="relative rounded-xl flex items-center justify-center transition-colors flex-shrink-0"

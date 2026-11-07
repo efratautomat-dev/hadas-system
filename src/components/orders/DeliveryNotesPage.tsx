@@ -6,6 +6,7 @@ import DeliveryNotePopup from './DeliveryNotePopup'
 import { useNoteMatching } from './useNoteMatching'
 import { useNarrow } from '../useNarrow'
 import { daysBetween, todayIso } from '../../lib/clock'
+import { useBackToClose } from '../../hooks/useBackToClose'
 
 // ── תעודות משלוח — its own page, like invoices (DEMO ONLY, 26.10.2026) ──────
 //
@@ -20,15 +21,25 @@ import { daysBetween, todayIso } from '../../lib/clock'
 type Filter = 'all' | 'open' | 'pending' | 'ambiguous' | 'archive'
 const HAIRLINE = '#E2E4E9'
 
-export default function DeliveryNotesPage({ initialNoteId = null, onOpenInvoice }: {
+export default function DeliveryNotesPage({ initialNoteId = null, onOpenInvoice, onCloseInitial, initialFilter = 'all' }: {
   initialNoteId?: string | null
+  /** Opened from a home tile: start on what the tile counted. */
+  initialFilter?: Filter
   onOpenInvoice?: (invoiceId: string) => void
+  /** The note this page was opened FOR (search, invoice, home, supplier card…):
+   *  closing it returns to wherever she came from, not to this list. */
+  onCloseInitial?: () => void
 }) {
   const m = useNoteMatching()
   const { data: orders } = useOrders()
-  const [filter, setFilter] = useState<Filter>('all')
+  const [filter, setFilter] = useState<Filter>(initialFilter)
   const [q, setQ] = useState('')
   const [openId, setOpenId] = useState<string | null>(initialNoteId)
+  // The note she came here for is a history entry of its own (Layout's nav), so
+  // Back already leaves it; one opened from this list gets an entry from the hook.
+  const fromNav = openId != null && openId === initialNoteId && !!onCloseInitial
+  useBackToClose(!!openId && !fromNav, () => setOpenId(null))
+  const closeNote = () => { if (fromNav) onCloseInitial?.(); else setOpenId(null) }
   const narrow = useNarrow()
 
   // A row exists once goods came in or a note was filed — an order's own
@@ -174,7 +185,7 @@ export default function DeliveryNotesPage({ initialNoteId = null, onOpenInvoice 
       )}
 
       {openId && (
-        <DeliveryNotePopup noteId={openId} m={m} orders={orders} onClose={() => setOpenId(null)} onOpenInvoice={onOpenInvoice} />
+        <DeliveryNotePopup noteId={openId} m={m} orders={orders} onClose={closeNote} onOpenInvoice={onOpenInvoice} />
       )}
     </div>
   )
