@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import { getDemoRole, setDemoRole, ROLE_LABEL, type DemoRole } from '../lib/demoGate'
 import { currentTier, TIERS } from '../lib/tiers'
+import { demoHasChanges, resetDemo } from '../lib/demoPersist'
 
 // A small floating pill, rendered ONLY in the standalone demo build, that flips the
 // visitor between the manager view and the employee view without asking for the
@@ -21,7 +23,32 @@ export default function DemoRoleSwitcher() {
     window.location.reload()
   }
 
+  // What was done in this tab survives the switch (demoPersist.ts) — so the way
+  // back to the seeded story has to be one click away, beside the switch itself.
+  // Offered only once something changed; two clicks, because it erases.
+  const changed = demoHasChanges()
+  const [confirmReset, setConfirmReset] = useState(false)
+
   return (
+    <>
+    {changed && (
+      <button
+        onClick={() => (confirmReset ? resetDemo() : setConfirmReset(true))}
+        onBlur={() => setConfirmReset(false)}
+        title="מחיקת כל מה שנעשה בדמו בלשונית הזו וחזרה לנתוני ההתחלה"
+        style={{
+          position: 'fixed', left: '16px', bottom: '64px', zIndex: 9999,
+          padding: '7px 12px', borderRadius: '999px',
+          border: `1px solid ${confirmReset ? '#FCA5A5' : '#E2E4E9'}`,
+          background: confirmReset ? '#FEF2F2' : 'white',
+          color: confirmReset ? '#B91C1C' : '#6B7280',
+          boxShadow: '0 2px 12px rgba(0,0,0,0.10)', fontSize: '12px',
+          fontFamily: 'inherit', cursor: 'pointer', direction: 'rtl', minHeight: 36,
+        }}
+      >
+        {confirmReset ? 'למחוק הכול ולהתחיל מחדש?' : 'איפוס הדמו'}
+      </button>
+    )}
     <button
       onClick={swap}
       title={`מסלול ${tier.label} · ${tier.tagline} — לחצו למעבר לתצוגת ${ROLE_LABEL[other]}`}
@@ -62,5 +89,6 @@ export default function DemoRoleSwitcher() {
       </span>
       <span>מעבר לתצוגת {ROLE_LABEL[other]}</span>
     </button>
+    </>
   )
 }

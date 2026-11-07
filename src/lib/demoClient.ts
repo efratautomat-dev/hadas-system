@@ -12,6 +12,7 @@
 import { demoTables, demoUser } from '../data/demoData'
 import { getDemoRole } from './demoGate'
 import { demoHandledRows } from './demoWrites'
+import { hydrateDemoTables } from './demoPersist'
 import {
   deleteSettings,
   fileToDataUrl,
@@ -24,6 +25,9 @@ import {
 // Replay this session's settings writes (a logo the visitor uploaded) before any
 // hook reads the table.
 hydrateAppSettings()
+// …and this tab's earlier writes, so a role switch (which reloads) keeps what was
+// done on the other side. See demoPersist.ts.
+hydrateDemoTables()
 
 type Row = Record<string, unknown>
 

@@ -10,6 +10,7 @@ import HandwrittenSheet from './HandwrittenSheet'
 import ArrivalChoice from './ArrivalChoice'
 import type { ArrivalCandidate } from '../../hooks/useOrders'
 import { FormShell } from './FormShell'
+import { todayIso } from '../../lib/clock'
 
 // ── קליטת סחורה — one door, two ways in ──────────────────────────────────────
 //
@@ -86,7 +87,7 @@ export default function GoodsIntake({
   const { data: employees } = useEmployees()
   const [mode, setMode] = useState<Mode>('choose')
   const [supplierId, setSupplierId] = useState(lockedSupplier?.id ?? '')
-  const [isoDate, setIsoDate] = useState(new Date().toISOString().slice(0, 10))
+  const [isoDate, setIsoDate] = useState(todayIso())
   // Same grid the sheet's confirmation uses. A free-text box here and a priced
   // grid there would have been two ways to record one delivery.
   const [lines, setLines] = useState<Line[]>([newLine(), newLine(), newLine()])
@@ -267,6 +268,7 @@ export default function GoodsIntake({
               onOpenDelivery={onOpenDelivery}
               attachToNoteId={adoptNoteId}
               onAttached={async () => { await onSaved?.(); onClose() }}
+              supplierId={lockedSupplier?.id ?? supplierId}
             />
           </div>
         )}
@@ -301,7 +303,7 @@ export default function GoodsIntake({
                   supplierId: sheetSupplier.id,
                   supplierName: sheetSupplier.name,
                   // §7.b — stamped from the capture, never written on the page.
-                  isoDate: new Date().toISOString().slice(0, 10),
+                  isoDate: todayIso(),
                   lineItems,
                   amount:          sums?.gross ?? null,
                   amountBeforeVat: sums?.net ?? null,

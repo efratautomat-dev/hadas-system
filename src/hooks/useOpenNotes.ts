@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
 import { subscribe } from '../lib/dataBus'
-import { NOTE_SOURCES, type NoteOpenIntent, type SourceRow } from '../lib/noteSources'
+import { NOTE_SOURCES, enrichRows, type NoteOpenIntent, type SourceRow } from '../lib/noteSources'
 import { NOTE_TAG_LABEL, NOTE_TAG_STYLE, type NoteTag } from './useSupplierNotes'
 
 // ── Every note nobody has marked handled, across all suppliers ───────────────
@@ -83,7 +83,7 @@ export function useOpenNotes() {
             .select(src.columns)
             .not(src.noteColumn, 'is', null)
           if (error) throw error
-          for (const raw of (data ?? []) as unknown as SourceRow[]) {
+          for (const raw of await enrichRows(src, (data ?? []) as unknown as SourceRow[])) {
             const body = src.body(raw)
             if (!body) continue
             out.push({
@@ -109,7 +109,7 @@ export function useOpenNotes() {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void load() }, [load])
   useEffect(
-    () => subscribe(['supplier_notes', 'suppliers', 'invoices', 'payments', 'returns', 'statements', 'delivery_notes'], load),
+    () => subscribe(['supplier_notes', 'suppliers', 'invoices', 'payments', 'returns', 'statements', 'delivery_notes', 'record_notes'], load),
     [load],
   )
 

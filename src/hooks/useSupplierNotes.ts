@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
-import { NOTE_SOURCES, type NoteOpenIntent, type DerivedNoteRef, type SourceRow } from '../lib/noteSources'
+import { subscribe } from '../lib/dataBus'
+import { NOTE_SOURCES, enrichRows, type NoteOpenIntent, type DerivedNoteRef, type SourceRow } from '../lib/noteSources'
 
 /** Which screen a note was written on. DERIVED there, never picked by hand. */
 export type NoteTag = 'suppliers' | 'payments' | 'statements'
@@ -141,7 +142,7 @@ export function useSupplierNotes(supplierId: string | null) {
           .eq(src.supplierColumn, supplierId)
         if (err) throw err
         const out: FeedNote[] = []
-        for (const raw of (data ?? []) as unknown as SourceRow[]) {
+        for (const raw of await enrichRows(src, (data ?? []) as unknown as SourceRow[])) {
           const body = src.body(raw)
           if (!body) continue                       // empty means absent
           out.push({
@@ -210,6 +211,12 @@ export function useSupplierNotes(supplierId: string | null) {
   // them as one, or the panel briefly shows one supplier's written notes beside
   // another's collected ones.
   useEffect(() => { void load(); void loadDerived(); void loadHandled() }, [load, loadDerived, loadHandled])
+  // A thread note written on another screen (an order row, an invoice) belongs in
+  // this feed the moment it is saved, not on the next visit to the card.
+  useEffect(
+    () => subscribe(['record_notes', 'invoices', 'payments', 'returns', 'statements', 'delivery_notes', 'suppliers'], loadDerived),
+    [loadDerived],
+  )
 
   const ownAsFeed: FeedNote[] = own.map(n => ({
     key:         `manual:${n.id}`,

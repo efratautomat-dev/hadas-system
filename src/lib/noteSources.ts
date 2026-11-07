@@ -26,6 +26,8 @@
 //   • ALWAYS REACHABLE. `open()` must land on the exact record, not its list.
 //     The whole point of showing the note is being one click from its context.
 
+import { supabase } from './supabase'
+
 /** A navigation intent, shaped like Layout's NavEntry: a page plus the one field
  *  that screen reads to open a specific record. Kept loose on purpose so a new
  *  source can name a new field without this file importing Layout. */
@@ -83,6 +85,25 @@ export interface NoteSource {
   date: (row: SourceRow) => string | null
   ref:  (row: SourceRow) => DerivedNoteRef
   open: (row: SourceRow) => NoteOpenIntent
+  /**
+   * Optional second read, for a source whose own row cannot say where its record
+   * lives. Given the rows just read, returns them with whatever `ref`/`open`
+   * need added. A note THREAD (`record_notes`) points at a record by type + id,
+   * and an order's id alone does not say whether it is the supplier's order or a
+   * customer's — two different tabs on the card. Every reader of the registry
+   * runs it, so `open()` can stay synchronous and land on the exact record.
+   */
+  enrich?: (rows: SourceRow[]) => Promise<SourceRow[]>
+}
+
+/** Run a source's `enrich` if it has one. A failed enrichment keeps the rows —
+ *  a note with a vaguer link beats a note that is not shown. */
+export async function enrichRows(src: NoteSource, rows: SourceRow[]): Promise<SourceRow[]> {
+  if (!src.enrich || rows.length === 0) return rows
+  try { return await src.enrich(rows) } catch (e) {
+    console.warn(`[note-sources] "${src.key}" enrich failed:`, e)
+    return rows
+  }
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim())
@@ -97,6 +118,11 @@ function shekels(v: unknown): string | undefined {
   const n = num(v)
   if (n === null) return undefined
   return '₪ ' + Math.round(Math.abs(n)).toLocaleString('he-IL') + (n < 0 ? '-' : '')
+}
+
+/** What a thread's record is called, in the footer and its link. */
+const RECORD_KIND: Record<string, string> = {
+  invoice: 'חשבונית', delivery_note: 'תעודה', payment: 'תשלום', return: 'חזרה', order: 'הזמנה', statement: 'כרטסת',
 }
 
 export const NOTE_SOURCES: NoteSource[] = [
@@ -209,6 +235,52 @@ export const NOTE_SOURCES: NoteSource[] = [
       action: 'פתיחת הסחורה',
     }),
     open: r => ({ page: 'deliveries', deliverySelectedId: str(r.id) }),
+  },
+  {
+    // A note THREAD on one record (05.11 §6) — the employee's line on an order,
+    // the owner's answer under it. Each row is one person's words, so each is its
+    // own entry here, carrying who wrote it.
+    key:   'thread',
+    noteColumn: 'body',
+    label: 'שרשור',
+    style: { bg: '#F3E8FF', fg: '#6B21A8' },
+    table: 'record_notes',
+    supplierColumn: 'supplier_id',
+    columns: 'id, supplier_id, record_type, record_id, body, author_name, author_email, created_at',
+    body: r => str(r.body),
+    date: r => str(r.created_at) || null,
+    ref:  r => {
+      const who = str(r.author_name) || str(r.author_email)
+      return {
+        label:  `${RECORD_KIND[str(r.record_type)] ?? 'רשומה'}${str(r._number) ? ` ${str(r._number)}` : ''}${who ? ` · ${who}` : ''}`,
+        action: `פתיחת ה${RECORD_KIND[str(r.record_type)] ?? 'רשומה'}`,
+      }
+    },
+    open: r => {
+      const id = str(r.record_id)
+      switch (str(r.record_type)) {
+        case 'invoice':       return { page: 'invoices', invoiceSelectedId: id }
+        case 'delivery_note': return { page: 'deliveries', deliverySelectedId: id }
+        case 'payment':       return { page: 'payments', paymentOpenId: id }
+        case 'return':        return { page: 'returns', returnsEditId: id }
+        case 'statement':     return { page: 'reconciliation', statementViewId: id }
+        // An order lives on the supplier card — the supplier's orders or the
+        // customers' tab, which `enrich` below has read off the order itself.
+        default: return {
+          page: 'suppliers', supplierViewId: str(r.supplier_id),
+          supplierTab: r._customer ? 'customerOrders' : 'supplierOrders',
+          supplierOpenKey: `ord:${id}`,
+        }
+      }
+    },
+    enrich: async rows => {
+      const orderIds = [...new Set(rows.filter(r => str(r.record_type) === 'order').map(r => str(r.record_id)))]
+      if (orderIds.length === 0) return rows
+      const { data, error } = await supabase.from('orders').select('id, customer_name').in('id', orderIds)
+      if (error) throw error
+      const customer = new Map(((data ?? []) as SourceRow[]).map(o => [str(o.id), !!str(o.customer_name)]))
+      return rows.map(r => str(r.record_type) === 'order' ? { ...r, _customer: customer.get(str(r.record_id)) ?? false } : r)
+    },
   },
 ]
 

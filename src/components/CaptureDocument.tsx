@@ -29,6 +29,9 @@ interface Props {
   attachToNoteId?: string
   /** Called after a successful attach, so the page can reload and close this. */
   onAttached?: () => void
+  /** The supplier card this was opened from. Used by the DEMO only, which has no
+   *  reader to take the supplier off the photo (see captureDocument). */
+  supplierId?: string
 }
 
 // UI offers four choices; חזרה and זיכוי both run the return_doc pathway (identical
@@ -63,7 +66,7 @@ function readAsDataUrl(file: File): Promise<string> {
 }
 
 export default function CaptureDocument({
-  capturedBy, onOpenDelivery, onOpenInvoice, attachToNoteId, onAttached,
+  capturedBy, onOpenDelivery, onOpenInvoice, attachToNoteId, onAttached, supplierId,
 }: Props) {
   // Attaching has exactly one meaning, so the type is not a question.
   const [selected, setSelected] = useState<TypeOption | null>(
@@ -138,6 +141,7 @@ export default function CaptureDocument({
         filename:    file.name,
         capturedBy,
         deliveryNoteId: attachToNoteId,
+        supplierId: supplierId || undefined,
       })
       setResult(res)
       if (res.ok) {
