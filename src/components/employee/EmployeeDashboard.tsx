@@ -88,7 +88,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
   }
   const replace = (patch: Partial<EmpNav>) => {
     const next: EmpNav = { ...navRef.current, ...patch }
-    setNavBoth(next); history.replaceState({ emp: next }, '')
+    setNavBoth(next); history.replaceState({ ...(history.state ?? {}), emp: next }, '')
   }
   const back = () => history.back()
   useEffect(() => {
@@ -186,8 +186,23 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
           className="sticky top-0 z-40 flex items-center"
           style={{ height: '60px', padding: '0 16px', background: ACCENT, color: 'white' }}
         >
-          <span className="font-semibold" style={{ fontSize: '16px' }}>הזמנות וסחורה</span>
+          {/* A way out and the search, as on every other screen of hers (05.11). */}
+          <button type="button" onClick={() => setOpenNoteId(null)}
+            className="flex items-center gap-1 rounded-xl font-medium"
+            style={{ minHeight: '44px', padding: '0 12px', background: 'rgba(255,255,255,0.18)', color: '#FFFFFF', border: 'none', cursor: 'pointer', fontSize: '14px' }}>
+            <ChevronRight className="w-4 h-4" />חזרה
+          </button>
+          <span className="font-semibold" style={{ fontSize: '16px', marginInlineStart: '12px' }}>תעודת משלוח</span>
+          <span style={{ flex: 1 }} />
+          <button type="button" onClick={() => setSearchOpen(true)} aria-label="חיפוש" title="חיפוש"
+            className="flex items-center justify-center rounded-xl"
+            style={{ minHeight: '44px', minWidth: '44px', background: 'rgba(255,255,255,0.18)', color: '#FFFFFF', border: 'none', cursor: 'pointer' }}>
+            <Search className="w-4 h-4" />
+          </button>
         </header>
+        {searchOpen && (
+          <GlobalSearch mode="employee" onClose={() => setSearchOpen(false)} onSelect={openSearchResult} />
+        )}
         <main style={{ padding: '20px 16px', margin: '0 auto', maxWidth: '1420px' }}>
           <DeliveryPage
             note={openNote}
@@ -437,7 +452,19 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
               <span className="font-bold text-gray-700">צילום מסמך</span>
             </div>
             <div className="p-5">
-              <CaptureDocument capturedBy={userEmail} />
+              {/* "המסמך כבר קיים" leads on, as on the manager's screen. The camera
+                  entry is REPLACED by the record, so Back from it returns home. */}
+              <CaptureDocument
+                capturedBy={userEmail}
+                employee
+                onOpenDelivery={id => replace({ capture: false, noteId: id })}
+                onOpenInvoice={id => {
+                  const inv = allInv.find(i => i.id === id)
+                  if (!inv?.supplierId) return
+                  replace({ capture: false, supplierId: inv.supplierId, supplierAt: navRef.current.idx,
+                    tab: 'invoices', openKey: null, orderView: undefined, invoiceId: id, noteId: null })
+                }}
+              />
             </div>
           </div>
         </div>

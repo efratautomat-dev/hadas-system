@@ -465,7 +465,7 @@ export default function DeliveryPage({
         onClick={onBack}
         className="inline-flex items-center gap-1.5"
         style={{ background: 'transparent', border: 'none', color: '#6B6E73', fontSize: '13.5px', cursor: 'pointer', padding: 0 }}
-      ><ChevronRight className="w-4 h-4" />חזרה למעקב</button>
+      ><ChevronRight className="w-4 h-4" />חזרה</button>
 
       <div className="flex items-center gap-3 flex-wrap">
         <Truck className="w-5 h-5" style={{ color: 'var(--brand-primary)' }} />

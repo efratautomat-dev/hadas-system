@@ -76,6 +76,8 @@ export interface HomeProps {
   /** The app (05.11 §28): alerts are a count line, never chips or a list. */
   alertsCount?:                   number
   onPageChange:                   (page: string) => void
+  /** A tile opens its list already filtered to what it counted. */
+  onOpenList?:                    (page: string, filter: string) => void
   onMarkRead?:                    (id: string) => void
   onOpenInvoice:                  (id: string) => void
   onOpenInvoiceDuplicate:         (id: string) => void
@@ -136,7 +138,7 @@ const rowHover = {
 
 export default function Home(props: HomeProps) {
   const {
-    alerts, alertsCount, onPageChange, onMarkRead, onOpenInvoice, onOpenInvoiceDuplicate, onOpenSupplier,
+    alerts, alertsCount, onPageChange, onOpenList, onMarkRead, onOpenInvoice, onOpenInvoiceDuplicate, onOpenSupplier,
     onOpenStatement, onOpenDeliveryNote, onOpenPayment, onNavigate,
   } = props
 
@@ -189,9 +191,10 @@ export default function Home(props: HomeProps) {
     return { unpaid, openDn, stale }
   }, [invoices, invoicePayments, startDate, deliveries, deliveryLinks, payments, checks])
   const tiles = [
-    { key: 'unpaid', label: 'חשבוניות שלא סומנו כשולמו', n: counts.unpaid, page: 'invoices', show: scope.payments },
-    { key: 'openDn', label: 'תעודות פתוחות', n: counts.openDn, page: 'delivery-notes', show: scope.deliveries },
-    { key: 'stale', label: 'כרטסות עם תנועות חדשות', n: counts.stale, page: 'reconciliation', show: scope.statements },
+    { key: 'unpaid', label: 'חשבוניות שלא סומנו כשולמו', n: counts.unpaid, page: 'invoices', filter: 'unpaid', show: scope.payments },
+    { key: 'openDn', label: 'תעודות פתוחות', n: counts.openDn, page: 'delivery-notes', filter: 'open', show: scope.deliveries },
+    // The reconciliation screen has no "stale only" view yet: it opens the list.
+    { key: 'stale', label: 'כרטסות עם תנועות חדשות', n: counts.stale, page: 'reconciliation', filter: '', show: scope.statements },
   ].filter(t => t.show && t.n > 0 && tierAllows(t.page))
 
   const [showAllSuppliers, setShowAllSuppliers] = useState(false)
@@ -243,7 +246,7 @@ export default function Home(props: HomeProps) {
         <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
           {tiles.map(t => (
             <button
-              key={t.key} type="button" onClick={() => onPageChange(t.page)}
+              key={t.key} type="button" onClick={() => (t.filter && onOpenList ? onOpenList(t.page, t.filter) : onPageChange(t.page))}
               className="bg-white rounded-2xl text-right px-4 py-3 flex items-center gap-3"
               style={{ border: `1px solid ${BORDER}`, boxShadow: SHADOW, minHeight: '64px' }} {...rowHover}
             >
