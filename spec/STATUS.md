@@ -25,6 +25,11 @@
 - **מוזגו:** `fix/tablet-email-no-browser`, `fix/actions-menu-clipped`. כרטסת: קליטה ידנית על הזמנה לא נעלמת עוד.
 - אומת: tsc, lint 45 (בסיס הענף היה 47), build:demo, Playwright smoke לשני התפקידים ב-1280/800/390 בלי גלילה אופקית.
 
+**07.11 — תיקונים מבדיקת המסעות (ענפי `round0511b/*`, מוזגו, בדמו `index-LGZ0ZnYW.js`).** עמוד הבדיקות: https://claude.ai/artifact/TJWZeJRWnveQfQcMfzBe5w (הסימונים שלה ב-db, אוסף `results`). תוספות לשלב ג:
+- **אבטחה:** `supabase/migrations/20261106000000_employee_line_items_mask.sql` (טיוטה, לא הוחלה) מסירה מחירים מ-`line_items` ומסתירה `html_content` ב-`invoices_v`/`delivery_notes_v` לעובדת, ומוסיפה `is_credit`. **לפני שהיא עולה:** `PUT /invoices/:id/line-items` ו-`PUT /delivery-notes/:id/line-items` של עובדת חייבים להחזיר את המחירים השמורים (התאמה לפי פריט+דגם), אחרת תיקון כמות שלה מוחק מחירים. לבדוק שלא נוספו עמודות לטבלאות אחרי 0914.
+- **הגעה:** `POST /delivery-notes` לתוך שורת `awaiting_goods` של הזמנה מסמן את ההזמנה כהגיעה (+ הזמנות הלקוחות שהיא נושאת). מועמדי הגעה מחזירים `stage` ו-`order_description` (טקסט בלבד).
+- **הערות שרשור:** `record_notes` — `supplier_id` נקבע בשרת מהרשומה, מחבר מה-JWT, SELECT לעובדות ב-RLS, בלי כתיבה מהלקוח, בגיבוי. `note_handled` מקבל `source_key='thread'`. לעובדת SELECT על `orders(id, customer_name)`.
+
 **שלב ג — מה צריך לפני Vercel (אחרי אישור):**
 - **מיגרציות:** `record_notes`; `invoice_payments(invoice_id, payment_id NULL, paid_date, matched_by, matched_at)`; `statement_checks`; `delivery_note_invoices.matched_by/approved_at/approved_by` (⚠️ `useDeliveryLinks` בוחר אותן — db push **לפני** הפרונט); `returns.credit_invoice_id/matched_by/opened_by_credit`; `orders.carried_by`; SELECT לעובדות על `supplier_notes`.
 - **ראוטים ב-hadas-api:** `POST /record-notes` (גם עובדת), `PUT /orders/:id` (גם עובדת, בלי כסף), `POST/DELETE /invoice-payments` (`/:inv/none` = סימון בלי תשלום), `PUT /statement-checks`, `PUT /returns/:id/credit`, `PUT /delivery-notes/:id/approve|unapprove`, `/link` כותב `matched_by='manual'`+`approved_*`, `POST /matching/run` (תעודות+זיכויים), `markOrderArrived` גורר הזמנות לקוחה. מחבר/מאשר מה-JWT. מיסוך ידני בכל ראוט עובדת.
