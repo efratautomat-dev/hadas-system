@@ -1,6 +1,7 @@
 import { Plus, Trash2 } from 'lucide-react'
 import { newLine, rowTotal, lineAmounts, type Line } from '../../lib/lineItems'
 import { vatPercentFor } from '../../lib/vat'
+import { useHidePrices } from '../../lib/viewerRole'
 
 // ── פריטים, כמויות ומחירים ───────────────────────────────────────────────────
 //
@@ -11,6 +12,10 @@ import { vatPercentFor } from '../../lib/vat'
 //
 // The price column is OPTIONAL by design: goods often arrive with no price on
 // them, and a required field you cannot fill is a field people put a zero in.
+//
+// An employee gets the same grid WITHOUT the money: no unit price, no line
+// total, no VAT block (owner, 05.11 — an employee never sees or types a price).
+// She records what arrived and how many; the price stays whatever the line held.
 
 const CELL: React.CSSProperties = {
   border: 'none', background: 'transparent', padding: '9px 11px',
@@ -25,7 +30,9 @@ export default function LineItemsEditor({
   /** The delivery's date — the VAT rate is keyed on it, never on today. */
   isoDate?: string | null
 }) {
-  const amounts = lineAmounts(lines, isoDate)
+  const hidePrices = useHidePrices()
+  const amounts = hidePrices ? null : lineAmounts(lines, isoDate)
+  const cols = hidePrices ? '1fr 96px 62px 38px' : '1fr 96px 62px 88px 80px 38px'
   const set = (i: number, patch: Partial<Line>) =>
     onChange(lines.map((l, j) => j === i ? { ...l, ...patch, uncertain: false } : l))
 
@@ -33,7 +40,7 @@ export default function LineItemsEditor({
     <div className="border" style={{ borderColor: '#E2E4E9' }}>
       <div
         className="grid"
-        style={{ gridTemplateColumns: '1fr 96px 62px 88px 80px 38px', background: '#F8F8FA', borderBottom: '1px solid #E2E4E9', fontSize: '11.5px', fontWeight: 800, color: '#6B6E73' }}
+        style={{ gridTemplateColumns: cols, background: '#F8F8FA', borderBottom: '1px solid #E2E4E9', fontSize: '11.5px', fontWeight: 800, color: '#6B6E73' }}
       >
         <span style={{ padding: '7px 11px' }}>פריט</span>
         {/* Optional, and said so: most deliveries carry no model number, and a
@@ -43,11 +50,11 @@ export default function LineItemsEditor({
         {/* Said on the header, because it decides what the total means. The
             supplier's own note prints the price this way and the owner asked for
             the same: the column is pre-VAT and the total adds it. */}
-        <span style={{ padding: '7px 11px' }}>מחיר ליחידה<span style={{ fontWeight: 600, color: '#9CA3AF' }}> (לפני מע"מ)</span></span>
+        {!hidePrices && <span style={{ padding: '7px 11px' }}>מחיר ליחידה<span style={{ fontWeight: 600, color: '#9CA3AF' }}> (לפני מע"מ)</span></span>}
         {/* Computed, never typed. Showing it makes the arithmetic visible, which
             is how a wrong unit price gets noticed on the line rather than in a
             grand total nobody can take apart. */}
-        <span style={{ padding: '7px 11px', color: '#9CA3AF' }}>סה"כ</span>
+        {!hidePrices && <span style={{ padding: '7px 11px', color: '#9CA3AF' }}>סה"כ</span>}
         <span />
       </div>
 
@@ -56,7 +63,7 @@ export default function LineItemsEditor({
           key={l.key}
           className="grid items-center"
           style={{
-            gridTemplateColumns: '1fr 96px 62px 88px 80px 38px',
+            gridTemplateColumns: cols,
             borderBottom: '1px solid #F3F4F6',
             background: l.uncertain ? '#FFFBEB' : undefined,
           }}
@@ -74,6 +81,7 @@ export default function LineItemsEditor({
             onChange={e => set(i, { quantity: e.target.value })}
             style={{ ...CELL, borderInlineStart: '1px solid #F3F4F6' }}
           />
+          {!hidePrices && (<>
           <input
             value={l.price}
             inputMode="decimal"
@@ -90,6 +98,7 @@ export default function LineItemsEditor({
           >
             {rowTotal(l) !== null ? `₪${rowTotal(l)!.toLocaleString('he-IL')}` : '—'}
           </span>
+          </>)}
           <button
             onClick={() => onChange(lines.filter((_, j) => j !== i))}
             title="מחיקת שורה"

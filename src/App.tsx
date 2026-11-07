@@ -7,6 +7,7 @@ import EmployeeDashboard from './components/employee/EmployeeDashboard'
 import DemoGate from './components/DemoGate'
 import DemoRoleSwitcher from './components/DemoRoleSwitcher'
 import { NotesTargetProvider } from './lib/notesTarget'
+import { ViewerRoleContext } from './lib/viewerRole'
 import { DEMO_STANDALONE } from './lib/demo'
 import { isUnlocked } from './lib/demoGate'
 import { useAutoRefresh } from './lib/autoRefresh'
@@ -124,7 +125,9 @@ export default function App() {
   if (role === 'employee') {
     return (
       <>
-        <EmployeeDashboard userEmail={user.email ?? ''} onLogout={signOut} />
+        <ViewerRoleContext.Provider value="employee">
+          <EmployeeDashboard userEmail={user.email ?? ''} onLogout={signOut} />
+        </ViewerRoleContext.Provider>
         {DEMO_STANDALONE && <DemoRoleSwitcher />}
       </>
     )
@@ -141,9 +144,11 @@ export default function App() {
       {/* The notes target lives ABOVE Layout: Layout itself has to read which
           supplier is in focus, because that decides whether the page is shifted
           to make room for the notes panel. */}
-      <NotesTargetProvider>
-        <Layout userEmail={user.email ?? ''} onLogout={signOut} />
-      </NotesTargetProvider>
+      <ViewerRoleContext.Provider value="manager">
+        <NotesTargetProvider>
+          <Layout userEmail={user.email ?? ''} onLogout={signOut} />
+        </NotesTargetProvider>
+      </ViewerRoleContext.Provider>
       {DEMO_STANDALONE && <DemoRoleSwitcher />}
     </ProtectedRoute>
   )

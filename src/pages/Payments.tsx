@@ -1432,9 +1432,10 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
                   <div>
                     <div
                       className="flex items-center justify-start gap-2 mb-3 pb-2 border-b font-bold uppercase tracking-wide"
-                      style={{ borderColor: '#FEE2E2', color: '#DC2626', fontSize: '12px' }}
+                      style={{ borderColor: '#E5E7EB', color: '#4B5563', fontSize: '12px' }}
                     >
-                      דחוף — תוך 7 ימים ({urgentList.length})
+                      {/* No red, no "דחוף" — payment dates are grouped, not alarmed (05.11 §33). */}
+                      תוך 7 ימים ({urgentList.length})
                     </div>
                     <div className="space-y-2.5">
                       {urgentList.map((p) => (
@@ -1448,10 +1449,9 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
                   <div>
                     <div
                       className="flex items-center justify-start gap-2 mb-3 pb-2 border-b font-bold uppercase tracking-wide"
-                      style={{ borderColor: '#FEF3C7', color: '#D97706', fontSize: '12px' }}
+                      style={{ borderColor: '#E5E7EB', color: '#4B5563', fontSize: '12px' }}
                     >
-                      בקרוב — 8–30 ימים ({soonList.length})
-                      <span>🟠</span>
+                      8–30 ימים ({soonList.length})
                     </div>
                     <div className="space-y-2.5">
                       {soonList.map((p) => (
@@ -1465,10 +1465,9 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
                   <div>
                     <div
                       className="flex items-center justify-start gap-2 mb-3 pb-2 border-b font-bold uppercase tracking-wide"
-                      style={{ borderColor: '#DCFCE7', color: '#16A34A', fontSize: '12px' }}
+                      style={{ borderColor: '#E5E7EB', color: '#4B5563', fontSize: '12px' }}
                     >
-                      מאוחר יותר — מעל 30 יום ({laterList.length})
-                      <span>🟢</span>
+                      מעל 30 יום ({laterList.length})
                     </div>
                     <div className="space-y-2.5">
                       {laterList.map((p) => (

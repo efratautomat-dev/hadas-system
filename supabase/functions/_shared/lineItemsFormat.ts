@@ -109,3 +109,21 @@ export function parsedTotal(lines: ParsedLine[]): number | null {
   if (filled.some(l => !l.price)) return null
   return filled.reduce((s, l) => s + (Number(l.price) || 0) * (Number(l.quantity) || 1), 0)
 }
+
+/**
+ * The same text with every unit price taken out — what an employee is shown.
+ *
+ * Delivery-note line items are stored as TEXT with the price inline
+ * (`עגבניות — 12 · ₪4.90`), so masking the amount columns alone still leaves
+ * the price readable inside the line. Same anchor `parseLines` uses: the ₪ at
+ * the end of the line. The database view applies the same expression for
+ * production (see the employee line-items mask migration); this is the screen's
+ * copy, so the demo — which has no views — shows what production will.
+ */
+export function stripPrices(text: string | null | undefined): string {
+  if (!text) return ''
+  return String(text)
+    .split('\n')
+    .map(l => l.replace(/\s*[·|-]?\s*₪\s*[\d.,]+\s*$/, ''))
+    .join('\n')
+}

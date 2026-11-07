@@ -48,7 +48,8 @@ function useRecentDocuments(supplierId?: string | null): RecentDoc[] {
     for (const i of invoices) {
       if (i.isDuplicate) continue
       docs.push({
-        kind: i.amount < 0 ? 'credit' : 'invoice',
+        // Not by sign alone: an employee's amount is masked (see Invoice.is_credit).
+        kind: (i.amount < 0 || i.invoice_type === 'זיכוי' || i.is_credit === true) ? 'credit' : 'invoice',
         id: i.id, supplierId: i.supplierId, supplier: i.supplier,
         number: i.invoiceNumber,
         enteredAt: i.createdAt || i.emailReceivedAt || '',

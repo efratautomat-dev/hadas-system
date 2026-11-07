@@ -63,7 +63,7 @@ interface LayoutProps {
 }
 
 const pageLabels: Record<string, string> = {
-  dashboard:             'דשבורד',
+  dashboard:             'בית',
   capture:               'צילום מסמך',
   alerts:                'התראות',
   suppliers:             'ספקים',

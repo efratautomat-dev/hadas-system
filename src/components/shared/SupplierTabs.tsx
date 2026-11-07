@@ -6,6 +6,7 @@ import { useDeliveryLinks } from '../../hooks/useDeliveryLinks'
 import { useDnSettings } from '../../hooks/useDnSettings'
 import { dnHidden, DN_APPROVAL_LABEL } from '../../lib/matching'
 import { intakeShort } from '../../lib/intakeSource'
+import { stripPrices } from '../../lib/lineItemsFormat'
 import { newestFirst, enteredAt } from '../../lib/recency'
 import { STATUS } from '../../theme/status'
 import { fmtILS } from '../../utils/pdf/pdfConfig'
@@ -55,9 +56,10 @@ function shortIso(iso: string): string {
   return m ? `${m[3]}/${m[2]}` : iso
 }
 
-/** A credit note — by its sub-type, or by sign where the amount is visible. */
+/** A credit note — by its sub-type, by the view's sign flag (the only signal an
+ *  employee has, her amount being masked), or by sign where the amount is visible. */
 function isCredit(inv: Invoice): boolean {
-  return inv.invoice_type === 'זיכוי' || (typeof inv.amount === 'number' && inv.amount < 0)
+  return inv.invoice_type === 'זיכוי' || inv.is_credit === true || (typeof inv.amount === 'number' && inv.amount < 0)
 }
 
 export interface SupplierTabsProps {
@@ -385,7 +387,7 @@ export default function SupplierTabs(p: SupplierTabsProps) {
             const k = `dn:${n.id}`
             const o = orderOfNote(n.id)
             const linked = invoicesFor(n.id).map(id => invById.get(id)).filter(Boolean) as Invoice[]
-            const lines = (n.lineItems ?? '').split('\n').map(l => l.trim()).filter(Boolean)
+            const lines = (show ? (n.lineItems ?? '') : stripPrices(n.lineItems)).split('\n').map(l => l.trim()).filter(Boolean)
             const hasDoc = !!(n.driveFileLink || n.storageUrl)
             return (
               <Row

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Check, X } from 'lucide-react'
 import { suggestPayments } from '../../lib/matching'
-import { PRE_TRACKING_BG, type PaidMarks } from '../../hooks/usePaidMarks'
+import { PRE_TRACKING_BG, paymentLabel, type PaidMarks } from '../../hooks/usePaidMarks'
 import { invoiceAsRow, paymentAsRow } from '../../lib/supplierTimeline'
 import { todayIso } from '../../lib/clock'
 import { fmtILS } from '../../utils/pdf/pdfConfig'
@@ -44,7 +44,7 @@ export function PaidCell({ invoice, marks, compact = false }: { invoice: Invoice
             style={{ ...chip, background: PRE_TRACKING_BG, color: 'white', boxShadow: '0 0 0 2px #DDD6FE' }}>
             לפני תחילת המעקב
           </span>
-          {!compact && mark}
+          {mark}
         </>
       )}
       {state.kind === 'unpaid' && (
@@ -56,7 +56,7 @@ export function PaidCell({ invoice, marks, compact = false }: { invoice: Invoice
       {state.kind === 'paid' && (
         <>
           <span style={{ ...chip, background: STATUS.green.bg, color: STATUS.green.fg }}>
-            שולם{state.paidDate ? ` ${isoDay(state.paidDate)}` : ''}{state.paymentIds.length ? ` · ${state.paymentIds.join(', ')}` : ''}
+            שולם{state.paidDate ? ` ${isoDay(state.paidDate)}` : ''}{state.paymentIds.length ? ` · ${state.paymentIds.map(id => paymentLabel(marks.payments.find(p => String(p.id) === String(id)))).join(', ')}` : ''}
           </span>
           <button
             type="button"
@@ -137,10 +137,12 @@ export function MarkPaidDialog({ invoice, marks, onClose }: { invoice: Invoice; 
               )}
               {suggestions.map(s => {
                 const id = String(s.payment.id)
+                // Named by method and the bank's reference, never by row id.
+                const full = marks.payments.find(p => String(p.id) === id)
                 return (
                   <PickRow key={id} selected={pick === id} onClick={() => setPick(id)}
                     title={`${fmtILS(Number(s.payment.amount))} · ${isoDay(String(s.payment.payment_date ?? s.payment.value_date ?? ''))}`}
-                    sub={[String(s.payment.method ?? ''), id, s.takenBy.length ? `משויך גם ל-${s.takenBy.join(', ')}` : ''].filter(Boolean).join(' · ')}
+                    sub={[full?.type ?? '', full?.ref ?? '', s.takenBy.length ? `משויך גם ל-${s.takenBy.length === 1 ? 'חשבונית אחרת' : `${s.takenBy.length} חשבוניות אחרות`}` : ''].filter(Boolean).join(' · ')}
                     tag={s.sameAmount ? 'אותו סכום' : undefined} />
                 )
               })}

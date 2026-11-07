@@ -42,6 +42,9 @@ export function applyDemoWrite(method: string, path: string, body?: unknown): Ro
   const personal = applyPersonalWrite(method, path, b)
   if (personal) return personal
 
+  const monthly = applyMonthlyRunWrite(method, path, b)
+  if (monthly) return monthly
+
   const notes = demoTables.supplier_notes
   if (!notes) return null
 
@@ -1044,4 +1047,27 @@ function applyMatchingWrite(method: string, path: string, b: Row): Row | null {
     return { linked: dn.add.length + credits }
   }
   return null
+}
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// "הרץ עכשיו" of the monthly accountant task (05.11 §29). Active only in the
+// demo (production shows "עדיין לא פעיל"), so this is the whole of its run: one
+// line in the activity log, which is what the plan promised the run leaves
+// behind — a button that says "sent" and leaves no trace teaches nothing.
+// ─────────────────────────────────────────────────────────────────────────────
+function applyMonthlyRunWrite(method: string, path: string, b: Row): Row | null {
+  if (method !== 'POST' || path !== '/monthly-accountant/run') return null
+  const logs = (demoTables.system_logs ??= [])
+  const row: Row = {
+    id: Date.now(),
+    timestamp: new Date().toISOString(),
+    source: 'hadas-api', level: 'info', message: 'monthly accountant run', message_id: null,
+    context: {
+      action: `נשלחו לרו״ח מסמכי החודש (הרצה ידנית, הדמיה) — ${String(b.email ?? '')}`,
+      doc_type: '—', intake: 'manual', ok: true,
+    },
+  }
+  logs.unshift(row)
+  return row
 }

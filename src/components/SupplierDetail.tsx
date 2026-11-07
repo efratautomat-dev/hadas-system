@@ -381,16 +381,16 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
         {/* LEFT (last in RTL): name + status. Demo: wraps, since the statement
             chip made the row too wide for a portrait tablet. */}
         <div className="flex items-center gap-3 min-w-0 flex-wrap">
-          <span
-            className="rounded-lg font-bold flex-shrink-0"
-            style={{
-              fontSize: '13px', padding: '5px 12px',
-              background: supplier.status === 'פעיל' ? '#DCFCE7' : '#F3F4F6',
-              color:      supplier.status === 'פעיל' ? '#16A34A' : '#6B7280',
-            }}
-          >
-            {supplier.status}
-          </span>
+          {/* No "פעיל" tag (05.11 §32 — status labels go). An INACTIVE supplier
+              still says so: that is a warning about the card, not a status. */}
+          {supplier.status && supplier.status !== 'פעיל' && (
+            <span
+              className="rounded-lg font-bold flex-shrink-0"
+              style={{ fontSize: '13px', padding: '5px 12px', background: '#F3F4F6', color: '#6B7280' }}
+            >
+              {supplier.status}
+            </span>
+          )}
           {paymentArrangement && (
             <span
               className="rounded-lg font-bold flex-shrink-0"

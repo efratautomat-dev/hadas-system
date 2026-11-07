@@ -1,10 +1,15 @@
 import { User, Phone, Mail, Hash, Tag, MessageSquare, CreditCard } from 'lucide-react'
+import { useHidePrices } from '../../lib/viewerRole'
 
 // ── The supplier's details, in one compact strip ─────────────────────────────
 //
 // One component for the manager's supplier card AND the employee's, so the two
 // cannot drift apart (the owner, 03.11: it is the same system). Empty fields
 // drop out; the notes line appears only when there ARE notes.
+//
+// Two things left out on purpose (06.11): the payment terms for an employee —
+// money terms are the owner's, the same as the amounts — and the internal row id
+// for everyone, which is a database key, not something a person looks anything up by.
 
 export function SupplierInfoStrip({ supplier }: {
   supplier: {
@@ -18,6 +23,7 @@ export function SupplierInfoStrip({ supplier }: {
     notes?: string | null
   }
 }) {
+  const hidePrices = useHidePrices()
   return (
     <div className="bg-white rounded-2xl shadow-sm border" style={{ borderColor: '#E2E4E9', padding: '14px 18px' }}>
       <div className="flex flex-wrap items-center" style={{ gap: '8px 26px' }}>
@@ -27,7 +33,7 @@ export function SupplierInfoStrip({ supplier }: {
           { Icon: User,       label: 'איש קשר',     value: supplier.contact },
           { Icon: Phone,      label: 'טלפון',        value: supplier.phone },
           { Icon: Mail,       label: 'מייל',         value: supplier.email },
-          { Icon: CreditCard, label: 'תנאי תשלום',  value: supplier.paymentTerms },
+          { Icon: CreditCard, label: 'תנאי תשלום',  value: hidePrices ? null : supplier.paymentTerms },
         ].filter(f => (f.value ?? '').toString().trim()).map(({ Icon, label, value }) => (
           <span key={label} className="inline-flex items-center gap-2" style={{ minWidth: 0 }}>
             <Icon className="w-3.5 h-3.5 flex-shrink-0" style={{ color: '#9CA3AF' }} />
@@ -37,10 +43,6 @@ export function SupplierInfoStrip({ supplier }: {
             </span>
           </span>
         ))}
-        <span className="inline-flex items-center gap-2">
-          <span style={{ fontSize: '12px', color: '#9CA3AF' }}>מזהה</span>
-          <span className="font-semibold" style={{ fontSize: '13px', color: '#9CA3AF' }}>{supplier.id}</span>
-        </span>
       </div>
       {/* Notes only when there ARE notes — an empty labelled row is pure noise. */}
       {supplier.notes?.trim() && (

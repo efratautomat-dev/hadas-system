@@ -16,6 +16,7 @@ import { tableWrap, tableHeadRow, tableHeadCell, tableRow, TABLE_HOVER } from '.
 import { isoToDisplay } from '../lib/dates'
 import { useNotesTarget } from '../lib/notesTargetContext'
 import { DateField } from './ui/form'
+import { useHidePrices } from '../lib/viewerRole'
 
 export type ReturnStatus = 'אושר' | 'בטיפול' | 'נדחה'
 
@@ -159,11 +160,12 @@ interface FormModalProps {
   onSave: () => void
   onClose: () => void
   suppliers: { id: string; name: string; status: string; balance: number }[]
-  invoices: { id: string; supplierId: string; amount?: number; date?: string }[]
+  invoices: { id: string; supplierId: string; invoiceNumber?: string; amount?: number; date?: string }[]
   employees: Employee[]
 }
 
 export function FormModal({ form, setForm, isEdit, onSave, onClose, suppliers, invoices, employees }: FormModalProps) {
+  const hidePrices = useHidePrices()
   const supplierInvoices = invoices.filter(inv => inv.supplierId === form.supplierId)
   const selectedSupplier = suppliers.find(s => s.id === form.supplierId)
   // Tracking-only: no amount input; the matching credit note sets the amount later.
@@ -206,7 +208,7 @@ export function FormModal({ form, setForm, isEdit, onSave, onClose, suppliers, i
                 keywords: (s as { hp?: string }).hp,
               }))}
             />
-            {selectedSupplier && (
+            {selectedSupplier && !hidePrices && (
               <p className="text-right mt-1" style={{ fontSize: '12px', color: '#9CA3AF' }}>
                 יתרה נוכחית: {fmtILS(selectedSupplier.balance)}
               </p>
@@ -239,7 +241,9 @@ export function FormModal({ form, setForm, isEdit, onSave, onClose, suppliers, i
               <option value="">— ללא חשבונית מקורית —</option>
               {supplierInvoices.map(inv => (
                 <option key={inv.id} value={inv.id}>
-                  {inv.id}{inv.amount ? ` · ${fmtILS(inv.amount)}` : ''}{inv.date ? ` · ${inv.date}` : ''}
+                  {/* By the number on the paper, never the row id. The amount only
+                      for the owner — the same form serves the employee (05.11). */}
+                  {inv.invoiceNumber ? `חשבונית ${inv.invoiceNumber}` : 'חשבונית ללא מספר'}{!hidePrices && inv.amount ? ` · ${fmtILS(inv.amount)}` : ''}{inv.date ? ` · ${inv.date}` : ''}
                 </option>
               ))}
             </select>

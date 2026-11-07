@@ -131,7 +131,7 @@ export default function GlobalSearch({ mode = 'manager', onClose, onSelect }: {
         .filter(i => matches(q, qNum, employee ? [] : [i.supplier], [i.invoiceNumber, i.id]))
         .map(i => ({
           key: `i:${i.id}`,
-          title: `חשבונית ${i.invoiceNumber || i.id}`,
+          title: i.invoiceNumber ? `חשבונית ${i.invoiceNumber}` : 'חשבונית ללא מספר',
           sub: [i.supplier, i.date || i.invoiceDate, employee ? '' : (Number.isFinite(i.amount) && i.amount ? fmtILS(i.amount) : '')].filter(Boolean).join(' · '),
           target: { kind: 'invoice', id: i.id, supplierId: i.supplierId },
         })))
@@ -141,7 +141,7 @@ export default function GlobalSearch({ mode = 'manager', onClose, onSelect }: {
         .filter(d => matches(q, qNum, [], [d.noteNumber, d.id]))
         .map(d => ({
           key: `d:${d.id}`,
-          title: `תעודה ${d.noteNumber || d.id}`,
+          title: d.noteNumber ? `תעודה ${d.noteNumber}` : 'תעודה ללא מספר',
           sub: [d.supplierName, d.date].filter(Boolean).join(' · '),
           target: { kind: 'delivery', id: d.id, supplierId: d.supplierId },
         })))
@@ -162,7 +162,7 @@ export default function GlobalSearch({ mode = 'manager', onClose, onSelect }: {
           .filter(p => matches(q, qNum, [p.notes], [p.ref, p.id]))
           .map(p => ({
             key: `p:${p.id}`,
-            title: `תשלום ${p.ref || p.id}`,
+            title: `תשלום ${p.ref || p.type || ''}`.trim(),
             sub: [p.supplier || supName.get(p.supplier_id) || '', p.date, fmtILS(p.amount)].filter(Boolean).join(' · '),
             target: { kind: 'payment', id: p.id },
           })))
@@ -173,7 +173,7 @@ export default function GlobalSearch({ mode = 'manager', onClose, onSelect }: {
           .map(s => ({
             key: `st:${s.id}`,
             title: `כרטסת ${s.month || ''}`.trim(),
-            sub: [s.supplier_name || supName.get(s.supplier_id) || '', s.id].filter(Boolean).join(' · '),
+            sub: s.supplier_name || supName.get(s.supplier_id) || '',
             target: { kind: 'statement', id: s.id },
           })))
 
@@ -182,7 +182,7 @@ export default function GlobalSearch({ mode = 'manager', onClose, onSelect }: {
           .filter(r => matches(q, qNum, [r.reason, r.detail], [r.supplierCreditNoteNumber, r.id]))
           .map(r => ({
             key: `r:${r.id}`,
-            title: r.supplierCreditNoteNumber ? `זיכוי ${r.supplierCreditNoteNumber}` : `חזרה · ${r.reason || r.id}`,
+            title: r.supplierCreditNoteNumber ? `זיכוי ${r.supplierCreditNoteNumber}` : (r.reason ? `חזרה · ${r.reason}` : 'חזרה'),
             sub: [r.supplier, r.date].filter(Boolean).join(' · '),
             target: { kind: 'return', id: r.id },
           })))
