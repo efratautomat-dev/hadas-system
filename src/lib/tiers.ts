@@ -52,6 +52,8 @@ const ADVANCED_PAGES = [
 const CUSTOM_PAGES = [
   ...ADVANCED_PAGES,
   'system-logs',
+  // Connecting other systems (09.11) — the top tier sells exactly this.
+  'api',
   // Sales-facing overview of the connection points this tier sells — demo only.
   // In a system somebody already bought, an integration is either configured or
   // it is not; a page listing what they could buy has no place inside the tool.

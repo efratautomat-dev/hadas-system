@@ -18,6 +18,7 @@ import {
   Camera,
   Plug,
   ClipboardList,
+  Braces,
 } from 'lucide-react'
 
 function useIsTablet() {
@@ -66,6 +67,7 @@ const navItems = [
   { id: 'returns', label: 'חזרות', Icon: RotateCcw },
   { id: 'reconciliation', label: 'התאמת כרטסות', Icon: BookOpen },
   { id: 'integrations',   label: 'אינטגרציות',    Icon: Plug },
+  { id: 'api',            label: 'API',           Icon: Braces },
   { id: 'system-logs',    label: 'לוגי מערכת',    Icon: ScrollText },
   { id: 'settings',       label: 'הגדרות',        Icon: Settings },
 ]

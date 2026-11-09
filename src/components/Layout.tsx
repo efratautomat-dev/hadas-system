@@ -26,6 +26,7 @@ import Alerts from './Alerts'
 import Settings from '../pages/Settings'
 import Integrations from './Integrations'
 import ActivityLog from '../pages/ActivityLog'
+import ApiPage from './api/ApiPage'
 import type { Alert } from '../data/mockData'
 import { useAlerts } from '../hooks/useAlerts'
 import { useDeliveryNotes } from '../hooks/useDeliveryNotes'
@@ -76,6 +77,7 @@ const pageLabels: Record<string, string> = {
   returns:               'חזרות',
   reconciliation:        'התאמת כרטסות',
   'system-logs':         'לוגי מערכת',
+  api:                   'API',
   settings:              'הגדרות',
 }
 
@@ -512,6 +514,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     )
     if (activePage === 'integrations')   return <Integrations />
     if (activePage === 'system-logs')    return <ActivityLog />
+    if (activePage === 'api')            return <ApiPage />
     if (activePage === 'settings')       return <Settings />
     return <ComingSoon page={activePage} />
   }

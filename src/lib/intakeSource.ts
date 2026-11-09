@@ -30,6 +30,7 @@ const SHORT: Record<IntakeSource, string> = {
   manual:  'הקלדה',
   order:   'הזמנה',
   invoice: 'נפתח מחשבונית',
+  api:     'נקלט דרך API',
 }
 
 /** Long, for the provenance chip on the delivery panel. */
@@ -40,6 +41,7 @@ const LONG: Record<IntakeSource, string> = {
   manual:  'נקלט בהקלדה ידנית',
   order:   'נפתח מהזמנה',
   invoice: 'נפתח מחשבונית שהגיעה לפני הסחורה',
+  api:     'נקלט ממערכת אחרת דרך ה-API',
 }
 
 export function intakeShort(src: IntakeSource | undefined | null): string {

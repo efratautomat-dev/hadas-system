@@ -16,4 +16,6 @@ export const LIVE_FEATURES = {
   vatControl: DEMO_MODE,
   /** Sending a note to a supplier by mail / WhatsApp (invoice, statement). */
   noteSend: DEMO_MODE,
+  /** The API screen: making integration keys (09.11). The docs show either way. */
+  apiKeys: DEMO_MODE,
 } as const

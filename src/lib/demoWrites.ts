@@ -814,6 +814,17 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
     return { success: true, notesMoved: moved }
   }
 
+  // ── PUT /delivery-notes/:id — number, date, remark (the API's update) ────
+  const dnEdit = path.match(/^\/delivery-notes\/([^/]+)$/)
+  if (method === 'PUT' && dnEdit && b.supplierId === undefined) {
+    const note = find('delivery_notes', dnEdit[1])
+    if (!note) return null
+    if (b.noteNumber !== undefined) note.note_number = b.noteNumber
+    if (b.date !== undefined) note.date = b.date
+    if (b.notes !== undefined) note.notes = b.notes
+    return { success: true }
+  }
+
   // ── PUT /delivery-notes/:id — שינוי ספק ──────────────────────────────────
   const upd = path.match(/^\/delivery-notes\/([^/]+)$/)
   if (method === 'PUT' && upd && b.supplierId !== undefined) {

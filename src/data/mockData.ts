@@ -375,7 +375,7 @@ export interface DeliveryNote {
    * lines in a grid, but one of them is a model's reading of a photograph and is
    * worth nothing without the photograph. See `src/lib/intakeSource.ts`.
    */
-  intakeSource?: 'email' | 'manual' | 'photo' | 'sheet' | 'order' | 'invoice'
+  intakeSource?: 'email' | 'manual' | 'photo' | 'sheet' | 'order' | 'invoice' | 'api'
   /**
    * Another delivery a PERSON confirmed is a different shipment, despite looking
    * like a duplicate. Set only by answering "keep both" — never inferred.

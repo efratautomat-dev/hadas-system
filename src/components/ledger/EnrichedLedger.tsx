@@ -1,5 +1,6 @@
 import { Fragment, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
-import { Check, ChevronDown, ChevronLeft, Printer, RotateCcw } from 'lucide-react'
+import { Check, ChevronDown, ChevronLeft, LayoutGrid, List, Printer, RotateCcw } from 'lucide-react'
+import { useNarrow } from '../useNarrow'
 import type { LedgerRow } from '../../lib/supplierLedger'
 import type { OpenLedgerRow } from '../../lib/ledgerOpen'
 import type { NoteOpenIntent } from '../../lib/noteSources'
@@ -51,6 +52,14 @@ const KIND_STYLE: Record<TimelineKind, { bg: string; fg: string }> = {
   statement:      { bg: '#FEF3C7', fg: '#92400E' },
   note:           { bg: '#F3F4F6', fg: '#4B5563' },
 }
+
+type LedgerView = 'table' | 'cards'
+const VIEW_KEY = 'hadas.ledgerView'
+// A per-viewer convenience: private windows and blocked storage simply fall back.
+const readView = (): LedgerView | null => {
+  try { const v = localStorage.getItem(VIEW_KEY); return v === 'table' || v === 'cards' ? v : null } catch { return null }
+}
+const writeView = (v: LedgerView) => { try { localStorage.setItem(VIEW_KEY, v) } catch { /* storage blocked */ } }
 
 const formatILS = (n: number) => '₪' + n.toLocaleString('he-IL')
 const dmy = (iso: string) => (iso ? isoToDisplay(iso.slice(0, 10)) : 'ללא תאריך')
@@ -113,6 +122,11 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
   const [to, setTo] = useState('')
   const [expanded, setExpanded] = useState<string | null>(null)
   const [workMode, setWorkMode] = useState(false)
+  // Table or cards (her request 09.11). The choice is per viewer and remembered;
+  // until she picks, a phone gets cards and anything wider the table.
+  const narrow = useNarrow(700)
+  const [view, setViewState] = useState<LedgerView>(() => readView() ?? (narrow ? 'cards' : 'table'))
+  const setView = (v: LedgerView) => { setViewState(v); writeView(v) }
 
   const all = useMemo(() => buildSupplierTimeline({
     supplierId: supplier.id,
@@ -201,6 +215,178 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
   const cols = `52px 92px 112px minmax(220px, 1fr) 104px 104px 112px 36px`
   const minWidth = '860px'
 
+  type Row = (typeof shown)[number]
+
+  // ── Pieces shared by the table and the cards ─────────────────────────────
+  const markButton = (r: Row) => {
+    const isMarked = marked.has(r.key)
+    return (
+      <button
+        type="button"
+        onClick={e => { e.stopPropagation(); void toggle(r.key) }}
+        aria-pressed={isMarked}
+        aria-label={isMarked ? 'נבדק ומתאים — לחיצה מבטלת' : 'סימון: נבדק ומתאים'}
+        title={isMarked ? 'נבדק ומתאים' : 'סימון: נבדק ומתאים'}
+        className="flex items-center justify-center rounded-lg"
+        style={{ width: '44px', height: '44px', border: 'none', background: 'transparent', cursor: 'pointer' }}
+      >
+        <span className="flex items-center justify-center rounded-md"
+          style={{ width: '24px', height: '24px', border: `2px solid ${isMarked ? '#16A34A' : '#D1D5DB'}`, background: isMarked ? '#16A34A' : 'white' }}>
+          {isMarked && <Check className="w-4 h-4" style={{ color: 'white' }} />}
+        </span>
+      </button>
+    )
+  }
+
+  const debitCell = (r: Row): ReactNode => {
+    const m = r.money
+    if (m) return m.excluded && m.movement > 0 ? <s style={{ color: '#B7B9C0' }}>{formatILS(m.movement)}</s> : m.debit > 0 ? formatILS(m.debit) : '—'
+    return r.infoAmount ? <span className="text-gray-400" title="לא נספר ביתרה">{formatILS(r.infoAmount)}</span> : ''
+  }
+  const creditCell = (r: Row): ReactNode => (r.money ? (r.money.credit > 0 ? formatILS(r.money.credit) : '—') : '')
+
+  const rowTags = (r: Row) => (
+    <>
+      {r.money?.pendingApproval && <Tag bg="#FFEDD5" fg="#9A3412">ממתינה לאישור</Tag>}
+      {r.money?.excluded && <Tag bg="#FEE2E2" fg="#B91C1C">כפילות/שגיאה — לא נספרת</Tag>}
+      {r.money?.settledByReceipt && <Tag bg="#DCFCE7" fg="#166534">נסגר בקבלה — לא נספר</Tag>}
+    </>
+  )
+
+  const resetBanner = (r: Row, style: CSSProperties) => (
+    <div key={r.key} className="flex items-center gap-3"
+      style={{ padding: '9px 16px', borderBottom: '1px solid #E2E4E9', borderTop: '1px dashed var(--brand-primary)', background: '#FFF8F9', ...style }}>
+      <RotateCcw size={13} style={{ color: 'var(--brand-primary)', flexShrink: 0 }} />
+      <span style={{ fontSize: '12px', color: 'var(--brand-primary)', fontWeight: 700, whiteSpace: 'nowrap' }}>
+        {dmy(r.executedAt)} · הכרטסת אופסה
+      </span>
+      <span style={{ fontSize: '12px', color: '#6B6E73', flex: 1, minWidth: 0 }}>{r.resetReason}</span>
+      <button type="button" onClick={() => onRemoveReset(r.key.replace(/^reset:/, ''))}
+        style={{ background: 'transparent', border: 'none', color: '#6B7280', fontSize: '12px', cursor: 'pointer', fontFamily: 'inherit', textDecoration: 'underline', minHeight: '44px', padding: '0 6px', flexShrink: 0 }}>
+        בטל איפוס
+      </button>
+    </div>
+  )
+
+  // Narrow enough to read without scrolling sideways on a portrait tablet —
+  // the row above may scroll, its details should not.
+  const details = (r: Row) => (
+      <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', maxWidth: '560px' }}>
+        <div className="space-y-2">
+          {r.body && <p className="whitespace-pre-wrap text-gray-700" style={{ fontSize: '14px' }}>{r.body}</p>}
+          {r.details.length > 0 && (
+            <dl className="grid gap-x-4 gap-y-1" style={{ gridTemplateColumns: 'auto 1fr', fontSize: '13px' }}>
+              {r.details.map(([k, v]) => (
+                <Fragment key={k}>
+                  <dt className="text-gray-400">{k}</dt>
+                  <dd className="text-gray-700 m-0">{v}</dd>
+                </Fragment>
+              ))}
+            </dl>
+          )}
+          <dl className="grid gap-x-4 gap-y-1" style={{ gridTemplateColumns: 'auto 1fr', fontSize: '12.5px' }}>
+            {r.enteredAt && <><dt className="text-gray-400">נכנס למערכת</dt><dd className="text-gray-600 m-0">{stamp(r.enteredAt)}</dd></>}
+            {r.source && <><dt className="text-gray-400">מקור</dt><dd className="text-gray-600 m-0">{r.source}</dd></>}
+            {r.extra.map(x => <Fragment key={x}><dt className="text-gray-400">מצב</dt><dd className="text-gray-600 m-0">{x}</dd></Fragment>)}
+          </dl>
+          {r.open && canOpen(r.open) && (
+            <button type="button" onClick={() => openTarget(r.open!)}
+              style={{ ...btnStyle, color: 'var(--brand-primary)', borderColor: 'var(--brand-primary)' }}>
+              פתיחת המסמך ←
+            </button>
+          )}
+        </div>
+        {r.thread && (
+          <div>
+            <p className="font-bold text-gray-500 mb-1.5" style={{ fontSize: '12px' }}>הערות</p>
+            <RecordNotesThread
+              supplierId={supplier.id}
+              recordType={r.thread.recordType}
+              recordId={r.thread.recordId}
+              legacy={r.thread.legacy}
+              notes={byRecord.get(noteKey(r.thread.recordType, r.thread.recordId)) ?? []}
+            />
+          </div>
+        )}
+      </div>
+  )
+
+  const totalsLabel = (
+    <>
+      {ranged ? (to ? `סה״כ בטווח · יתרה ב־${isoToDisplay(to)}` : 'סה״כ בטווח · יתרה עדכנית') : 'סה״כ · יתרה עדכנית'}
+      {filters.size > 0 && <span className="block text-gray-400 font-normal" style={{ fontSize: '11.5px' }}>הסכומים לפי הסינון; היתרה — של כל הכרטסת</span>}
+    </>
+  )
+
+  const emptyText = ranged || filters.size ? 'אין שורות בסינון הזה' : 'אין תנועות עבור ספק זה'
+
+  // ── Cards: the same rows, the same order, the same ✓ and details ─────────
+  const cards = (
+    <div style={{ padding: '12px' }}>
+      {shown.length === 0 && <p className="text-center text-gray-400 py-8" style={{ fontSize: '14px' }}>{emptyText}</p>}
+      <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))' }}>
+        {shown.map(r => {
+          if (r.isReset) return resetBanner(r, { gridColumn: '1 / -1', borderRadius: '12px', border: '1px dashed var(--brand-primary)' })
+          const isOpen = expanded === r.key
+          const m = r.money
+          const ks = KIND_STYLE[r.kind]
+          const debit = debitCell(r)
+          const credit = creditCell(r)
+          return (
+            <div key={r.key} className="rounded-xl border overflow-hidden"
+              style={{ borderColor: isOpen ? 'var(--brand-primary)' : '#E2E4E9', background: m ? 'white' : '#FCFCFD', gridColumn: isOpen ? '1 / -1' : undefined }}>
+              <div
+                role="button" tabIndex={0} aria-expanded={isOpen}
+                onClick={() => setExpanded(isOpen ? null : r.key)}
+                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpanded(isOpen ? null : r.key) } }}
+                className="flex gap-2"
+                style={{ padding: '10px 12px', cursor: 'pointer', minHeight: '56px' }}
+              >
+                <div className="flex-1 min-w-0 text-right">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="rounded-md font-bold" style={{ fontSize: '11.5px', padding: '3px 8px', background: ks.bg, color: ks.fg, whiteSpace: 'nowrap' }}>
+                      {r.typeLabel}
+                    </span>
+                    <span className="text-gray-500" style={{ fontSize: '12.5px' }}>{r.kind === 'opening' && !r.executedAt ? '' : dmy(r.executedAt)}</span>
+                  </div>
+                  <p className="text-gray-800 font-semibold" style={{ fontSize: '14.5px', marginTop: '6px' }}>
+                    {r.title || '—'}{rowTags(r)}
+                  </p>
+                  {(r.extra.length > 0 || r.source) && (
+                    <p className="text-gray-400" style={{ fontSize: '12px', marginTop: '2px' }}>{[...r.extra, r.source].filter(Boolean).join(' · ')}</p>
+                  )}
+                  <div className="flex flex-wrap gap-x-5 gap-y-1" style={{ marginTop: '8px', fontSize: '13.5px' }}>
+                    {debit !== '' && debit !== '—' && <span><span className="text-gray-400" style={{ fontSize: '11.5px' }}>חובה </span><span className="font-semibold" style={{ color: '#A16207' }}>{debit}</span></span>}
+                    {credit !== '' && credit !== '—' && <span><span className="text-gray-400" style={{ fontSize: '11.5px' }}>זכות </span><span className="font-semibold" style={{ color: '#166534' }}>{credit}</span></span>}
+                    {showBalance
+                      ? (m && <span><span className="text-gray-400" style={{ fontSize: '11.5px' }}>יתרה </span><b className="text-gray-800">{formatILS(m.balance)}</b></span>)
+                      : <span className="text-gray-400" style={{ fontSize: '12px' }}>פעילות אחרונה {stamp(r.lastActivityAt)}</span>}
+                  </div>
+                </div>
+                <div className="flex flex-col items-center justify-between" style={{ flexShrink: 0 }}>
+                  {r.kind !== 'opening' ? markButton(r) : <span style={{ height: '44px' }} />}
+                  <span className="text-gray-400">{isOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}</span>
+                </div>
+              </div>
+              {isOpen && (
+                <div style={{ padding: '8px 14px 14px', background: '#FBF7F8', borderTop: '1px solid #F0E6E9' }}>
+                  {details(r)}
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl"
+        style={{ marginTop: '12px', padding: '12px 14px', borderTop: '2px solid var(--brand-primary)', background: 'var(--brand-active-bg)' }}>
+        <span className="font-bold text-right text-gray-600" style={{ fontSize: '12.5px', flex: '1 1 180px' }}>{totalsLabel}</span>
+        <span style={{ fontSize: '13.5px' }}><span className="text-gray-500" style={{ fontSize: '11.5px' }}>חובה </span><span className="font-semibold" style={{ color: '#A16207' }}>{shownDebit > 0 ? formatILS(shownDebit) : '—'}</span></span>
+        <span style={{ fontSize: '13.5px' }}><span className="text-gray-500" style={{ fontSize: '11.5px' }}>זכות </span><span className="font-semibold" style={{ color: '#166534' }}>{shownCredit > 0 ? formatILS(shownCredit) : '—'}</span></span>
+        <span><span className="text-gray-500" style={{ fontSize: '11.5px' }}>יתרה </span><span className="font-black" style={{ color: 'var(--brand-primary)', fontSize: '15px' }}>{formatILS(shownClosing)}</span></span>
+      </div>
+    </div>
+  )
+
   const body = (inOverlay: boolean) => (
     <div className={inOverlay ? '' : 'bg-white rounded-2xl shadow-sm border overflow-hidden'} style={inOverlay ? undefined : { borderColor: '#E2E4E9' }} dir="rtl">
       {/* ── Toolbar: range, order, print, work mode ── */}
@@ -224,6 +410,18 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
                 border: 'none', background: sort === k ? 'var(--brand-primary)' : 'white', color: sort === k ? 'white' : '#4B5563',
               }}
             >{label}</button>
+          ))}
+        </div>
+        <div role="radiogroup" aria-label="תצוגה" className="inline-flex rounded-xl overflow-hidden" style={{ border: '1px solid #D1D5DB' }}>
+          {([['table', 'טבלה', List], ['cards', 'כרטיסים', LayoutGrid]] as const).map(([k, label, Icon]) => (
+            <button
+              key={k} type="button" role="radio" aria-checked={view === k} onClick={() => setView(k)}
+              className="inline-flex items-center gap-1.5"
+              style={{
+                minHeight: '44px', padding: '0 14px', fontSize: '13.5px', fontWeight: 700, fontFamily: 'inherit', cursor: 'pointer',
+                border: 'none', background: view === k ? '#1F2125' : 'white', color: view === k ? 'white' : '#4B5563',
+              }}
+            ><Icon className="w-4 h-4" />{label}</button>
           ))}
         </div>
         <div className="flex flex-wrap gap-2" style={{ marginInlineStart: 'auto' }}>
@@ -267,7 +465,8 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
         </div>
       )}
 
-      {/* ── The table — scrolls sideways in its own box on a portrait tablet ── */}
+      {view === 'cards' ? cards : (
+      /* ── The table — scrolls sideways in its own box on a portrait tablet ── */
       <div style={{ overflowX: 'auto' }}>
         <div
           className="grid border-b font-semibold text-gray-400 tracking-wider items-center"
@@ -285,30 +484,14 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
 
         {shown.length === 0 && (
           <p className="text-center text-gray-400 py-8" style={{ fontSize: '14px' }}>
-            {ranged || filters.size ? 'אין שורות בסינון הזה' : 'אין תנועות עבור ספק זה'}
+            {emptyText}
           </p>
         )}
 
         {shown.map(r => {
-          if (r.isReset) {
-            return (
-              <div key={r.key} className="flex items-center gap-3"
-                style={{ minWidth, padding: '9px 16px', borderBottom: '1px solid #E2E4E9', borderTop: '1px dashed var(--brand-primary)', background: '#FFF8F9' }}>
-                <RotateCcw size={13} style={{ color: 'var(--brand-primary)', flexShrink: 0 }} />
-                <span style={{ fontSize: '12px', color: 'var(--brand-primary)', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                  {dmy(r.executedAt)} · הכרטסת אופסה
-                </span>
-                <span style={{ fontSize: '12px', color: '#6B6E73', flex: 1, minWidth: 0 }}>{r.resetReason}</span>
-                <button type="button" onClick={() => onRemoveReset(r.key.replace(/^reset:/, ''))}
-                  style={{ background: 'transparent', border: 'none', color: '#6B7280', fontSize: '12px', cursor: 'pointer', fontFamily: 'inherit', textDecoration: 'underline', minHeight: '44px', padding: '0 6px', flexShrink: 0 }}>
-                  בטל איפוס
-                </button>
-              </div>
-            )
-          }
+          if (r.isReset) return resetBanner(r, { minWidth })
           const isOpen = expanded === r.key
           const markable = r.kind !== 'opening'
-          const isMarked = marked.has(r.key)
           const m = r.money
           const ks = KIND_STYLE[r.kind]
           return (
@@ -326,22 +509,7 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
               >
                 {/* ✓ — נבדק ומתאים */}
                 <span className="flex justify-center">
-                  {markable && (
-                    <button
-                      type="button"
-                      onClick={e => { e.stopPropagation(); void toggle(r.key) }}
-                      aria-pressed={isMarked}
-                      aria-label={isMarked ? 'נבדק ומתאים — לחיצה מבטלת' : 'סימון: נבדק ומתאים'}
-                      title={isMarked ? 'נבדק ומתאים' : 'סימון: נבדק ומתאים'}
-                      className="flex items-center justify-center rounded-lg"
-                      style={{ width: '44px', height: '44px', border: 'none', background: 'transparent', cursor: 'pointer' }}
-                    >
-                      <span className="flex items-center justify-center rounded-md"
-                        style={{ width: '24px', height: '24px', border: `2px solid ${isMarked ? '#16A34A' : '#D1D5DB'}`, background: isMarked ? '#16A34A' : 'white' }}>
-                        {isMarked && <Check className="w-4 h-4" style={{ color: 'white' }} />}
-                      </span>
-                    </button>
-                  )}
+                  {markable && markButton(r)}
                 </span>
                 <span className="text-right text-gray-500" style={{ fontSize: '12.5px' }}>
                   {r.kind === 'opening' ? (r.executedAt ? dmy(r.executedAt) : '') : dmy(r.executedAt)}
@@ -353,9 +521,7 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
                 </span>
                 <span className="text-right min-w-0" style={{ fontSize: '13.5px' }}>
                   <span className="text-gray-700">{r.title || '—'}</span>
-                  {m?.pendingApproval && <Tag bg="#FFEDD5" fg="#9A3412">ממתינה לאישור</Tag>}
-                  {m?.excluded && <Tag bg="#FEE2E2" fg="#B91C1C">כפילות/שגיאה — לא נספרת</Tag>}
-                  {m?.settledByReceipt && <Tag bg="#DCFCE7" fg="#166534">נסגר בקבלה — לא נספר</Tag>}
+                  {rowTags(r)}
                   {(r.extra.length > 0 || r.source) && (
                     <span className="block text-gray-400 truncate" style={{ fontSize: '12px', marginTop: '1px' }}>
                       {[...r.extra, r.source].filter(Boolean).join(' · ')}
@@ -363,11 +529,10 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
                   )}
                 </span>
                 <span className="text-center font-medium" style={{ color: '#A16207', fontSize: '13.5px' }}>
-                  {m ? (m.excluded && m.movement > 0 ? <s style={{ color: '#B7B9C0' }}>{formatILS(m.movement)}</s> : m.debit > 0 ? formatILS(m.debit) : '—')
-                    : r.infoAmount ? <span className="text-gray-400" title="לא נספר ביתרה">{formatILS(r.infoAmount)}</span> : ''}
+                  {debitCell(r)}
                 </span>
                 <span className="text-center font-medium" style={{ color: '#166534', fontSize: '13.5px' }}>
-                  {m ? (m.credit > 0 ? formatILS(m.credit) : '—') : ''}
+                  {creditCell(r)}
                 </span>
                 <span className="text-right" style={{ fontSize: showBalance ? '14px' : '12px' }}>
                   {showBalance
@@ -381,46 +546,7 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
 
               {isOpen && (
                 <div style={{ minWidth, padding: '4px 20px 16px', background: '#FBF7F8', borderBottom: '1px solid #E2E4E9' }}>
-                  {/* Narrow enough to read without scrolling sideways on a portrait
-                      tablet — the row above may scroll, its details should not. */}
-                  <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', maxWidth: '560px' }}>
-                    <div className="space-y-2">
-                      {r.body && <p className="whitespace-pre-wrap text-gray-700" style={{ fontSize: '14px' }}>{r.body}</p>}
-                      {r.details.length > 0 && (
-                        <dl className="grid gap-x-4 gap-y-1" style={{ gridTemplateColumns: 'auto 1fr', fontSize: '13px' }}>
-                          {r.details.map(([k, v]) => (
-                            <Fragment key={k}>
-                              <dt className="text-gray-400">{k}</dt>
-                              <dd className="text-gray-700 m-0">{v}</dd>
-                            </Fragment>
-                          ))}
-                        </dl>
-                      )}
-                      <dl className="grid gap-x-4 gap-y-1" style={{ gridTemplateColumns: 'auto 1fr', fontSize: '12.5px' }}>
-                        {r.enteredAt && <><dt className="text-gray-400">נכנס למערכת</dt><dd className="text-gray-600 m-0">{stamp(r.enteredAt)}</dd></>}
-                        {r.source && <><dt className="text-gray-400">מקור</dt><dd className="text-gray-600 m-0">{r.source}</dd></>}
-                        {r.extra.map(x => <Fragment key={x}><dt className="text-gray-400">מצב</dt><dd className="text-gray-600 m-0">{x}</dd></Fragment>)}
-                      </dl>
-                      {r.open && canOpen(r.open) && (
-                        <button type="button" onClick={() => openTarget(r.open!)}
-                          style={{ ...btnStyle, color: 'var(--brand-primary)', borderColor: 'var(--brand-primary)' }}>
-                          פתיחת המסמך ←
-                        </button>
-                      )}
-                    </div>
-                    {r.thread && (
-                      <div>
-                        <p className="font-bold text-gray-500 mb-1.5" style={{ fontSize: '12px' }}>הערות</p>
-                        <RecordNotesThread
-                          supplierId={supplier.id}
-                          recordType={r.thread.recordType}
-                          recordId={r.thread.recordId}
-                          legacy={r.thread.legacy}
-                          notes={byRecord.get(noteKey(r.thread.recordType, r.thread.recordId)) ?? []}
-                        />
-                      </div>
-                    )}
-                  </div>
+                  {details(r)}
                 </div>
               )}
             </Fragment>
@@ -432,8 +558,7 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
           style={{ gridTemplateColumns: cols, minWidth, padding: '12px', columnGap: '8px', borderTop: '2px solid var(--brand-primary)', background: 'var(--brand-active-bg)' }}>
           <span /><span /><span />
           <span className="font-bold text-right text-gray-600" style={{ fontSize: '12.5px' }}>
-            {ranged ? (to ? `סה״כ בטווח · יתרה ב־${isoToDisplay(to)}` : 'סה״כ בטווח · יתרה עדכנית') : 'סה״כ · יתרה עדכנית'}
-            {filters.size > 0 && <span className="block text-gray-400 font-normal" style={{ fontSize: '11.5px' }}>הסכומים לפי הסינון; היתרה — של כל הכרטסת</span>}
+            {totalsLabel}
           </span>
           <span className="text-center font-semibold" style={{ color: '#A16207', fontSize: '13.5px' }}>{shownDebit > 0 ? formatILS(shownDebit) : '—'}</span>
           <span className="text-center font-semibold" style={{ color: '#166534', fontSize: '13.5px' }}>{shownCredit > 0 ? formatILS(shownCredit) : '—'}</span>
@@ -441,6 +566,7 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
           <span />
         </div>
       </div>
+      )}
     </div>
   )
 
