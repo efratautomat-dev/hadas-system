@@ -15,6 +15,7 @@ import type {
 import { useSuppliers } from '../hooks/useSuppliers'
 import { useInvoices } from '../hooks/useInvoices'
 import { usePayments } from '../hooks/usePayments'
+import { useLedgerResets } from '../hooks/useLedgerResets'
 import { buildLedger, type LedgerResult } from '../lib/supplierLedger'
 import { useNotesTarget } from '../lib/notesTargetContext'
 import { CopyButton } from './ui/CopyButton'
@@ -892,7 +893,7 @@ export default function StatementReconciliation({ initialStatementId, onOpenRow 
   // Deleting is irreversible and the row carries a document, so it goes through a
   // confirmation naming the supplier and month — not a bare icon.
   const [confirmDelete, setConfirmDelete] = useState<VendorStatement | null>(null)
-  const { data: suppliersData } = useSuppliers()
+  const { data: suppliersData, loading: suppliersLoading } = useSuppliers()
   const [statements, setStatements] = useState<VendorStatement[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [viewDoc, setViewDoc] = useState<string | null>(null)   // arrived statement doc → popup
@@ -922,8 +923,19 @@ export default function StatementReconciliation({ initialStatementId, onOpenRow 
     : '76px minmax(0,1.5fr) 84px 92px minmax(0,1.05fr) minmax(0,1.05fr) 82px 96px minmax(0,1.9fr)'
   const gridMin = isMobile ? '360px' : '1012px'
 
-  const { data: allInvoices } = useInvoices()
-  const { data: allPayments } = usePayments()
+  const { data: allInvoices, loading: invoicesLoading } = useInvoices()
+  const { data: allPayments, loading: paymentsLoading } = usePayments()
+  // Declared zero points — the same input the supplier list, the supplier page
+  // and ingest hand the engine. Without them this screen measured the supplier's
+  // figure against a balance no other screen shows, and SAVED that verdict.
+  const { asEngineInput: resets, loading: resetsLoading } = useLedgerResets()
+  // Every input of the live ledger has arrived. Until then a verdict would be
+  // drawn against a half-built balance (invoices in, payments not yet) — shown,
+  // flickering, and savable.
+  const ledgerReady = !loading && !suppliersLoading && !invoicesLoading && !paymentsLoading && !resetsLoading
+  // A failed write made from the detail page. The hook's own `error` is only
+  // rendered on the list, so the detail needs its own line.
+  const [detailError, setDetailError] = useState<string | null>(null)
 
   // `SupplierRow` is inferred from mock rows that carry none of these optional
   // fields, so a cast is unavoidable here — but it names each field rather than
@@ -947,6 +959,7 @@ export default function StatementReconciliation({ initialStatementId, onOpenRow 
   // supplier ledger"). The stored column is kept untouched as a record of what was
   // true on the day the statement was filed.
   useEffect(() => {
+    if (!ledgerReady) return
     setStatements((serverStatements as VendorStatement[]).map(st0 => {
       // A hand assignment made on this screen wins until the refetch catches up.
       const assigned = supplierOverride[st0.id]
@@ -967,11 +980,14 @@ export default function StatementReconciliation({ initialStatementId, onOpenRow 
       // supplier's own number. The flag is honoured below by withholding the
       // verdict instead.
       const live = buildLedger(
-        st.supplier_id, allInvoices, allPayments, sup.openingBalance ?? 0,
+        st.supplier_id, allInvoices, allPayments, sup.openingBalance ?? 0, { resets },
       ).closingBalance
       const arrangement = sup.paymentArrangement ?? false
       const vendor = st.vendor_balance
-      const liveDiff = vendor == null ? 0 : live - vendor
+      const liveDiff = vendor == null ? 0 : statementDiff(live, vendor)
+      // The engine's rule, the same one the detail page and ingest apply — no
+      // hand-written tolerance here.
+      const verdict = statementVerdict(live, vendor)
       return {
         ...st,
         our_balance: live,
@@ -985,12 +1001,12 @@ export default function StatementReconciliation({ initialStatementId, onOpenRow 
         // needs_review are WORKFLOW states the manager owns, and are left alone.
         // A supplier בהסדר תשלום is excluded from balance tracking, so no verdict
         // is drawn for it here either — same rule ingest applies.
-        status: (!arrangement && (st.status === 'matched' || st.status === 'mismatch'))
-          ? (vendor != null && Math.abs(liveDiff) > 0.005 ? 'mismatch' : 'matched')
+        status: (!arrangement && verdict && (st.status === 'matched' || st.status === 'mismatch'))
+          ? verdict
           : st.status,
       }
     }))
-  }, [serverStatements, suppliersData, allInvoices, allPayments, supplierOverride])
+  }, [ledgerReady, serverStatements, suppliersData, allInvoices, allPayments, resets, supplierOverride])
 
   // Deep-link from a statement alert → open that statement's detail once the list
   // has loaded (once per id). The back control returns to the list, so this is a
@@ -1034,11 +1050,11 @@ export default function StatementReconciliation({ initialStatementId, onOpenRow 
     return {
       // True figure, no display-zeroing — see the note on the list effect above.
       selectedLedger: buildLedger(
-        selectedSupplierId, allInvoices, allPayments, sup?.openingBalance ?? 0,
+        selectedSupplierId, allInvoices, allPayments, sup?.openingBalance ?? 0, { resets },
       ),
       selectedArrangement: !!sup?.paymentArrangement,
     }
-  }, [selectedSupplierId, suppliersData, allInvoices, allPayments])
+  }, [selectedSupplierId, suppliersData, allInvoices, allPayments, resets])
 
   // Signed URL for the statement document, resolved when one is opened.
   const [selectedDocUrl, setSelectedDocUrl] = useState<string | null>(null)
@@ -1074,6 +1090,12 @@ export default function StatementReconciliation({ initialStatementId, onOpenRow 
   async function handleVendorBalanceSave(id: string, vendorBalance: number) {
     const stmt = statements.find((s) => s.id === id)
     if (!stmt) return
+    // Never persist a verdict drawn on partial data.
+    if (!ledgerReady) {
+      setDetailError('הנתונים עדיין נטענים — היתרה לא נשמרה. נסי שוב בעוד רגע.')
+      return
+    }
+    setDetailError(null)
     // `our_balance` on the row is the LIVE figure — the effect above recomputes it.
     const arrangement = !!(suppliersData.find(x => x.id === stmt.supplier_id) as
       { paymentArrangement?: boolean } | undefined)?.paymentArrangement
@@ -1085,8 +1107,8 @@ export default function StatementReconciliation({ initialStatementId, onOpenRow 
         // No verdict to draw (supplier בהסדר תשלום) → leave the workflow state alone.
         ...(verdict ? { status: verdict } : {}),
       })
-    } catch {
-      // hook sets error state
+    } catch (e) {
+      setDetailError(`היתרה לא נשמרה: ${e instanceof Error ? e.message : String(e)}`)
     }
   }
 
@@ -1098,7 +1120,8 @@ export default function StatementReconciliation({ initialStatementId, onOpenRow 
     await resolveStatement(id, { resolutionNotes: text })
   }
 
-  if (loading && statements.length === 0) {
+  // Held until every ledger input is in — the list is built only then.
+  if (!ledgerReady && statements.length === 0) {
     return (
       <div className="flex items-center justify-center h-64">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2" style={{ borderColor: 'var(--brand-primary)' }} />
@@ -1149,17 +1172,26 @@ export default function StatementReconciliation({ initialStatementId, onOpenRow 
           docUrl={selectedDocUrl}
           isMobile={stackPanes}
           onOpenRow={onOpenRow && ((row) => onOpenRow(row, { statementViewId: selectedStmt.id }))}
-          onBack={() => setSelectedId(null)}
+          onBack={() => { setDetailError(null); setSelectedId(null) }}
           onExpandDoc={() => void openDoc(selectedStmt)}
           onOpenSource={() => void openStoredFile(selectedStmt.drive_file_link || selectedStmt.storage_url)}
           onAssignSupplier={async (id, supplierId) => {
             // Assigning a supplier recomputes the balance on the spot; hadas-api
             // records the correction as match_method='manual'.
+            setDetailError(null)
             setSupplierOverride(o => ({ ...o, [id]: supplierId }))
             try {
               await resolveStatement(id, { supplierId })
-            } catch {
-              // hook sets error state; the local assignment stays visible
+            } catch (e) {
+              // The server refused — take the local assignment back, or the
+              // screen goes on showing a supplier (and a verdict) that is not
+              // on file.
+              setSupplierOverride(o => {
+                const next = { ...o }
+                delete next[id]
+                return next
+              })
+              setDetailError(`הספק לא שויך: ${e instanceof Error ? e.message : String(e)}`)
             }
           }}
           onVendorBalanceSave={handleVendorBalanceSave}
@@ -1170,6 +1202,24 @@ export default function StatementReconciliation({ initialStatementId, onOpenRow 
         />
         {viewDoc && <PdfPreviewModal url={viewDoc} onClose={() => setViewDoc(null)} />}
         {typeBanner}
+        {detailError && (
+          <div
+            role="alert"
+            dir="rtl"
+            style={{
+              position: 'fixed', top: '20px', left: '50%', transform: 'translateX(-50%)', zIndex: 120,
+              maxWidth: 'min(560px, calc(100vw - 32px))', borderRadius: '12px', padding: '12px 16px',
+              fontSize: '14px', lineHeight: 1.6, boxShadow: '0 10px 30px rgba(0,0,0,0.18)',
+              display: 'flex', alignItems: 'flex-start', gap: '10px',
+              background: '#FEF2F2', color: '#991B1B', border: '1px solid #FECACA',
+            }}
+          >
+            <span style={{ flex: 1 }}>{detailError}</span>
+            <button onClick={() => setDetailError(null)} aria-label="סגירה" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', padding: '2px' }}>
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
         {changingType && (
           <ReclassifyModal
             doc={{ documentUrl: selectedDocUrl ?? undefined }}
