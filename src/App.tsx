@@ -98,11 +98,43 @@ function LoadingScreen() {
   )
 }
 
+// The role lookup got no answer (network / DB). That is NOT "not allowed", so
+// the session is kept and she is offered a retry instead of being signed out.
+function AuthErrorScreen({ message, onRetry, onSignOut }: { message: string; onRetry: () => void; onSignOut: () => void }) {
+  return (
+    <div
+      style={{
+        minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center',
+        justifyContent: 'center', gap: '14px', padding: '24px', backgroundColor: '#F4F5F7',
+        direction: 'rtl', textAlign: 'center', fontFamily: 'system-ui, Arial, sans-serif',
+      }}
+    >
+      <p style={{ fontSize: '15px', fontWeight: 700, color: '#1F2937', margin: 0 }}>
+        לא הצלחנו לבדוק את הרשאת המשתמש
+      </p>
+      <p style={{ fontSize: '13px', color: '#6B7280', margin: 0, lineHeight: 1.7, maxWidth: '380px' }}>
+        ייתכן שיש בעיית חיבור לשרת. לא נותקת מהמערכת — אפשר לנסות שוב.
+      </p>
+      <p style={{ fontSize: '11px', color: '#9CA3AF', margin: 0, direction: 'ltr' }}>{message}</p>
+      <div style={{ display: 'flex', gap: '10px' }}>
+        <button
+          onClick={onRetry}
+          style={{ background: 'var(--brand-primary)', color: 'white', border: 'none', borderRadius: '10px', padding: '8px 18px', fontSize: '14px', fontWeight: 700, cursor: 'pointer' }}
+        >נסי שוב</button>
+        <button
+          onClick={onSignOut}
+          style={{ background: 'white', color: '#374151', border: '1px solid #E2E4E9', borderRadius: '10px', padding: '8px 18px', fontSize: '14px', cursor: 'pointer' }}
+        >התנתקות</button>
+      </div>
+    </div>
+  )
+}
+
 export default function App() {
   // useAuth is called unconditionally, ABOVE the demo gate, so the hook order never
   // changes between the gated and the open render. In the standalone demo build it
   // resolves against the stubbed client — no network either way.
-  const { user, role, isLoading, unauthorizedError, signOut } = useAuth()
+  const { user, role, isLoading, unauthorizedError, roleError, retry, signOut } = useAuth()
 
   // Every open screen re-reads itself once a minute, and the moment the tab comes
   // back to the front. Called HERE, above every branch, so the hook order never
@@ -117,6 +149,7 @@ export default function App() {
   }
 
   if (isLoading) return <LoadingScreen />
+  if (roleError) return <AuthErrorScreen message={roleError} onRetry={retry} onSignOut={() => void signOut()} />
   if (!user) return <Login unauthorizedError={unauthorizedError} />
 
   // Employees get a dedicated, restricted dashboard. Everyone else (managers) keeps

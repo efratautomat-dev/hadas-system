@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import type { User } from '@supabase/supabase-js'
 
@@ -9,10 +9,22 @@ export interface AuthState {
   role: Role | null
   isLoading: boolean
   unauthorizedError: boolean
+  /** The role lookup itself FAILED (network / DB) — not the same as "not
+   *  allowed". The session is kept; the screen offers `retry`. */
+  roleError: string | null
+  retry: () => void
   signOut: () => Promise<void>
 }
 
-async function fetchRole(user: User): Promise<Role | null> {
+/**
+ * `{ role: null }` means the lookup ANSWERED and the email is not in
+ * `allowed_users`. `{ error }` means there was no answer — a network blip or a
+ * DB error — and says nothing about whether she is allowed. The two used to be
+ * the same `null`, so a dropped request signed an authorised user out.
+ */
+type RoleLookup = { role: Role | null } | { error: string }
+
+async function fetchRole(user: User): Promise<RoleLookup> {
   try {
     const { data, error } = await supabase
       .from('allowed_users')
@@ -22,14 +34,14 @@ async function fetchRole(user: User): Promise<Role | null> {
 
     if (error) {
       console.error('[useAuth] fetchRole DB error:', error.message, error.code)
-      return null
+      return { error: error.message }
     }
 
     console.log('[useAuth] fetchRole result for', user.email, '→', data?.role ?? 'NOT FOUND')
-    return (data?.role as Role) ?? null
+    return { role: (data?.role as Role) ?? null }
   } catch (err) {
     console.error('[useAuth] fetchRole exception:', err)
-    return null
+    return { error: err instanceof Error ? err.message : String(err) }
   }
 }
 
@@ -38,9 +50,16 @@ export function useAuth(): AuthState {
   const [role, setRole]                           = useState<Role | null>(null)
   const [isLoading, setIsLoading]                 = useState(true)
   const [unauthorizedError, setUnauthorizedError] = useState(false)
+  const [roleError, setRoleError]                 = useState<string | null>(null)
+  // Set by the effect below — re-runs the role lookup for the current session.
+  const retryRef = useRef<() => void>(() => {})
 
   useEffect(() => {
     let mounted = true
+    // INITIAL_SESSION, SIGNED_IN and the getSession fallback can each start a
+    // processUser, and their lookups can land in any order. The last one STARTED
+    // wins; an older result arriving late is ignored.
+    let latest = 0
     // Tracks whether INITIAL_SESSION has already resolved auth state so the
     // getSession() fallback below doesn't double-process.
     let initialSessionHandled = false
@@ -49,19 +68,33 @@ export function useAuth(): AuthState {
 
     async function processUser(u: User | null) {
       console.log('[useAuth] processUser →', u?.email ?? 'null')
+      const seq = ++latest
 
       if (!u) {
         if (mounted) {
           setUser(null)
           setRole(null)
+          setRoleError(null)
           setIsLoading(false)
         }
         return
       }
 
-      const r = await fetchRole(u)
-      if (!mounted) return
+      const lookup = await fetchRole(u)
+      if (!mounted || seq !== latest) return
 
+      if ('error' in lookup) {
+        // No answer is not a "no". Keep the session and let her retry — signing
+        // out here logged authorised users out on every network blip.
+        console.warn('[useAuth] role lookup failed, keeping the session:', lookup.error)
+        setUser(null)
+        setRole(null)
+        setRoleError(lookup.error)
+        setIsLoading(false)
+        return
+      }
+
+      const r = lookup.role
       if (!r) {
         // Email not in allowed_users — show error and sign out.
         // signOut is deferred so it runs outside the auth-lock if we got here
@@ -71,6 +104,7 @@ export function useAuth(): AuthState {
           setUser(null)
           setRole(null)
           setUnauthorizedError(true)
+          setRoleError(null)
           setIsLoading(false)
         }
         supabase.auth.signOut()
@@ -81,8 +115,24 @@ export function useAuth(): AuthState {
         setUser(u)
         setRole(r)
         setUnauthorizedError(false)
+        setRoleError(null)
         setIsLoading(false)
       }
+    }
+
+    retryRef.current = () => {
+      if (!mounted) return
+      setRoleError(null)
+      setIsLoading(true)
+      supabase.auth.getSession()
+        .then(({ data: { session } }) => {
+          if (mounted) processUser(session?.user ?? null)
+        })
+        .catch((err) => {
+          if (!mounted) return
+          setRoleError(err instanceof Error ? err.message : String(err))
+          setIsLoading(false)
+        })
     }
 
     // ── Auth state listener (MUST register before getSession) ─────────────────
@@ -112,7 +162,9 @@ export function useAuth(): AuthState {
 
       } else if (event === 'SIGNED_OUT') {
         console.log('[useAuth] SIGNED_OUT')
-        if (mounted) { setUser(null); setRole(null); setIsLoading(false) }
+        // Invalidate any lookup still in flight — it belongs to the old session.
+        latest++
+        if (mounted) { setUser(null); setRole(null); setRoleError(null); setIsLoading(false) }
 
       } else if (event === 'TOKEN_REFRESHED') {
         console.log('[useAuth] TOKEN_REFRESHED — session still valid')
@@ -150,5 +202,7 @@ export function useAuth(): AuthState {
 
   const signOut = () => supabase.auth.signOut().then(() => undefined)
 
-  return { user, role, isLoading, unauthorizedError, signOut }
+  const retry = () => retryRef.current()
+
+  return { user, role, isLoading, unauthorizedError, roleError, retry, signOut }
 }
