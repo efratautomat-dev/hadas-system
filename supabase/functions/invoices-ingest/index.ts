@@ -1636,6 +1636,14 @@ async function insertAlertOnce(
   // dedup is (type, gmailMessageId) = one alert of a type per email; pass e.g.
   // ["supplierId"] so multiple invoices in ONE email each get their own alert.
   dedupKeys: string[] = [],
+  // true = a RESOLVED alert does not block a new one (the rule hadas-api's own
+  // helpers follow). For alerts that report an EVENT that can recur on the same
+  // email — a parked failure after the owner requeued it — where suppressing the
+  // second one would park the email silently. Off by default: the per-document
+  // alerts (low confidence, duplicate, supplier review…) describe the document
+  // itself, and re-raising one she already resolved, because a retry re-read the
+  // same file, would be noise.
+  activeOnly = false,
 ): Promise<boolean> {
   let query = supabase
     .from("alerts")
@@ -1645,6 +1653,7 @@ async function insertAlertOnce(
   for (const key of dedupKeys) {
     query = query.filter(`payload->>${key}`, "eq", String(alert.payload[key] ?? ""));
   }
+  if (activeOnly) query = query.neq("status", "resolved");
   const { data: existing } = await query.limit(1);
   if (existing && existing.length > 0) {
     await log("info", `alert suppressed (already exists): ${alert.type}`, { existingId: existing[0].id }, msgId);
@@ -1744,7 +1753,7 @@ async function recordFailureAndMaybePark(
       messageLink: meta.messageLink, attempts, lastError: errorMsg.slice(0, 300),
       docType,
     },
-  });
+  }, [], true);
   await log("error",
     `ingest failed ${attempts}× — parked behind "${FAILED_LABEL_NAME}", will not retry`,
     { error: errorMsg }, msgId);
