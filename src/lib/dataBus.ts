@@ -112,7 +112,9 @@ export function resourcesFor(path: string): Resource[] {
   // announces `suppliers` as well as itself.
   if (path.startsWith('/ledger-resets')) add('ledger_resets', 'suppliers')
   if (path.startsWith('/ledger-marks'))  add('ledger_marks')
-  if (path.startsWith('/ingest'))         add('delivery_notes', 'invoices', 'alerts')
+  // Camera capture (captureDocument) — not an hadas-api path, announced by hand.
+  // Any document type can be filed, and a new supplier card may be opened.
+  if (path.startsWith('/ingest'))         add('delivery_notes', 'invoices', 'alerts', 'returns', 'statements', 'suppliers')
   // A backup can raise an alert of its own (a failed run, an unclassified table),
   // so the feed has to hear about it too — not only the panel that started it.
   if (path.startsWith('/backups'))        add('backup_runs', 'alerts')
