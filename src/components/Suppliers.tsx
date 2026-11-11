@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import type { OpenLedgerRow } from '../lib/ledgerOpen'
 import { Users, UserCheck, Wallet, Plus, Search, Pencil, ChevronLeft, ChevronRight, X, LayoutGrid, Table2, AlertTriangle, GitMerge, ArrowRightLeft, StickyNote } from 'lucide-react'
 import { useDeliveryNotes } from '../hooks/useDeliveryNotes'
@@ -1023,13 +1023,20 @@ function MergeSuppliersModal({
 
   // Pick the other card → default KEEP = the one with more invoices (tie → the card
   // the manager started from). Resets any downstream preview/ack.
+  // Every change of pair or direction bumps this; a dry-run that answers for an
+  // older pair is then dropped instead of arming "מזג" for the new one — the
+  // merge is irreversible.
+  const previewReq = useRef(0)
   const chooseOther = (id: string) => {
+    if (busy) return
+    previewReq.current++
     setOtherId(id)
     setKeepId(invCount(fromId) >= invCount(id) ? fromId : id)
     setPreview(null); setErr(null); setAckConflict(false)
   }
   const swap = () => {
-    if (!otherId) return
+    if (!otherId || busy) return
+    previewReq.current++
     setKeepId((k) => (k === fromId ? otherId : fromId))
     setPreview(null); setAckConflict(false)
   }
@@ -1048,11 +1055,13 @@ function MergeSuppliersModal({
 
   const loadPreview = async () => {
     if (!removeId || !keepId) return
+    const req = ++previewReq.current
     setBusy(true); setErr(null)
     try {
-      setPreview(await merge(removeId, keepId, { dryRun: true }) as MergePreview)
+      const res = await merge(removeId, keepId, { dryRun: true }) as MergePreview
+      if (req === previewReq.current) setPreview(res)
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e))
+      if (req === previewReq.current) setErr(e instanceof Error ? e.message : String(e))
     } finally { setBusy(false) }
   }
   const doMerge = async () => {
@@ -1068,7 +1077,9 @@ function MergeSuppliersModal({
   }
 
   if (!start) return null
-  const canConfirm = !!preview && !busy && (!preview.hpConflict || ackConflict)
+  // The preview must describe THIS pair in THIS direction — never a stale one.
+  const previewMatches = !!preview && preview.from?.id === removeId && preview.into?.id === keepId
+  const canConfirm = !!preview && previewMatches && !busy && (!preview.hpConflict || ackConflict)
   const movedPairs = preview ? MERGE_COUNT_LABELS.filter(([k]) => (preview.counts[k] ?? 0) > 0) : []
 
   // A KEPT / REMOVED summary card.
@@ -1155,7 +1166,7 @@ function MergeSuppliersModal({
                   {partyBox('remove', removed)}
                 </div>
                 <div className="flex justify-center mt-3">
-                  <Button variant="outline" size="sm" onClick={swap}>
+                  <Button variant="outline" size="sm" onClick={swap} disabled={busy}>
                     <ArrowRightLeft className="w-4 h-4" />
                     החלף כיוון
                   </Button>
@@ -1164,9 +1175,10 @@ function MergeSuppliersModal({
                   כל החשבוניות, התשלומים, ההחזרות והמסמכים של הכרטיס <span className="font-bold" style={{ color: '#DC2626' }}>שיימחק</span> יועברו לכרטיס <span className="font-bold" style={{ color: '#16A34A' }}>שנשמר</span>. הפעולה אינה הפיכה.
                 </p>
                 <button
-                  onClick={() => { setOtherId(null); setKeepId(null); setSearch('') }}
+                  onClick={() => { if (busy) return; previewReq.current++; setOtherId(null); setKeepId(null); setSearch('') }}
+                  disabled={busy}
                   className="text-gray-400 hover:text-gray-600 mt-2"
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '13px' }}
+                  style={{ background: 'none', border: 'none', cursor: busy ? 'wait' : 'pointer', fontSize: '13px' }}
                 >בחר ספק אחר</button>
               </>
             )
