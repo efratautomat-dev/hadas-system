@@ -1195,6 +1195,8 @@ export interface DuplicateResolution {
   invoiceNumber: string
   supplierId: string
   ids: string[]
+  /** Both rows of the pair, for alertRefersToInvoice (ids AND Gmail message id). */
+  invoices: Invoice[]
   fromAlert: boolean
 }
 
@@ -1352,6 +1354,7 @@ export default function Invoices({
     invoiceNumber: saved.invoice.invoiceNumber || saved.pair.invoiceNumber || '',
     supplierId:    saved.invoice.supplierId || saved.pair.supplierId || '',
     ids:           [saved.invoice.id, saved.pair.id],
+    invoices:      [saved.invoice, saved.pair],
     // We only auto-navigate back when the modal was deep-linked from an alert.
     fromAlert:     !!initialDuplicateInvoiceId,
   })

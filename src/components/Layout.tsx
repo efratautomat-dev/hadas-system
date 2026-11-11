@@ -27,6 +27,7 @@ import { brand } from '../brand.config'
 import { tierAllows } from '../lib/tiers'
 import { api } from '../lib/api'
 import { supabase } from '../lib/supabase'
+import { alertRefersToInvoice } from '../lib/invoiceStatus'
 
 function getGreeting(): string {
   const hour = new Date().getHours()
@@ -181,6 +182,9 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     setNavStack(next)
     history.pushState({ stack: next }, '')
     setMobileMenuOpen(false)
+    // The "new supplier from alert" prefill belongs to the trip it was made for.
+    // Left set, it reopened the add form on the NEXT visit to suppliers.
+    if (entry.page !== 'suppliers') setAlertForSupplier(null)
   }
   // Leave a screen whose place lives in local state (the statement open on the
   // reconciliation screen, the supplier on the ledger): write that place into the
@@ -210,6 +214,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
       stackRef.current = stack
       setNavStack(stack)
       setMobileMenuOpen(false)
+      if (stack[stack.length - 1]?.page !== 'suppliers') setAlertForSupplier(null)
     }
     window.addEventListener('popstate', onPop)
     history.replaceState({ stack: stackRef.current }, '')  // seed entry 0 so first Back has state
@@ -234,9 +239,12 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     for (const a of alerts) {
       const t = a.type as string
       if (t !== 'duplicate_invoice' && t !== 'invoice_duplicate') continue
+      if (a.status === 'resolved') continue
       const p = (a.payload ?? {}) as Record<string, unknown>
-      const refId = (p.existingInvoiceId as string | undefined) ?? (p.invoiceId as string | undefined)
-      const matchesId   = !!refId && info.ids.includes(refId)
+      // Same rule the invoice status uses (lib/invoiceStatus.ts) — invoiceId,
+      // existingInvoiceId, duplicateInvoiceId or the Gmail message id — so an
+      // alert that keeps the invoice "בבדיקה" is also one this closes.
+      const matchesId   = info.invoices.some(inv => alertRefersToInvoice(a, inv))
       const matchesPair = !!info.invoiceNumber &&
         p.invoiceNumber === info.invoiceNumber && p.supplierId === info.supplierId
       if (matchesId || matchesPair) markResolved(a.id)
@@ -376,12 +384,16 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
         onOpenStatement={tierAllows('reconciliation') ? (id) => pushNav({ page: 'reconciliation', statementViewId: id }) : undefined}
         prefillForAlert={alertForSupplier}
         onAlertSupplierCreated={async (supplierId, alertId, _payload) => {
+          setAlertForSupplier(null)
           try {
             await api.post('/payments/from-alert', { alertId, supplierId })
           } catch (e) {
+            // The alert stays OPEN: resolving it here hid a payment that was never
+            // recorded. The supplier itself was created, so she retries from the alert.
             console.error('from-alert failed:', e)
+            alert(`הספק נוצר, אך התשלום מההתראה לא נרשם — ההתראה נשארה פתוחה. ${e instanceof Error ? e.message : ''}`)
+            return
           }
-          setAlertForSupplier(null)
           markResolved(alertId)
         }}
         onCancelAlertPrefill={() => setAlertForSupplier(null)}
