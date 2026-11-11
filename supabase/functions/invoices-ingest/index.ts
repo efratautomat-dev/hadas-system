@@ -16,7 +16,7 @@ import { vatRateFor, completeAmounts, round2 } from "../_shared/vat.ts";
 import { buildLedger, statementDiff, statementVerdict, type ResetLike } from "../_shared/ledgerEngine.ts";
 // The line-item text format, byte-locked twin of src/lib/lineItemsFormat.ts.
 // This function WRITES the format; the screens parse it back into a table.
-import { linesToText, type ParsedLine } from "../_shared/lineItemsFormat.ts";
+import { linesToText, parseLines, type ParsedLine } from "../_shared/lineItemsFormat.ts";
 
 // ─── Config ────────────────────────────────────────────────────────────────
 
@@ -3658,8 +3658,15 @@ async function reparseDeliveryNotes(
       // Holes only. `??=` is not enough here because the columns hold 0 and ''
       // rather than null for "never read", so each field states its own test.
       const patch: Record<string, unknown> = { reparsed_at: stamp };
+      //
+      // The priced table replaces a figureless list (what the old prompt wrote),
+      // but never a list that already carries quantities or prices: the old
+      // extractor produced none, so those came either from a person (typed on
+      // the screen) or from an extraction that already read the table — and the
+      // row has no other mark that says it was edited. Either way, holes only.
       const hasFigures = extracted.line_items.some(l => l.quantity || l.price);
-      if (hasFigures) patch.line_items = linesToText(extracted.line_items);
+      const rowHasFigures = parseLines(String(row.line_items ?? "")).some(l => l.quantity || l.price);
+      if (hasFigures && !rowHasFigures) patch.line_items = linesToText(extracted.line_items);
       else if (!String(row.line_items ?? "").trim() && extracted.line_items.length)
         patch.line_items = linesToText(extracted.line_items);
 
