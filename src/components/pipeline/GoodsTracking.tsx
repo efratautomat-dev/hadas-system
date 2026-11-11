@@ -301,8 +301,10 @@ export default function GoodsTracking({ userEmail, initialNoteId = null }: {
               derivedStatus={invoiceDetailInv.status ?? ''}
               onBack={() => setInvoiceDetailId(null)}
               onSave={async updated => {
-                setInvoiceDetailId(null)
+                // Save first, close after: InvoiceDetail keeps the edits and shows
+                // the error if this throws, which it cannot do once it is closed.
                 await updateInvoice(updated.id, updated)
+                setInvoiceDetailId(null)
                 await reloadNotes()
               }}
               onSaveNotes={async (id, notes) => { await saveInvoiceNotes(id, notes) }}

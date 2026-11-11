@@ -1196,7 +1196,7 @@ export default function StatementReconciliation({ initialStatementId, onOpenRow 
           }}
           onVendorBalanceSave={handleVendorBalanceSave}
           onSaveNotes={handleSaveNotes}
-          onChangeType={() => setChangingType(selectedStmt)}
+          onChangeType={() => { if (!typeBusy) setChangingType(selectedStmt) }}
           siblings={selectedStmt.supplier_id ? statements.filter(x => x.supplier_id === selectedStmt.supplier_id) : [selectedStmt]}
           onSwitch={(id) => setSelectedId(id)}
         />

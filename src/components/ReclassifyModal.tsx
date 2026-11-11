@@ -29,11 +29,13 @@ export function ReclassifyModal({
   /** The choices offered — a statement is not offered "כרטסת" or "אחר". */
   types?: readonly string[]
   onClose: () => void
-  onConfirm: (docType: string) => void
+  onConfirm: (docType: string) => void | Promise<void>
 }) {
   const { documentUrl: directUrl, storagePath, messageLink, subject } = doc
   const [docUrl, setDocUrl]   = useState<string | null>(directUrl ?? null)
   const [choice, setChoice]   = useState<string>('')
+  // One submit at a time: a second click while the first is filing would file twice.
+  const [busy, setBusy]       = useState(false)
   const [mailResult, setMailResult] = useState<EmailOpen | null>(null)
 
   useLayoutEffect(() => {
@@ -125,13 +127,17 @@ export function ReclassifyModal({
             ))}
           </div>
           <button
-            onClick={() => choice && onConfirm(choice)}
-            disabled={!choice}
+            onClick={async () => {
+              if (!choice || busy) return
+              setBusy(true)
+              try { await onConfirm(choice) } finally { setBusy(false) }
+            }}
+            disabled={!choice || busy}
             style={{
               width: '100%', height: '46px', borderRadius: '12px', border: 'none', fontWeight: 700, fontSize: '15px', fontFamily: 'inherit',
-              cursor: choice ? 'pointer' : 'not-allowed',
-              background: choice ? 'var(--brand-primary)' : '#F3F4F6',
-              color:      choice ? 'white'   : '#9CA3AF',
+              cursor: choice && !busy ? 'pointer' : 'not-allowed',
+              background: choice && !busy ? 'var(--brand-primary)' : '#F3F4F6',
+              color:      choice && !busy ? 'white'   : '#9CA3AF',
             }}
           >
             שמור סיווג
