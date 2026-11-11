@@ -2003,7 +2003,7 @@ async function handleInvoiceFile(
     const seedCategory = (extracted.category ?? "").trim() || null;
     const { data: created, error: supErr } = await supabase
       .from("suppliers")
-      .insert({ name: extracted.vendor_name, category: seedCategory, hp: extractedHp || null })
+      .insert({ name: extracted.vendor_name, category: seedCategory, hp: extractedHp || null, needs_details: true })
       .select("id, category")
       .single();
     if (supErr) {
@@ -3792,7 +3792,7 @@ async function handleNonInvoice(
     if (matched) return matched.id;
     if (!vendorName) return null;
     const { data: created, error: supErr } = await supabase
-      .from("suppliers").insert({ name: vendorName, hp: normHp || null }).select("id").single();
+      .from("suppliers").insert({ name: vendorName, hp: normHp || null, needs_details: true }).select("id").single();
     if (supErr) {
       await log("error", `supplier insert failed: ${supErr.message}`, undefined, msgId);
       return null;

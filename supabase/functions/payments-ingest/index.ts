@@ -639,7 +639,9 @@ async function ingestPayments(
         } else {
           const { data: created, error: supErr } = await supabase
             .from("suppliers")
-            .insert({ name: typedName })
+            // needs_details: the supplier_incomplete alert below is resolved by
+            // hadas-api only when the card is saved with needs_details=false.
+            .insert({ name: typedName, needs_details: true })
             .select("id, name")
             .single();
 
