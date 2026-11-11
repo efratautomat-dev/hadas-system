@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
 import { NOTE_SOURCES, type NoteOpenIntent, type DerivedNoteRef, type SourceRow } from '../lib/noteSources'
@@ -93,6 +93,12 @@ export function useSupplierNotes(supplierId: string | null) {
   const [handled, setHandledSet] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(false)
   const [error, setError]     = useState<string | null>(null)
+  // The supplier the panel is showing NOW. Each of the three reads below checks
+  // it after its await: switching A → B quickly let A's slower answer land
+  // after B's and put A's notes under B's name.
+  const currentId = useRef(supplierId)
+  useEffect(() => { currentId.current = supplierId }, [supplierId])
+  const stale = (id: string | null) => currentId.current !== id
 
   const load = useCallback(async () => {
     if (!supplierId) { setOwn([]); setDerived([]); setError(null); return }
@@ -103,6 +109,7 @@ export function useSupplierNotes(supplierId: string | null) {
         .select('*')
         .eq('supplier_id', supplierId)
         .order('created_at', { ascending: false })   // newest first
+      if (stale(supplierId)) return
       if (err) throw err
       setOwn((rows ?? []).map(r => ({
         id:          String(r.id),
@@ -115,10 +122,11 @@ export function useSupplierNotes(supplierId: string | null) {
       })))
       setError(null)
     } catch (e) {
+      if (stale(supplierId)) return
       setError(e instanceof Error ? e.message : String(e))
       setOwn([])
     } finally {
-      setLoading(false)
+      if (!stale(supplierId)) setLoading(false)
     }
   }, [supplierId])
 
@@ -164,6 +172,7 @@ export function useSupplierNotes(supplierId: string | null) {
         return [] as FeedNote[]
       }
     }))
+    if (stale(supplierId)) return
     setDerived(perSource.flat())
   }, [supplierId])
 
@@ -181,9 +190,11 @@ export function useSupplierNotes(supplierId: string | null) {
         .from('note_handled')
         .select('source_key, record_id')
         .eq('supplier_id', supplierId)
+      if (stale(supplierId)) return
       if (err) throw err
       setHandledSet(new Set((data ?? []).map(r => `${r.source_key}:${r.record_id}`)))
     } catch (e) {
+      if (stale(supplierId)) return
       console.warn('[supplier-notes] handled marks unavailable:', e)
       setHandledSet(new Set())
     }

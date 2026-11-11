@@ -462,6 +462,8 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
   const openPayment = editId ? payments.find(p => p.id === editId) : undefined
   useNotesTarget(openPayment?.supplier_id, openPayment?.supplier)
   const [editForm, setEditForm] = useState<EditForm | null>(null)
+  // The edit is in flight — the dialog stays open until the server answers.
+  const [editSaving, setEditSaving] = useState(false)
 
   const [confirmId, setConfirmId] = useState<string | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
@@ -603,9 +605,10 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
   async function saveEdit(e: React.FormEvent) {
     e.preventDefault()
     if (!editId || !editForm) return
+    if (editSaving) return
     const savedId = editId
     const savedForm = editForm
-    closeEdit()
+    setEditSaving(true)
     try {
       await updatePaymentApi(savedId, {
         supplier: savedForm.supplier.trim(), amount: parseFloat(savedForm.amount),
@@ -613,9 +616,14 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
         valueDate: savedForm.valueDate || savedForm.date,
         notes: savedForm.notes.trim(), status: savedForm.status,
       })
+      // Closed only once it is saved — closing first threw away what she typed
+      // whenever the write failed.
+      closeEdit()
       showToast('💾 תשלום עודכן בהצלחה')
-    } catch {
-      // hook sets error state
+    } catch (err) {
+      showToast(`❌ התשלום לא עודכן: ${err instanceof Error ? err.message : String(err)}`, 'error')
+    } finally {
+      setEditSaving(false)
     }
   }
 
@@ -643,19 +651,19 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
     }
   }
 
-  function handleRestore(id: string) {
-    setPayments((prev) =>
-      prev.map((p) =>
-        p.id === id
-          ? {
-              ...p,
-              status:
-                p.valueDate && daysFromToday(p.valueDate) > 0 ? 'pending' : 'paid',
-            }
-          : p
-      )
-    )
-    showToast('↩️ תשלום שוחזר')
+  // Restoring is a WRITE. It used to change only the local list and announce
+  // success — the next refresh brought the cancelled row straight back.
+  async function handleRestore(id: string) {
+    const p = payments.find((x) => x.id === id)
+    if (!p) return
+    const status: PaymentStatus =
+      p.valueDate && daysFromToday(p.valueDate) > 0 ? 'pending' : 'paid'
+    try {
+      await updatePaymentApi(id, { status })
+      showToast('↩️ תשלום שוחזר')
+    } catch (err) {
+      showToast(`❌ התשלום לא שוחזר: ${err instanceof Error ? err.message : String(err)}`, 'error')
+    }
   }
 
   // ── shared style helpers ─────────────────────────────────────────────────
@@ -1656,7 +1664,7 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
                 className="flex gap-3 mt-5 pt-4 border-t"
                 style={{ borderColor: '#E2E4E9' }}
               >
-                <Button type="submit" variant="primary">
+                <Button type="submit" variant="primary" disabled={editSaving}>
                   💾 שמור שינויים
                 </Button>
                 <Button type="button" variant="outline" onClick={closeEdit}>

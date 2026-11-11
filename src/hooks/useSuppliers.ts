@@ -69,9 +69,9 @@ export function useSuppliers() {
     try {
       const [
         { data: rows,        error: err },
-        { data: invoiceRows },
-        { data: paymentRows },
-        { data: resetRows },
+        { data: invoiceRows, error: invErr },
+        { data: paymentRows, error: payErr },
+        { data: resetRows,   error: resetErr },
       ] = await Promise.all([
         supabase.from('suppliers_v').select('*'),
         // `invoice_date` and the payment `date` are new to this read: a ledger
@@ -82,6 +82,16 @@ export function useSuppliers() {
         supabase.from('payments').select('id, supplier_id, amount, payment_date, status, receipt_settled_at'),
         supabase.from('ledger_resets').select('id, supplier_id, reset_on, reason'),
       ])
+
+      // A balance built from a sub-read that FAILED is a wrong number shown as a
+      // right one — every supplier would read as if nothing was invoiced or paid.
+      // Say so instead, and keep whatever was last computed correctly.
+      const subErr = invErr ?? payErr ?? resetErr
+      if (!err && subErr) {
+        console.warn('[useSuppliers] balance inputs unreadable — balances not recomputed:', subErr)
+        setError(`לא ניתן לחשב יתרות ספקים — ${subErr.message}`)
+        return
+      }
 
       if (!err && rows && rows.length > 0) {
         // Group invoices/payments per supplier by SUPPLIER_ID (the business-number

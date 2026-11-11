@@ -6,6 +6,8 @@ import { useReturns } from '../../hooks/useReturns'
 import { useEmployees } from '../../hooks/useEmployees'
 import { useSuppliers } from '../../hooks/useSuppliers'
 import { useOrders } from '../../hooks/useOrders'
+import { useDeliveryLinks } from '../../hooks/useDeliveryLinks'
+import { deliveryHasInvoice } from '../../lib/pipelineSteps'
 import { useIsWide } from '../../hooks/useIsWide'
 import SectionHeader from '../SectionHeader'
 import { SearchableSelect } from '../SearchableSelect'
@@ -419,6 +421,7 @@ export default function EmployeeSupplierView({ supplier, activeSection, onOpenPi
   const { data: employees }        = useEmployees()
   const { data: suppliers }        = useSuppliers()
   const { openForSupplier, create: createOrder } = useOrders()
+  const { invoicesFor } = useDeliveryLinks()
   const isWide = useIsWide()
 
 
@@ -753,7 +756,7 @@ export default function EmployeeSupplierView({ supplier, activeSection, onOpenPi
                 >
                   {/* Compact and label-less: in a row the badge beside it carries the
                       words, and the strip is here to be read as a shape. */}
-                  <PipelineStrip stage={stage} compact showLabels={false} hasInvoice={!!(dn as { linkedInvoiceId?: string }).linkedInvoiceId} />
+                  <PipelineStrip stage={stage} compact showLabels={false} hasInvoice={deliveryHasInvoice(invoicesFor(d.id), (dn as { linkedInvoiceId?: string }).linkedInvoiceId)} />
                   <div style={{ minWidth: 0 }}>
                     <p className="text-right text-gray-600" style={{ fontSize: '13px', margin: 0 }}>
                       {orderMeta.get(d.id)?.description || d.noteNumber || d.id} · {d.date}

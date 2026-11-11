@@ -25,6 +25,23 @@ export interface Step {
 export type OrderLink = 'arrived' | 'waiting' | 'none'
 
 /**
+ * Is an invoice attached to this delivery? ONE answer for every screen.
+ *
+ * `delivery_note_invoices` is the truth (many-to-many — see useDeliveryLinks);
+ * `delivery_notes.invoice_id` is the compatibility mirror the server keeps on the
+ * first surviving link. Either one present means attached — the same union the
+ * server-side handlers apply. Four screens used to answer this four ways (the
+ * mirror alone, the links alone, the first resolved invoice), so one delivery
+ * could draw its invoice step as done on one screen and missing on the next.
+ */
+export function deliveryHasInvoice(
+  linkedInvoiceIds: readonly string[],
+  mirrorInvoiceId?: string | null,
+): boolean {
+  return linkedInvoiceIds.length > 0 || !!mirrorInvoiceId
+}
+
+/**
  * ── Why the order step has THREE states and not two ────────────────────────
  * Goods arrive with no order all the time: the supplier passes by and leaves
  * something, or adds what nobody asked for. Drawn as an EMPTY cube, the list
