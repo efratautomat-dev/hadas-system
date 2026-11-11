@@ -1862,9 +1862,20 @@ async function listParkedDocuments(supabase: SupabaseClient): Promise<Response> 
     .limit(200);
   if (error) return json({ error: error.message }, 500);
 
+  // Parked = given up on. A row with fewer attempts than ingest's cap
+  // (MAX_INGEST_ATTEMPTS = 2 in invoices-ingest) is still in the queue and will be
+  // retried on the next tick — unless it has aged past the 14-day lookback, after
+  // which no routine tick will ever see it again (the `sweep` hole), so it is
+  // parked in practice and is listed.
+  const PARKED_AFTER_ATTEMPTS = 2;
+  const agedOut = Date.now() - 14 * 86_400_000;
+  const parkedRows = (data ?? []).filter(r =>
+    Number(r.attempts ?? 0) >= PARKED_AFTER_ATTEMPTS ||
+    (r.last_attempt_at && new Date(String(r.last_attempt_at)).getTime() < agedOut));
+
   return json({
-    count: data?.length ?? 0,
-    parked: (data ?? []).map(r => ({
+    count: parkedRows.length,
+    parked: parkedRows.map(r => ({
       gmailMessageId: r.gmail_message_id,
       attempts:       r.attempts,
       lastAttemptAt:  r.last_attempt_at,
@@ -2403,10 +2414,28 @@ async function createStatement(req: Request, supabase: SupabaseClient): Promise<
   return json({ id: data.id }, 201);
 }
 
+const STATEMENT_STATUSES: unknown[] = ["pending", "matched", "mismatch", "investigating", "needs_review"];
+
 async function resolveStatement(req: Request, supabase: SupabaseClient, id: string): Promise<Response> {
   const body = await req.json();
   const updates: Record<string, unknown> = {};
-  if (body.status        !== undefined) updates.status         = body.status;
+  if (body.status        !== undefined) {
+    // The vocabulary the screen knows (useStatements.ts VendorStatementStatus) and
+    // ingest writes. Anything else is a typo that would drop the row out of every
+    // filter on the page.
+    if (!STATEMENT_STATUSES.includes(body.status))
+      return json({ error: `status must be one of: ${STATEMENT_STATUSES.join(", ")}` }, 400);
+    updates.status = body.status;
+    // `resolved_at` marks when the gap was closed: stamped on the move TO matched
+    // (kept if it was already matched), cleared when the row is re-opened.
+    if (body.status === "matched") {
+      const { data: cur } = await supabase.from("vendor_statements")
+        .select("status, resolved_at").eq("id", id).maybeSingle();
+      if (!(cur?.status === "matched" && cur?.resolved_at)) updates.resolved_at = new Date().toISOString();
+    } else {
+      updates.resolved_at = null;
+    }
+  }
   if (body.ourBalance    !== undefined) updates.our_balance    = body.ourBalance;
   if (body.vendorBalance !== undefined) updates.vendor_balance = body.vendorBalance;
   if (body.diff          !== undefined) updates.diff           = body.diff;
@@ -2564,14 +2593,24 @@ async function reconcileStatement(supabase: SupabaseClient, id: string): Promise
   // rather than filing a verdict against an empty ledger. The old code queried
   // `supplier_id = null`, got a 0 balance back and confidently wrote 'mismatch'.
   if (!st.supplier_id) {
-    return json({ success: true, status: st.status ?? "needs_review", ourBalance: null, vendorBalance: Number(st.vendor_balance ?? 0), diff: null });
+    return json({ success: true, status: st.status ?? "needs_review", ourBalance: null,
+      vendorBalance: st.vendor_balance == null ? null : Number(st.vendor_balance), diff: null });
   }
 
   const ledger = await computeStatementLedger(supabase, st.supplier_id as string);
   if (!ledger) return json({ error: "Ledger read failed" }, 500);
 
   const ourBalance    = ledger.ourBalance;
-  const vendorBalance = Number(st.vendor_balance ?? 0);
+
+  // The supplier's balance was never read (ingest stores NULL, never a fabricated
+  // 0 — 20260818000000). Record our side and draw NO verdict: comparing against ₪0
+  // filed a "mismatch" equal to the whole ledger and raised an alert about it.
+  // Same call as ingest (`vendorBalance !== null`) and statementVerdict: the row
+  // is left as it is (needs_review), with no verdict and no alert.
+  if (st.vendor_balance == null) {
+    return json({ success: true, status: st.status ?? "needs_review", ourBalance, vendorBalance: null, diff: null });
+  }
+  const vendorBalance = Number(st.vendor_balance);
   // One rule for the whole system — `statementVerdict` in the ledger engine, which
   // rounds to the agora first and allows no tolerance band. It replaced the old
   // inline `< 0.01` here, which silently passed a real one-agora gap as matched.
@@ -2802,6 +2841,16 @@ async function reclassifyDocument(req: Request, supabase: SupabaseClient): Promi
     return json({ error: "a statement can only be changed to an invoice, credit note or delivery note" }, 400);
   }
 
+  // Idempotent per alert: the alert is resolved at the end of a successful run, so
+  // a second press (double click, retry after a slow answer) finds it resolved and
+  // files nothing — otherwise every press created another copy of the document.
+  if (alertId) {
+    const { data: alert } = await supabase.from("alerts")
+      .select("id, status").eq("id", alertId).maybeSingle();
+    if (alert?.status === "resolved")
+      return json({ success: true, alreadyResolved: true, docType, table: null, id: null }, 200);
+  }
+
   let table: string | null = null;
   let recordId: string | null = null;
 
@@ -2859,7 +2908,7 @@ async function reclassifyDocument(req: Request, supabase: SupabaseClient): Promi
 
   // Resolve the originating alert so it leaves the active queue.
   if (alertId) {
-    await supabase.from("alerts").update({ status: "resolved", resolved: true }).eq("id", alertId);
+    await supabase.from("alerts").update({ status: "resolved", resolved_at: new Date().toISOString() }).eq("id", alertId);
   }
 
   // The statement row goes only now, AFTER the new record exists — and its
@@ -2870,7 +2919,7 @@ async function reclassifyDocument(req: Request, supabase: SupabaseClient): Promi
   if (statementId) {
     const { error: delErr } = await supabase.from("vendor_statements").delete().eq("id", statementId);
     if (delErr) return json({ error: `Created ${table} ${recordId}, but the statement was not removed: ${delErr.message}` }, 500);
-    await supabase.from("alerts").update({ status: "resolved", resolved: true })
+    await supabase.from("alerts").update({ status: "resolved", resolved_at: new Date().toISOString() })
       .eq("payload->>statementId", statementId);
   }
 
@@ -2957,7 +3006,7 @@ async function createPaymentFromAlert(req: Request, supabase: SupabaseClient): P
 
   // Resolve the alert
   await supabase.from("alerts")
-    .update({ status: "resolved", resolved: true })
+    .update({ status: "resolved", resolved_at: new Date().toISOString() })
     .eq("id", alertId);
 
   return json({ success: true, paymentId });
@@ -2966,10 +3015,19 @@ async function createPaymentFromAlert(req: Request, supabase: SupabaseClient): P
 // ─── Alerts ───────────────────────────────────────────────────────────────────
 
 async function createAlert(req: Request, supabase: SupabaseClient): Promise<Response> {
-  const { type, message, details } = await req.json();
+  // The live table (docs/02-DATA-MODEL.md `alerts`): `title` is NOT NULL, the
+  // structured data lives in `payload` — there is no `details` column any more.
+  // `details` is still ACCEPTED from callers, as an alias for payload.
+  const { type, title, message, payload, details } = await req.json();
   if (!type || !message) return json({ error: "type and message are required" }, 400);
   const { data, error } = await supabase.from("alerts")
-    .insert({ type, message, details: details ?? null })
+    .insert({
+      type,
+      title:   title || message,
+      message,
+      status:  "unread",
+      payload: payload ?? details ?? null,
+    })
     .select("id").single();
   if (error || !data) return json({ error: error?.message }, 500);
   return json({ id: data.id }, 201);
