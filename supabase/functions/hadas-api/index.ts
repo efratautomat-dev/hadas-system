@@ -1256,33 +1256,25 @@ async function ledgerApproveInvoice(
   // The other direction is unchanged and is the consolidated case: one invoice
   // across several deliveries closes all of them at once, and the amount enters
   // the balance once, from the invoice.
-  let moved = 0;
-  if (noteIds.length > 0) {
-    const { data: allLinks } = await supabase.from("delivery_note_invoices")
-      .select("delivery_note_id, invoice_id").in("delivery_note_id", noteIds);
-
-    const invoiceIds = [...new Set((allLinks ?? []).map(l => String(l.invoice_id)))];
-    const { data: invs } = await supabase.from("invoices")
-      .select("id, ledger_approved_at").in("id", invoiceIds);
-    const approved = new Set((invs ?? [])
-      .filter(i => i.ledger_approved_at).map(i => String(i.id)));
-    approved.add(id);   // this one, just stamped above
-
-    const ready = noteIds.filter(noteId =>
-      (allLinks ?? [])
-        .filter(l => String(l.delivery_note_id) === noteId)
-        .every(l => approved.has(String(l.invoice_id))));
-
-    if (ready.length > 0) {
-      const { data: advanced } = await supabase.from("delivery_notes")
-        .update({ stage: "in_ledger", status: "archived" })
-        .in("id", ready)
-        .neq("stage", "awaiting_goods")
-        .select("id");
-      moved = advanced?.length ?? 0;
-    }
-  }
+  // recomputeNoteStage applies exactly that rule (and leaves awaiting_goods rows
+  // alone), so approval and every other handler cannot disagree about it.
+  const moved = await recomputeNotes(supabase, noteIds);
   return json({ success: true, notesMoved: moved });
+}
+
+/** Re-derive several notes; returns how many actually changed stage. */
+async function recomputeNotes(supabase: SupabaseClient, noteIds: string[]): Promise<number> {
+  if (noteIds.length === 0) return 0;
+  const { data: before } = await supabase.from("delivery_notes")
+    .select("id, stage").in("id", noteIds);
+  const prior = new Map((before ?? []).map(n => [String(n.id), String(n.stage)]));
+  let moved = 0;
+  for (const noteId of noteIds) {
+    const res = await recomputeNoteStage(supabase, noteId);
+    if (res.error) console.error("[ledger] note re-derive failed:", noteId, res.error);
+    else if (res.stage && res.stage !== prior.get(noteId)) moved++;
+  }
+  return moved;
 }
 
 // The reverse (§6.14: "ביטול הצמדה אחרי אישור"). Reversible on purpose — an approval
@@ -1304,18 +1296,10 @@ async function ledgerUnapproveInvoice(supabase: SupabaseClient, id: string): Pro
     .select("delivery_note_id").eq("invoice_id", id);
   const noteIds = ((links ?? []) as Array<{ delivery_note_id: string }>)
     .map(r => String(r.delivery_note_id));
-  let moved = 0;
-  if (noteIds.length > 0) {
-    // Same exclusion as the approve side. Un-approving an invoice does not make
-    // goods appear, so a chain whose goods never arrived must not be relabelled
-    // "waiting for approval" — that would claim stock nobody has seen.
-    const { data: reverted } = await supabase.from("delivery_notes")
-      .update({ stage: "awaiting_approval", status: "linked" })
-      .in("id", noteIds)
-      .neq("stage", "awaiting_goods")
-      .select("id");
-    moved = reverted?.length ?? 0;
-  }
+  // Same derivation as the approve side: a row waiting for goods stays there
+  // (un-approving does not make goods appear), and the rest fall back to
+  // awaiting_approval because this invoice is no longer approved.
+  const moved = await recomputeNotes(supabase, noteIds);
   return json({ success: true, notesMoved: moved });
 }
 
