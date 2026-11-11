@@ -4,7 +4,8 @@ import type { Alert, AlertType, AlertStatus } from '../data/mockData'
 import { mockAlerts } from '../data/mockData'
 import { tierAllowsAlert } from '../lib/tiers'
 import { loadDisabledAlertTypes } from '../lib/alertPrefs'
-import { subscribe } from '../lib/dataBus'
+import { subscribe, notify } from '../lib/dataBus'
+import { DEMO_MODE } from '../lib/demo'
 
 function fmtDate(iso: string): string {
   try {
@@ -75,20 +76,44 @@ export function useAlerts() {
 
   useEffect(() => subscribe(['alerts'], load), [load])
 
+  // supabase-js RETURNS its error, it does not throw it — so each write below
+  // checks it. On failure the optimistic change is rolled back by reloading the
+  // truth; on success every other copy of this hook (SupplierDetail, …) is told,
+  // the same wire api.call() uses. Demo writes are no-ops in the stub, so a
+  // reload there would only undo the optimistic change — the demo stays local.
+  const settle = async (error: unknown, what: string): Promise<boolean> => {
+    if (error) {
+      console.warn(`[useAlerts] ${what} failed — rolling back:`, error)
+      await load()
+      return false
+    }
+    if (!DEMO_MODE) notify(['alerts'])
+    return true
+  }
+
   const markRead = async (id: string) => {
-    // Optimistic update first
-    setData((prev) => prev.map((a) => a.id === id ? { ...a, status: 'read' as AlertStatus } : a))
-    await supabase.from('alerts').update({ status: 'read' }).eq('id', id)
+    // Optimistic update first. A resolved alert is never downgraded to "read" —
+    // opening it is not the same as reopening it.
+    setData((prev) => prev.map((a) => a.id === id && a.status !== 'resolved' ? { ...a, status: 'read' as AlertStatus } : a))
+    const { error } = await supabase.from('alerts').update({ status: 'read' }).eq('id', id).neq('status', 'resolved')
+    return settle(error, 'markRead')
   }
 
   const markResolved = async (id: string) => {
     setData((prev) => prev.map((a) => a.id === id ? { ...a, status: 'resolved' as AlertStatus } : a))
-    await supabase.from('alerts').update({ status: 'resolved', resolved: true }).eq('id', id)
+    // status and resolved_at move together. No `resolved` boolean: the live table
+    // dropped that early-migration column (docs/02-DATA-MODEL.md, alerts drift
+    // note), and writing an unknown column fails the whole update.
+    const { error } = await supabase.from('alerts')
+      .update({ status: 'resolved', resolved_at: new Date().toISOString() })
+      .eq('id', id)
+    return settle(error, 'markResolved')
   }
 
   const remove = async (id: string) => {
     setData((prev) => prev.filter((a) => a.id !== id))
-    await supabase.from('alerts').delete().eq('id', id)
+    const { error } = await supabase.from('alerts').delete().eq('id', id)
+    return settle(error, 'remove')
   }
 
   return { data, loading, markRead, markResolved, remove, reload: load }
