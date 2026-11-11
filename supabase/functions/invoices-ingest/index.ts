@@ -2492,9 +2492,14 @@ async function ingestInvoices(
     .lt("locked_at", new Date(Date.now() - LEASE_TTL_MS).toISOString())
     .select("id");
   if (leaseErr) {
-    // Fail OPEN: if the lock row/table is unreachable (e.g. migration not yet
-    // applied) proceed without single-flight rather than halt ingestion entirely.
-    await log("warn", `ingest_lock unavailable — proceeding without single-flight`, { error: leaseErr.message });
+    // Fail CLOSED. This used to proceed without single-flight, but an error here
+    // says nothing about whether another run is mid-email — and two runs on one
+    // email file it twice (a second Drive copy at the least). Skipping one tick
+    // costs a few minutes; the next tick retries. The lock migration
+    // (20260719000000) has long been applied, so this is a transient DB error.
+    await log("error", `ingest_lock unavailable — skipping this run`, { error: leaseErr.message });
+    result.errors.push(`ingest_lock unavailable: ${leaseErr.message}`);
+    return result;
   } else if (!leased || leased.length === 0) {
     await log("info", "another ingest run holds the lease — exiting");
     return result;
