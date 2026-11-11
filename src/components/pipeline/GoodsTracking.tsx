@@ -88,8 +88,19 @@ export default function GoodsTracking({ userEmail, initialNoteId = null }: {
     { orderId: string; partial: boolean; candidates: ArrivalCandidate[] } | null
   >(null)
 
+  // Why the last "הגיע" failed. Shown in the choice dialog when it is open, and
+  // as a banner otherwise — a failed retry used to leave the dialog sitting there
+  // with no word about what happened.
+  const [arriveError, setArriveError] = useState<string | null>(null)
   const arrive = async (id: string, partial: boolean, choice?: { adopt?: string; forceNew?: boolean }) => {
-    const res = await markArrived(id, partial, choice)
+    setArriveError(null)
+    let res: Awaited<ReturnType<typeof markArrived>>
+    try {
+      res = await markArrived(id, partial, choice)
+    } catch (e) {
+      setArriveError(`הסימון "הגיע" לא נשמר: ${e instanceof Error ? e.message : String(e)}`)
+      return
+    }
     if (res.needsChoice) { setArrival({ orderId: id, partial, candidates: res.candidates ?? [] }); return }
     setArrival(null)
     // The delivery list is this screen's own copy and arrival rewrote it — a row
@@ -115,7 +126,9 @@ export default function GoodsTracking({ userEmail, initialNoteId = null }: {
   const orderIdByNote = useMemo(() => {
     const m = new Map<string, string>()
     for (const o of orders) {
-      if (o.deliveryNoteId && o.status === 'order_waiting') m.set(o.deliveryNoteId, o.id)
+      // A crossed-out order is not waiting for anything — offering "הגיע" on it
+      // would revive it.
+      if (o.deliveryNoteId && o.status === 'order_waiting' && !o.cancelledAt) m.set(o.deliveryNoteId, o.id)
     }
     return m
   }, [orders])
@@ -142,7 +155,9 @@ export default function GoodsTracking({ userEmail, initialNoteId = null }: {
   const orderByNote = useMemo(() => {
     const m = new Map<string, OrderLink>()
     for (const o of orders) {
-      if (!o.deliveryNoteId) continue
+      // Cancelled orders leave every board (see `Order.cancelledAt`) — the strip
+      // included, or a crossed-out order reads as goods still on their way.
+      if (!o.deliveryNoteId || o.cancelledAt) continue
       m.set(o.deliveryNoteId, o.status === 'order_waiting' ? 'waiting' : 'arrived')
     }
     return m
@@ -180,6 +195,33 @@ export default function GoodsTracking({ userEmail, initialNoteId = null }: {
   )
 
   const openNote = useMemo(() => notes.find(n => n.id === openId) ?? null, [notes, openId])
+
+  // Mounted by BOTH branches below: "הגיע" is offered from the delivery page too,
+  // and a choice raised there must not wait for her to go back to the list.
+  const arrivalDialog = arrival && (
+    <ArrivalChoice
+      supplierName={orders.find(o => o.id === arrival.orderId)?.supplierName ?? ''}
+      candidates={arrival.candidates}
+      error={arriveError}
+      onClose={() => { setArrival(null); setArriveError(null) }}
+      onPick={async id => { await arrive(arrival.orderId, arrival.partial, { adopt: id }) }}
+      onNew={async () => { await arrive(arrival.orderId, arrival.partial, { forceNew: true }) }}
+    />
+  )
+  const arriveBanner = arriveError && !arrival && (
+    <div
+      role="alert"
+      style={{
+        position: 'fixed', bottom: '20px', left: '50%', transform: 'translateX(-50%)', zIndex: 120,
+        maxWidth: 'min(560px, calc(100vw - 32px))', padding: '10px 14px', fontSize: '13.5px',
+        background: '#FEF2F2', color: '#991B1B', border: '1px solid #FECACA', direction: 'rtl',
+        display: 'flex', alignItems: 'flex-start', gap: '10px',
+      }}
+    >
+      <span style={{ flex: 1 }}>{arriveError}</span>
+      <button onClick={() => setArriveError(null)} title="סגירה" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit' }}>✕</button>
+    </div>
+  )
   // The invoice opened OVER the goods page, when she asks for its full screen.
   const [invoiceDetailId, setInvoiceDetailId] = useState<string | null>(null)
   const invoiceDetailInv = useMemo(
@@ -269,6 +311,9 @@ export default function GoodsTracking({ userEmail, initialNoteId = null }: {
           </div>
         </div>
       )}
+
+      {arrivalDialog}
+      {arriveBanner}
 
       {reassign && (
         <SupplierPicker
@@ -481,15 +526,8 @@ export default function GoodsTracking({ userEmail, initialNoteId = null }: {
       )}
 
 
-      {arrival && (
-        <ArrivalChoice
-          supplierName={orders.find(o => o.id === arrival.orderId)?.supplierName ?? ''}
-          candidates={arrival.candidates}
-          onClose={() => setArrival(null)}
-          onPick={async id => { await arrive(arrival.orderId, arrival.partial, { adopt: id }) }}
-          onNew={async () => { await arrive(arrival.orderId, arrival.partial, { forceNew: true }) }}
-        />
-      )}
+      {arrivalDialog}
+      {arriveBanner}
 
       {reassign && (
         <SupplierPicker
