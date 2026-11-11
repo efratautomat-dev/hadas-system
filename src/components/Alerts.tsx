@@ -1,4 +1,4 @@
-import { useState, useLayoutEffect } from 'react'
+import { useState, useLayoutEffect, useRef } from 'react'
 import {
   Truck, Copy, Scale, Check, Eye, Trash2, Bell, UserPlus,
   HelpCircle, FileX, Paperclip, Unlink, AlertTriangle, Clock,
@@ -558,6 +558,10 @@ export default function Alerts({
   // document_misclassified opens an in-page re-classify popup (not a page nav).
   const [reclassifyAlert, setReclassifyAlert] = useState<Alert | null>(null)
   const [approvalAlert, setApprovalAlert]     = useState<Alert | null>(null)
+  // Alerts whose decision / re-filing is in flight. A ref, not state: it must
+  // stop a second click in the SAME tick, before any re-render. Without it the
+  // popup closed before the call and the document could be filed twice.
+  const inFlight = useRef(new Set<string>())
 
   // Restore the remembered scroll position after the list has rendered. Using
   // useLayoutEffect (pre-paint) avoids a visible jump from 0 to the saved spot.
@@ -690,32 +694,39 @@ export default function Alerts({
           onClose={() => setApprovalAlert(null)}
           onDecide={async (decision) => {
             const a  = approvalAlert
-            const p  = (a.payload ?? {}) as Record<string, unknown>
-            const id = (p.invoiceId as string | undefined) ?? a.relatedId
-            setApprovalAlert(null)
-            if (!id) {
-              console.error('[approval] alert carries no invoiceId — resolving alert only')
-              onMarkResolved(a.id)
-              return
-            }
+            if (inFlight.current.has(a.id)) return
+            inFlight.current.add(a.id)
             try {
-              if (decision === 'approve') {
-                await api.put(`/invoices/${id}/approve`, {})
-              } else {
-                // Rejection deletes the invoice AND its Drive copy, its Storage
-                // copy and its sibling alerts — hadas-api's deleteInvoice owns
-                // all of it. The Drive file goes to the TRASH, not to nothing,
-                // which is the only reason a mistake here is survivable.
-                await api.delete(`/invoices/${id}`)
+              const id = await approvalInvoiceId(a)
+              if (!id) {
+                console.error('[approval] no invoice could be identified for this alert — resolving alert only')
+                setApprovalAlert(null)
+                onMarkResolved(a.id)
+                return
               }
-            } catch (e) {
-              // Do NOT resolve the alert on a failure: leaving it in the queue is
-              // how the owner finds out the decision did not take.
-              console.error('[approval] decision failed — alert left open:', e)
-              window.alert('הפעולה נכשלה. ההתראה נשארה פתוחה — אפשר לנסות שוב.')
-              return
+              try {
+                if (decision === 'approve') {
+                  await api.put(`/invoices/${id}/approve`, {})
+                } else {
+                  // Rejection deletes the invoice AND its Drive copy, its Storage
+                  // copy and its sibling alerts — hadas-api's deleteInvoice owns
+                  // all of it. The Drive file goes to the TRASH, not to nothing,
+                  // which is the only reason a mistake here is survivable.
+                  await api.delete(`/invoices/${id}`)
+                }
+              } catch (e) {
+                // Do NOT resolve the alert on a failure: leaving it in the queue is
+                // how the owner finds out the decision did not take.
+                console.error('[approval] decision failed — alert left open:', e)
+                setApprovalAlert(null)
+                window.alert('הפעולה נכשלה. ההתראה נשארה פתוחה — אפשר לנסות שוב.')
+                return
+              }
+              setApprovalAlert(null)
+              onMarkResolved(a.id)
+            } finally {
+              inFlight.current.delete(a.id)
             }
-            onMarkResolved(a.id)
           }}
         />
       )}
@@ -737,7 +748,10 @@ export default function Alerts({
           onConfirm={async (docType) => {
             const a = reclassifyAlert
             const p = (a.payload ?? {}) as Record<string, unknown>
-            setReclassifyAlert(null)
+            // The popup stays open until the move lands; a second confirm while
+            // the first is in flight is ignored rather than filed again.
+            if (inFlight.current.has(a.id)) return
+            inFlight.current.add(a.id)
             // Re-file the document into the correct table via hadas-api. If that
             // fails the alert STAYS OPEN: it used to be resolved anyway, and since
             // the alert is the only place an unclassified document lives, a failed
@@ -757,13 +771,37 @@ export default function Alerts({
               console.warn('[reclassify] failed; alert left open:', e)
               window.alert(`הסיווג לא נשמר — ההתראה נשארה פתוחה.\n${e instanceof Error ? e.message : ''}`)
               return
+            } finally {
+              inFlight.current.delete(a.id)
             }
+            setReclassifyAlert(null)
             onMarkResolved(a.id)
           }}
         />
       )}
     </div>
   )
+}
+
+/**
+ * The invoice an approval alert is about. Ingest writes `invoiceId`; an older
+ * alert without it is matched the way lib/invoiceStatus.ts matches alerts to
+ * invoices — the other id keys, then the Gmail message id. The message id is
+ * used only when it names exactly ONE invoice (narrowed by number when the
+ * payload has one): an email can carry several, and rejection deletes.
+ * null = cannot tell which invoice; resolving the alert is then all there is.
+ */
+async function approvalInvoiceId(a: Alert): Promise<string | null> {
+  const p = (a.payload ?? {}) as Record<string, unknown>
+  const direct = (p.invoiceId ?? p.existingInvoiceId ?? p.duplicateInvoiceId ?? a.relatedId) as string | undefined
+  if (direct) return direct
+  const gm = p.gmailMessageId as string | undefined
+  if (!gm) return null
+  const { data, error } = await supabase.from('invoices_v').select('id, invoice_number').eq('gmail_message_id', gm)
+  if (error || !data) return null
+  const num = (p.invoiceNumber as string | undefined) ?? ''
+  const rows = num ? data.filter(r => r.invoice_number === num) : data
+  return rows.length === 1 ? String(rows[0].id) : null
 }
 
 // ── Approval popup (invoice_approval_required) ──────────────────────────────
