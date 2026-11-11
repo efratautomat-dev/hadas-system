@@ -4157,11 +4157,38 @@ async function handleNonInvoice(
       return true; // escalated to the user — handled
     }
 
+    // This credit note already closed a return — the same paper photographed
+    // twice, or an email retried. Matching again would close a SECOND open return
+    // of this supplier with a credit that was already spent on the first.
+    const credNum = String(extracted.credit_note_number ?? "").trim();
+    const { data: alreadyApplied, error: appliedErr } = credNum
+      ? await supabase.from("returns").select("id")
+          .eq("supplier_id", supplierId)
+          .eq("supplier_credit_note_number", credNum)
+          .limit(1)
+      : await supabase.from("returns").select("id")
+          .eq("gmail_message_id", msgId)
+          .limit(1);
+    if (appliedErr) {
+      await log("error", `returns lookup failed: ${appliedErr.message}`,
+        { code: appliedErr.code, supplierId }, msgId);
+      return false; // DB read failed — leave email for retry
+    }
+    if (alreadyApplied && alreadyApplied.length > 0) {
+      await log("info", `credit note already applied to return ${alreadyApplied[0].id} — not matched again`,
+        { creditNoteNumber: credNum || null, returnId: alreadyApplied[0].id }, msgId);
+      return true;
+    }
+
+    // Open = neither closed by a credit note (הסתיים) nor rejected (נדחה). A
+    // rejected return is not waiting for any credit; matching one closed it with
+    // money the supplier owes against a return that never happened.
     const { data: openReturns, error: searchErr } = await supabase
       .from("returns")
       .select("id, amount, date, status")
       .eq("supplier_id", supplierId)
       .neq("status", "הסתיים")
+      .neq("status", "נדחה")
       .order("date", { ascending: false })
       .limit(1);
     if (searchErr) {
