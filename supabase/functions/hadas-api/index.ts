@@ -468,15 +468,35 @@ async function deleteInvoice(supabase: SupabaseClient, id: string): Promise<Resp
   const { error } = await supabase.from("invoices").delete().eq("id", id);
   if (error) return json({ error: error.message }, 500);
 
-  // 4b. Send those notes back to waiting for an invoice. The goods did arrive — only
-  //     the bill was withdrawn — so they return to the pipeline rather than vanishing.
+  // 4b. Re-derive each of those notes from what it STILL holds. A note that also
+  //     carries another invoice is still paired (and maybe now fully approved); one
+  //     left with none goes back to waiting for an invoice; one still waiting for
+  //     goods stays waiting — withdrawing a bill does not make goods arrive.
+  //     The empty shell an invoice opened (no goods, no number, no other invoice,
+  //     no order behind it) is removed, as dismantlePipeline does: left alone it is
+  //     a delivery that never happened.
   let notesReleased = 0;
+  let shellsRemoved = 0;
   if (orphanedNoteIds.length > 0) {
-    const { data: released } = await supabase.from("delivery_notes")
-      .update({ stage: "awaiting_invoice", status: "unlinked", invoice_id: null })
-      .in("id", orphanedNoteIds)
-      .select("id");
-    notesReleased = released?.length ?? 0;
+    const { data: notes } = await supabase.from("delivery_notes")
+      .select("id, stage, note_number, intake_source").in("id", orphanedNoteIds);
+    for (const n of notes ?? []) {
+      const noteId = String(n.id);
+      if (n.intake_source === "invoice" && !n.note_number && n.stage === "awaiting_goods") {
+        const [links, { data: orders }] = await Promise.all([
+          linkedInvoiceIds(supabase, noteId),
+          supabase.from("orders").select("id").eq("delivery_note_id", noteId).limit(1),
+        ]);
+        if (links.length === 0 && !(orders && orders.length > 0)) {
+          const { error: shellErr } = await supabase.from("delivery_notes").delete().eq("id", noteId);
+          if (!shellErr) { shellsRemoved++; continue; }
+          console.error("[deleteInvoice] shell removal failed:", shellErr.message);
+        }
+      }
+      const res = await recomputeNoteStage(supabase, noteId);
+      if (res.error) console.error("[deleteInvoice] note re-derive failed:", noteId, res.error);
+      else if (res.stage) notesReleased++;
+    }
   }
 
   // 5. Duplicate cleanup: after deleting one of a duplicate pair, if exactly ONE
@@ -496,7 +516,7 @@ async function deleteInvoice(supabase: SupabaseClient, id: string): Promise<Resp
     }
   }
 
-  return json({ success: true, drive, alerts, unflagged, notesReleased });
+  return json({ success: true, drive, alerts, unflagged, notesReleased, shellsRemoved });
 }
 
 // ─── Payments ─────────────────────────────────────────────────────────────────
@@ -777,15 +797,17 @@ async function createDeliveryNote(req: Request, supabase: SupabaseClient): Promi
     // invoice and is now ready for a person; an order's shell holds nothing yet
     // and is still waiting for one. Reading the link table rather than assuming:
     // sending an order to `awaiting_approval` would ask someone to approve a
-    // delivery against an invoice that does not exist.
-    if (target.stage === "awaiting_goods") {
-      const attached = await linkedInvoiceIds(supabase, String(adoptId));
-      patch.stage = attached.length > 0 ? "awaiting_approval" : "awaiting_invoice";
+    // delivery against an invoice that does not exist. recomputeNoteStage reads
+    // the links (and their approval) and writes the legacy mirror with the stage.
+    if (Object.keys(patch).length > 0) {
+      const { error: updErr } = await supabase.from("delivery_notes")
+        .update(patch).eq("id", String(adoptId));
+      if (updErr) return json({ error: updErr.message }, 500);
     }
-
-    const { error: updErr } = await supabase.from("delivery_notes")
-      .update(patch).eq("id", String(adoptId));
-    if (updErr) return json({ error: updErr.message }, 500);
+    if (target.stage === "awaiting_goods") {
+      const res = await recomputeNoteStage(supabase, String(adoptId), { goodsArrived: true });
+      if (res.error) return json({ error: res.error }, 500);
+    }
     return json({ id: adoptId, adopted: true }, 200);
   }
 
@@ -931,6 +953,89 @@ async function linkedInvoiceIds(supabase: SupabaseClient, noteId: string): Promi
   return ((data ?? []) as Array<{ invoice_id: string }>).map(r => String(r.invoice_id));
 }
 
+/** The legacy `status` mirror for a stage. Read by DeliveryNotes.tsx `normalizeStatus`. */
+function legacyStatusFor(stage: PipelineStage, linkCount: number): string {
+  switch (stage) {
+    case "in_ledger":         return "archived";
+    case "awaiting_approval": return "linked";
+    case "awaiting_invoice":  return "unlinked";
+    case "awaiting_goods":    return linkCount > 0 ? "linked" : "pending";
+  }
+}
+
+/**
+ * Derive a note's stage from what it ACTUALLY holds, and write it with both mirrors.
+ *
+ * One rule, used by every handler that changes a note's links, its receipt mark or
+ * its goods, so no handler can decide the stage by its own private logic:
+ *
+ *   still waiting for goods (and the caller does not say they arrived)
+ *                                        → awaiting_goods. Nothing here makes goods
+ *                                          appear; only a person saying so does.
+ *   has invoices, ALL ledger-approved    → in_ledger
+ *   has invoices, any not approved       → awaiting_approval  (ledgerApproveInvoice's rule)
+ *   no invoices, settled by a receipt    → in_ledger
+ *   no invoices                          → awaiting_invoice
+ *
+ * `goodsArrived` is passed by the routes that ARE the witness (an order marked
+ * arrived, a counter adopting a row); everywhere else an awaiting_goods row stays.
+ */
+async function recomputeNoteStage(
+  supabase: SupabaseClient, noteId: string, opts: { goodsArrived?: boolean } = {},
+): Promise<{ stage: PipelineStage | null; remaining: number; error?: string }> {
+  const { data: note, error: readErr } = await supabase.from("delivery_notes")
+    .select("id, stage, invoice_id, receipt_settled_at").eq("id", noteId).maybeSingle();
+  if (readErr) return { stage: null, remaining: 0, error: readErr.message };
+  if (!note)   return { stage: null, remaining: 0 };
+
+  const links = await linkedInvoiceIds(supabase, noteId);
+  let stage: PipelineStage;
+  if (note.stage === "awaiting_goods" && !opts.goodsArrived) {
+    stage = "awaiting_goods";
+  } else if (links.length > 0) {
+    const { data: invs, error: invErr } = await supabase.from("invoices")
+      .select("id, ledger_approved_at").in("id", links);
+    if (invErr) return { stage: null, remaining: links.length, error: invErr.message };
+    const approved = new Set((invs ?? [])
+      .filter(i => i.ledger_approved_at).map(i => String(i.id)));
+    stage = links.every(l => approved.has(l)) ? "in_ledger" : "awaiting_approval";
+  } else {
+    stage = note.receipt_settled_at ? "in_ledger" : "awaiting_invoice";
+  }
+
+  // The single-link mirror keeps its current value while that link survives.
+  const current = note.invoice_id ? String(note.invoice_id) : null;
+  const mirror  = current && links.includes(current) ? current : (links[0] ?? null);
+  const { error } = await supabase.from("delivery_notes")
+    .update({ stage, status: legacyStatusFor(stage, links.length), invoice_id: mirror })
+    .eq("id", noteId);
+  if (error) return { stage: null, remaining: links.length, error: error.message };
+  return { stage, remaining: links.length };
+}
+
+/**
+ * Move every invoice link from one note to another (deduped by the composite key),
+ * then drop the source's links. Used when one row replaces another, so the bills
+ * it carried are not lost with it.
+ */
+async function moveNoteLinks(
+  supabase: SupabaseClient, fromId: string, toId: string,
+): Promise<string | null> {
+  const { data: links, error: readErr } = await supabase.from("delivery_note_invoices")
+    .select("invoice_id, created_by").eq("delivery_note_id", fromId);
+  if (readErr) return readErr.message;
+  const rows = ((links ?? []) as Array<{ invoice_id: string; created_by: string | null }>)
+    .map(l => ({ delivery_note_id: toId, invoice_id: String(l.invoice_id), created_by: l.created_by ?? null }));
+  if (rows.length > 0) {
+    const { error: insErr } = await supabase.from("delivery_note_invoices")
+      .upsert(rows, { onConflict: "delivery_note_id,invoice_id", ignoreDuplicates: true });
+    if (insErr) return insErr.message;
+  }
+  const { error: delErr } = await supabase.from("delivery_note_invoices")
+    .delete().eq("delivery_note_id", fromId);
+  return delErr ? delErr.message : null;
+}
+
 /** `2026-09-14` → `14/09/2026`. Israeli order, for a message a person reads. */
 function isoToHe(iso: string): string {
   const [y, m, d] = iso.split("-");
@@ -1003,11 +1108,13 @@ async function linkDeliveryNote(
     );
   if (linkErr) return json({ error: linkErr.message }, 500);
 
-  const stage: PipelineStage = inv.ledger_approved_at ? "in_ledger" : "awaiting_approval";
-  const { error } = await supabase.from("delivery_notes")
-    .update({ invoice_id, status: "linked", stage })
-    .eq("id", id);
-  if (error) return json({ error: error.message }, 500);
+  // The stage is DERIVED from every link the note now holds, not from this one
+  // invoice: an approved invoice joining a note that also carries an unapproved one
+  // must not put the note in the ledger (the rule ledgerApproveInvoice enforces),
+  // and an invoice attached to a row still waiting for goods leaves it waiting —
+  // goodsArrivedWithInvoice is the witness for that step, not the link.
+  const { stage, error } = await recomputeNoteStage(supabase, id);
+  if (error) return json({ error }, 500);
   return json({ success: true, stage });
 }
 
@@ -1072,17 +1179,9 @@ async function unlinkDeliveryNote(
   const { error: delErr } = await del;
   if (delErr) return json({ error: delErr.message }, 500);
 
-  const remaining = await linkedInvoiceIds(supabase, id);
-  const stage: PipelineStage = remaining.length > 0 ? "awaiting_approval" : "awaiting_invoice";
-  const { error } = await supabase.from("delivery_notes")
-    .update({
-      invoice_id: remaining[0] ?? null,          // mirror follows the surviving link
-      status: remaining.length > 0 ? "linked" : "unlinked",
-      stage,
-    })
-    .eq("id", id);
-  if (error) return json({ error: error.message }, 500);
-  return json({ success: true, stage, remaining: remaining.length });
+  const { stage, remaining, error } = await recomputeNoteStage(supabase, id);
+  if (error) return json({ error }, 500);
+  return json({ success: true, stage, remaining });
 }
 
 // ─── The gate into the ledger (§6.e, §6.7) ────────────────────────────────────
@@ -1661,7 +1760,7 @@ async function resolveDeliveryPair(
   if (!arrivedId) return json({ error: "arrived_id is required" }, 400);
 
   const { data: rows } = await supabase.from("delivery_notes")
-    .select("id, note_number, line_items, drive_file_link, storage_url, employee_id, amount, date, invoice_id, stage")
+    .select("id, note_number, line_items, drive_file_link, storage_url, employee_id, amount, date, invoice_id, stage, receipt_settled_at")
     .in("id", [manualId, arrivedId]);
   const manual  = rows?.find(r => String(r.id) === manualId);
   const arrived = rows?.find(r => String(r.id) === arrivedId);
@@ -1681,19 +1780,35 @@ async function resolveDeliveryPair(
   // itemisation is the better record of what he says he sent.
   if (manual.line_items && !arrived.line_items) patch.line_items = manual.line_items;
   if (manual.amount != null && arrived.amount == null) patch.amount = manual.amount;
-  if (Object.keys(patch).length > 0) {
+  // A receipt settlement recorded on the manual row belongs to the delivery, and
+  // the payments that carry it are re-pointed below.
+  if (manual.receipt_settled_at && !arrived.receipt_settled_at) patch.receipt_settled_at = manual.receipt_settled_at;
+  // The pair is being resolved — the survivor no longer has a twin to point at.
+  patch.paired_note_id = null;
+  {
     const { error } = await supabase.from("delivery_notes").update(patch).eq("id", arrivedId);
     if (error) return json({ error: error.message }, 500);
   }
 
   // Anything hanging off the manual row moves before it goes, or it goes with it.
+  // The invoice links MOVE (deduped) — deleting them dropped a bill attached to the
+  // hand-typed row on the floor, and the survivor never learned it was paired.
   await supabase.from("orders")
     .update({ delivery_note_id: arrivedId }).eq("delivery_note_id", manualId);
-  await supabase.from("delivery_note_invoices").delete().eq("delivery_note_id", manualId);
+  const moveErr = await moveNoteLinks(supabase, manualId, arrivedId);
+  if (moveErr) return json({ error: moveErr }, 500);
+  await supabase.from("payments")
+    .update({ receipt_delivery_note_id: arrivedId }).eq("receipt_delivery_note_id", manualId);
+  await supabase.from("delivery_notes")
+    .update({ paired_note_id: null }).eq("paired_note_id", manualId);
 
   const { error: delErr } = await supabase.from("delivery_notes").delete().eq("id", manualId);
   if (delErr) return json({ error: delErr.message }, 500);
-  return json({ success: true, action: "absorb", keptId: arrivedId });
+
+  // Both rows recorded goods in hand, so the survivor is past awaiting_goods.
+  const res = await recomputeNoteStage(supabase, arrivedId, { goodsArrived: true });
+  if (res.error) return json({ error: res.error }, 500);
+  return json({ success: true, action: "absorb", keptId: arrivedId, stage: res.stage });
 }
 
 async function reassignDeliverySupplier(
@@ -1818,7 +1933,13 @@ async function openPipelineForInvoice(
 
   const { error: linkErr } = await supabase.from("delivery_note_invoices")
     .insert({ delivery_note_id: note.id, invoice_id: invoiceId, created_by: actor ?? null });
-  if (linkErr) return json({ error: linkErr.message }, 500);
+  if (linkErr) {
+    // Without its link the row is an awaiting_goods shell nothing points at, and
+    // the next press would open another beside it. Take it back out.
+    const { error: undoErr } = await supabase.from("delivery_notes").delete().eq("id", note.id);
+    if (undoErr) console.error("[openPipelineForInvoice] orphan shell cleanup failed:", note.id, undoErr.message);
+    return json({ error: linkErr.message }, 500);
+  }
 
   return json({ success: true, deliveryNoteId: note.id }, 201);
 }
@@ -1848,20 +1969,35 @@ async function dismantlePipeline(
   const invoiceIds = (links ?? []).map(l => String(l.invoice_id));
 
   await supabase.from("delivery_note_invoices").delete().eq("delivery_note_id", noteId);
-  await supabase.from("orders")
-    .update({ delivery_note_id: null, status: "order_waiting", arrived_at: null })
-    .eq("delivery_note_id", noteId);
 
   // A row opened BY an invoice holds no goods of its own, so once the invoice is
   // detached nothing is left to keep. One that recorded a real delivery stays and
-  // simply goes back to waiting.
+  // its stage is re-derived from what it still holds (a row still waiting for
+  // goods stays waiting — undoing a match does not make goods arrive).
   const wasShell = note.intake_source === "invoice" && !note.note_number;
+  const keepsWaiting = !wasShell && note.stage === "awaiting_goods";
+
+  // Orders go back to waiting — except:
+  //  · split orders (`order_partial`). A split is the record of the part that DID
+  //    arrive; the original order is still `order_waiting` for the rest. Turning
+  //    the split back into a waiting order would make the same goods wanted twice.
+  //    It keeps pointing at the row that recorded its goods (or is nulled by the
+  //    FK if that row is the shell removed below).
+  //  · orders whose row is still waiting for their goods. That row IS their
+  //    pipeline (createOrder opens it); detaching them leaves a "waiting for goods"
+  //    line no order owns, and the order with no line at all.
+  if (!keepsWaiting) {
+    await supabase.from("orders")
+      .update({ delivery_note_id: null, status: "order_waiting", arrived_at: null })
+      .eq("delivery_note_id", noteId)
+      .neq("status", "order_partial");
+  }
+
   if (wasShell) {
     await supabase.from("delivery_notes").delete().eq("id", noteId);
   } else {
-    await supabase.from("delivery_notes")
-      .update({ invoice_id: null, status: "pending_match", stage: "awaiting_invoice" })
-      .eq("id", noteId);
+    const res = await recomputeNoteStage(supabase, noteId);
+    if (res.error) return json({ error: res.error }, 500);
   }
 
   return json({
@@ -1888,9 +2024,13 @@ async function markOrderArrived(
   } catch { /* no body = a full arrival */ }
 
   const { data: order, error: fetchErr } = await supabase.from("orders")
-    .select("id, supplier_id, supplier_name, description, status, delivery_note_id, customer_name, customer_status").eq("id", id).maybeSingle();
+    .select("id, supplier_id, supplier_name, description, status, delivery_note_id, customer_name, customer_status, cancelled_at").eq("id", id).maybeSingle();
   if (fetchErr) return json({ error: fetchErr.message }, 500);
   if (!order)   return json({ error: "Order not found" }, 404);
+  // A cancelled order's goods are not expected, and cancelOrder may already have
+  // removed its row. Undo the cancellation first — that is a separate, deliberate act.
+  if (order.cancelled_at)
+    return json({ error: "ההזמנה בוטלה — יש לבטל את הביטול לפני סימון הגעה", code: "ORDER_CANCELLED" }, 409);
   if (order.status !== "order_waiting") {
     // Idempotent, and it protects the split: pressing "הגיע" twice on an order
     // that already produced one must not produce a second.
@@ -1950,12 +2090,25 @@ async function markOrderArrived(
     if (!candidates.some(c => String(c.id) === adoptId))
       return json({ error: "That delivery is not available to attach" }, 409);
     noteId = adoptId;
-    // The order's own placeholder held nothing; keeping it would leave a delivery
-    // that never happened beside the one that did.
+    // The order's own placeholder held no goods; keeping it would leave a delivery
+    // that never happened beside the one that did. But it may hold an INVOICE
+    // (attached while the goods were awaited) — that moves to the adopted row
+    // rather than being dropped, and so do any other orders riding on it.
+    // A row that is not such a placeholder is a real record and is left alone.
     if (ownRow && ownRow !== adoptId) {
-      await supabase.from("delivery_note_invoices").delete().eq("delivery_note_id", ownRow);
-      await supabase.from("delivery_notes").delete().eq("id", ownRow).eq("intake_source", "order");
+      const { data: own } = await supabase.from("delivery_notes")
+        .select("id, stage, intake_source, note_number").eq("id", ownRow).maybeSingle();
+      if (own && own.intake_source === "order" && own.stage === "awaiting_goods" && !own.note_number) {
+        const moveErr = await moveNoteLinks(supabase, ownRow, adoptId);
+        if (moveErr) return json({ error: moveErr }, 500);
+        await supabase.from("orders")
+          .update({ delivery_note_id: adoptId }).eq("delivery_note_id", ownRow);
+        await supabase.from("delivery_notes").delete().eq("id", ownRow);
+      }
     }
+    // The adopted row is past the goods step; its stage now follows its links.
+    const res = await recomputeNoteStage(supabase, adoptId, { goodsArrived: true });
+    if (res.error) return json({ error: res.error }, 500);
   } else if (ownRow && (candidates.length === 0 || forceNew)) {
     // Nothing else to merge with: this row IS the delivery, and the goods just
     // turned up in it.
@@ -1966,9 +2119,15 @@ async function markOrderArrived(
     // left the order's own row behind, empty and orphaned, so answering the
     // duplicate question opened the duplicate it was asked to prevent: the popup
     // appeared and a new line appeared right behind it.
-    await supabase.from("delivery_notes")
-      .update({ stage: "awaiting_invoice" satisfies PipelineStage, date: today })
-      .eq("id", ownRow);
+    //
+    // The stage is derived, not set: an invoice attached while the goods were
+    // awaited makes the row ready for approval (or already in the ledger), and a
+    // row a previous partial arrival already moved on must not be dragged back.
+    const { error: dateErr } = await supabase.from("delivery_notes")
+      .update({ date: today }).eq("id", ownRow);
+    if (dateErr) return json({ error: dateErr.message }, 500);
+    const res = await recomputeNoteStage(supabase, ownRow, { goodsArrived: true });
+    if (res.error) return json({ error: res.error }, 500);
     noteId = ownRow;
   } else if (candidates.length > 0 && !forceNew) {
     // Hand the choice back rather than deciding it. The order is left untouched,
@@ -2947,9 +3106,34 @@ async function settleByReceipt(
 ): Promise<Response> {
   const body = await req.json().catch(() => ({}));
   const raw = Array.isArray(body.paymentIds) ? body.paymentIds : [];
-  const paymentIds = raw.map((v: unknown) => String(v)).filter(Boolean);
+  const paymentIds: string[] = [...new Set<string>(raw.map((v: unknown) => String(v)).filter(Boolean))];
   if (paymentIds.length === 0)
     return json({ error: "יש לבחור לפחות תשלום אחד" }, 400);
+
+  // Same condition the screen offers the button on: a delivery still waiting for a
+  // document, or one already closed this way (adding a payment to it). A row
+  // waiting for goods has nothing to settle, and one holding an invoice already
+  // has its ending — approval — and must not be offered a second one.
+  const { data: note, error: readErr } = await supabase.from("delivery_notes")
+    .select("id, stage, receipt_settled_at").eq("id", noteId).maybeSingle();
+  if (readErr) return json({ error: readErr.message }, 500);
+  if (!note)   return json({ error: "Delivery not found" }, 404);
+  if (note.stage !== "awaiting_invoice" && !note.receipt_settled_at)
+    return json({ error: "ניתן לסגור בקבלה רק משלוח שממתין לחשבונית", code: "NOT_AWAITING_INVOICE" }, 409);
+
+  const { data: pays, error: pReadErr } = await supabase.from("payments")
+    .select("id, status, receipt_delivery_note_id").in("id", paymentIds);
+  if (pReadErr) return json({ error: pReadErr.message }, 500);
+  if ((pays ?? []).length !== paymentIds.length)
+    return json({ error: "Payment not found" }, 404);
+  // A cancelled payment paid nothing, so it cannot close a delivery.
+  if ((pays ?? []).some(p => p.status === "cancelled"))
+    return json({ error: "לא ניתן לסגור משלוח בתשלום שבוטל", code: "PAYMENT_CANCELLED" }, 409);
+  // A payment already closing ANOTHER delivery is moving off it; that delivery is
+  // re-derived below so it does not stay "בכרטסת" with nothing behind it.
+  const previousNotes = [...new Set((pays ?? [])
+    .map(p => p.receipt_delivery_note_id ? String(p.receipt_delivery_note_id) : "")
+    .filter(n => n && n !== noteId))];
 
   const stamp = new Date().toISOString();
   const { error: payErr } = await supabase
@@ -2967,11 +3151,31 @@ async function settleByReceipt(
   // are still counted — a lie that reads as a reconciliation.
   const { error: noteErr } = await supabase
     .from("delivery_notes")
-    .update({ receipt_settled_at: stamp, stage: "in_ledger" })
+    .update({ receipt_settled_at: note.receipt_settled_at ?? stamp })
     .eq("id", noteId);
   if (noteErr) return json({ error: noteErr.message, paymentsSettled: paymentIds.length }, 500);
+  const res = await recomputeNoteStage(supabase, noteId);
+  if (res.error) return json({ error: res.error, paymentsSettled: paymentIds.length }, 500);
 
-  return json({ success: true, paymentsSettled: paymentIds.length });
+  for (const prev of previousNotes) await releaseReceiptIfEmpty(supabase, prev);
+
+  return json({ success: true, paymentsSettled: paymentIds.length, stage: res.stage });
+}
+
+/**
+ * A delivery closed by receipt stays closed only while a payment still carries
+ * that receipt. When the last one has moved away, the mark comes off and the
+ * stage is re-derived from what the row still holds.
+ */
+async function releaseReceiptIfEmpty(supabase: SupabaseClient, noteId: string): Promise<void> {
+  const { data: still } = await supabase.from("payments")
+    .select("id").eq("receipt_delivery_note_id", noteId).limit(1);
+  if (still && still.length > 0) return;
+  const { error } = await supabase.from("delivery_notes")
+    .update({ receipt_settled_at: null }).eq("id", noteId);
+  if (error) { console.error("[receipt] release failed:", noteId, error.message); return; }
+  const res = await recomputeNoteStage(supabase, noteId);
+  if (res.error) console.error("[receipt] re-derive failed:", noteId, res.error);
 }
 
 // Undo, for the same reason the reset has one: the mark is reversible by
@@ -2984,10 +3188,14 @@ async function unsettleByReceipt(supabase: SupabaseClient, noteId: string): Prom
   if (payErr) return json({ error: payErr.message }, 500);
   const { error: noteErr } = await supabase
     .from("delivery_notes")
-    .update({ receipt_settled_at: null, stage: "awaiting_invoice" })
+    .update({ receipt_settled_at: null })
     .eq("id", noteId);
   if (noteErr) return json({ error: noteErr.message }, 500);
-  return json({ success: true });
+  // Derived, not forced: a row that has since gained an invoice is not "waiting
+  // for an invoice" just because its receipt mark came off.
+  const res = await recomputeNoteStage(supabase, noteId);
+  if (res.error) return json({ error: res.error }, 500);
+  return json({ success: true, stage: res.stage });
 }
 
 // Editing changes the TEXT only. The tag records where the note was born and the
