@@ -304,6 +304,16 @@ async function updateInvoice(req: Request, supabase: SupabaseClient, id: string)
   const row = invoiceToRow(body);
   if (Object.keys(row).length === 0) return json({ error: "No fields to update" }, 400);
 
+  // "הועבר לרו״ח" is a moment, not a flag. The edit form carries
+  // sentToAccountant:true on EVERY save of a transferred invoice, which re-stamped
+  // transferred_at to now() each time and lost when it actually went. Stamp only on
+  // the transition from not-transferred; clearing (false → null) still applies.
+  if (body.sentToAccountant && row.transferred_at) {
+    const { data: cur } = await supabase.from("invoices")
+      .select("transferred_at").eq("id", id).maybeSingle();
+    if (cur?.transferred_at) delete row.transferred_at;
+  }
+
   // When the invoice DATE changes, re-file the Drive copy into the correct
   // year/month folder using the SAME rules as ingest (../_shared/drive-filing),
   // and refresh the stored folder links. Best-effort: a Drive hiccup or missing
@@ -634,6 +644,19 @@ async function updatePayment(req: Request, supabase: SupabaseClient, id: string)
 
   const row = paymentToRow(body, supplierId);
   if (Object.keys(row).length === 0) return json({ error: "No fields to update" }, 400);
+
+  // `cancelled_at` follows `status` — the same pair cancelPayment writes. Without
+  // this, an edit back to an active status left the cancel stamp behind, and an
+  // edit TO cancelled had none. An edit that keeps it cancelled keeps the original.
+  if (row.status !== undefined) {
+    if (row.status === "cancelled") {
+      const { data: cur } = await supabase.from("payments")
+        .select("status, cancelled_at").eq("id", id).maybeSingle();
+      if (!(cur?.status === "cancelled" && cur?.cancelled_at)) row.cancelled_at = new Date().toISOString();
+    } else {
+      row.cancelled_at = null;
+    }
+  }
 
   const { error } = await supabase.from("payments").update(row).eq("id", id);
   if (error) return json({ error: error.message }, 500);
@@ -1431,6 +1454,9 @@ async function createOrder(req: Request, supabase: SupabaseClient, actor?: strin
     status:         "order_waiting",
     customer_name:  body.customer_name  ?? body.customerName  ?? null,
     customer_phone: body.customer_phone ?? body.customerPhone ?? null,
+    // A customer order starts its promise line at the beginning, as the
+    // 20260906 migration backfilled every existing one; a restock has none.
+    customer_status: (body.customer_name ?? body.customerName) ? "customer_waiting" : null,
     created_by:     actor ?? null,
   }).select("id").single();
 
