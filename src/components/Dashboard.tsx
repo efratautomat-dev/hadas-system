@@ -571,8 +571,12 @@ export default function Dashboard({
                   .sort(newestFirst)
                   .slice(0, 5)
                   .map((dn) => {
-                  const st = statusStyle[dn.status === 'pending' ? 'ממתין' : 'הושלם'] ?? { bg: '#F3F4F6', color: '#6B7280' }
-                  const label = dn.status === 'pending' ? 'ממתינה' : 'בארכיון'
+                  // Read off the PIPELINE stage, as the goods screens do: only a
+                  // delivery that reached the ledger is done. `status` alone filed
+                  // pending_match / unlinked notes — still waiting — as archived.
+                  const done = (dn.stage ?? 'awaiting_invoice') === 'in_ledger'
+                  const st = statusStyle[done ? 'הושלם' : 'ממתין'] ?? { bg: '#F3F4F6', color: '#6B7280' }
+                  const label = done ? 'בארכיון' : 'ממתינה'
                   return (
                     <div
                       key={dn.id}
