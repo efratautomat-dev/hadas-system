@@ -518,6 +518,14 @@ async function ingestPayments(
 
   const processedLabelId = await getLabelId(token, "תשלומים שנקלטו");
   await log("debug", "resolved processed label", { processedLabelId });
+  if (!processedLabelId) {
+    // Not fatal — source_message_id still blocks a second payment row — but
+    // nothing will be labelled this run, so every email stays in the queue and is
+    // re-read on every tick. It used to pass in silence (a `debug` line).
+    await log("error",
+      'processed label "תשלומים שנקלטו" not found (or the label list failed) — emails will NOT be labelled this run');
+    result.errors.push('processed label "תשלומים שנקלטו" unresolved — nothing labelled');
+  }
 
   // Fetch payment emails not yet tagged as processed.
   // NOTE: `label:unread` was removed deliberately — a self-sent email is marked
