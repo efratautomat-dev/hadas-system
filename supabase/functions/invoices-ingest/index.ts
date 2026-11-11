@@ -475,6 +475,21 @@ function buildStorageKey(
   return parts.join("-") + "." + ext;
 }
 
+/**
+ * A short, stable tag for one file's CONTENT — the per-file discriminator for a
+ * document that has no number of its own.
+ *
+ * Not the Gmail attachmentId: Gmail does not promise the same id on a second
+ * fetch of the message, so a key built from it made a retried email look new and
+ * filed its numberless documents twice. Not the file's position either: two
+ * numberless notes in one email must not share a key. The bytes are the same on
+ * every fetch and differ between two real documents.
+ */
+async function fileFingerprint(bytes: Uint8Array): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(digest.slice(0, 8), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 // ─── Drive helpers ─────────────────────────────────────────────────────────
 // driveFindFolder / driveCreateFolder / driveEnsureFolder moved to
 // ../_shared/drive-filing.ts (used only by folder resolution, now shared).
@@ -1921,17 +1936,19 @@ async function handleInvoiceFile(
 
   if (extracted.confidence === "low") {
     await log("warn", "low confidence extraction — flagging for manual review", { extracted }, msgId);
-    if (managerEmail) {
-      await gmailSendAlertEmail(token, managerEmail,
-        "חשבונית — נדרשת בדיקה ידנית",
-        `נושא: ${subject}\nספק (מזוהה): ${extracted.vendor_name}\nשדות חסרים: ${extracted.missing_fields.join(", ")}\nקישור למייל: ${messageLink}`);
-    }
-    await insertAlertOnce(supabase, log, msgId, {
+    const raised = await insertAlertOnce(supabase, log, msgId, {
       type:    "invoice_low_confidence",
       title:   "חשבונית בוודאות נמוכה",
       message: `החשבונית מ-${extracted.vendor_name || "ספק לא ידוע"} נשמרה בסטטוס 'נדרש בירור' — נא לבדוק.`,
       payload: { gmailMessageId: msgId, subject, from, messageLink, extracted },
     });
+    // The email follows the alert's dedup: a retry of the same email re-extracts
+    // this file, and must not send the owner the same message a second time.
+    if (raised && managerEmail) {
+      await gmailSendAlertEmail(token, managerEmail,
+        "חשבונית — נדרשת בדיקה ידנית",
+        `נושא: ${subject}\nספק (מזוהה): ${extracted.vendor_name}\nשדות חסרים: ${extracted.missing_fields.join(", ")}\nקישור למייל: ${messageLink}`);
+    }
   }
 
   // Find or create supplier — precedence: ח.פ (hp) exact match → name fuzzy → create new.
@@ -2014,10 +2031,15 @@ async function handleInvoiceFile(
   // Duplicate invoice-number alert (non-terminal — still insert with is_duplicate)
   let isDuplicate = false;
   if (supplierId && extracted.invoice_number) {
+    // A row from THIS email is not a duplicate of it — it is this same file filed
+    // by an earlier attempt, and the dedup guard below skips it. Without the
+    // exclusion a retry of a partly-failed email raised `invoice_duplicate`
+    // against its own invoice. NULL-safe: rows with no message id still count.
     const { data: dupInv } = await supabase
       .from("invoices").select("id")
       .eq("supplier_id", supplierId)
       .eq("invoice_number", extracted.invoice_number)
+      .or(`gmail_message_id.is.null,gmail_message_id.neq.${msgId}`)
       .limit(1);
     if (dupInv && dupInv.length > 0) {
       // ── She is holding the paper and asking ──────────────────────────────
@@ -2054,10 +2076,13 @@ async function handleInvoiceFile(
     (ctx.partialRefundLabelId !== null && ctx.labelIds.includes(ctx.partialRefundLabelId)) ||
     (supplierId ? await supplierIsPartialReturn(supabase, supplierId) : false);
 
-  // Per-file dedup discriminator: invoice_number when present, else the stable
-  // Gmail attachmentId ("link" for link docs). Goes into the Storage key so two
-  // numberless invoices in the same email produce two distinct storage paths.
-  const fileTag = extracted.invoice_number || (file.attachmentId ?? "link");
+  // Per-file dedup discriminator: invoice_number when present, else a hash of
+  // the file's bytes (see fileFingerprint — the Gmail attachmentId it replaces is
+  // not stable across fetches). Goes into the Storage key so two numberless
+  // invoices in the same email produce two distinct storage paths, and a retry of
+  // the same file produces the same one.
+  const contentTag = await fileFingerprint(file.bytes);
+  const fileTag = extracted.invoice_number || contentTag;
 
   // Supabase Storage (in-app preview). NB: the Drive upload is deferred until
   // AFTER the dedup guard below. Storage is upsert-idempotent (deterministic key)
@@ -2100,14 +2125,23 @@ async function handleInvoiceFile(
 
   // Dedup guard then insert.
   // Numbered:    gmail_message_id + invoice_number + supplier_id.
-  // Numberless:  gmail_message_id + storage_url (unique per file via fileTag) —
-  //              supports multiple numberless invoices from one email.
+  // Numberless:  gmail_message_id + the file's content tag inside storage_url
+  //              (unique per file via fileTag) — supports multiple numberless
+  //              invoices from one email. Matched on the tag, not the whole path,
+  //              so a retry whose extraction read a different date or supplier
+  //              (both part of the path) still finds the row it filed before.
   let existingInv: { id: string } | null = null;
   if (supplierId && extracted.invoice_number) {
     const { data } = await supabase.from("invoices").select("id")
       .eq("gmail_message_id", msgId)
       .eq("invoice_number", extracted.invoice_number)
       .eq("supplier_id", supplierId)
+      .limit(1);
+    existingInv = data?.[0] ?? null;
+  } else if (!extracted.invoice_number) {
+    const { data } = await supabase.from("invoices").select("id")
+      .eq("gmail_message_id", msgId)
+      .like("storage_url", `%-${contentTag}-${msgId}.%`)
       .limit(1);
     existingInv = data?.[0] ?? null;
   } else if (storagePath) {
@@ -2586,13 +2620,36 @@ async function ingestInvoices(
       // skip it. limit(1) (not maybeSingle) because one email can now legitimately
       // hold multiple invoice rows; the processed-label Gmail filter is the real
       // idempotency guard, this is just a cheap re-run short-circuit.
+      //
+      // NOT when the email has a live `ingest_failures` row. That row means a
+      // previous run filed SOME of its files and failed on others, and left the
+      // email unlabeled precisely so this run would retry the rest. Short-
+      // circuiting on "any row exists" labelled it processed and deleted the
+      // failure record, so the failed file was never retried and nothing said so.
+      // Such an email goes through the full path instead; the files already filed
+      // are skipped there by the per-file dedup guard in handleInvoiceFile.
       const { data: dupRows } = await supabase
         .from("invoices")
         .select("id")
         .eq("gmail_message_id", msgId)
         .limit(1);
       const dup = dupRows?.[0] ?? null;
+      let pendingRetry = false;
       if (dup) {
+        const { data: failRows, error: failErr } = await supabase
+          .from("ingest_failures")
+          .select("gmail_message_id")
+          .eq("gmail_message_id", msgId)
+          .limit(1);
+        // A failed read cannot rule a retry out — take the full path, which is
+        // dedup-guarded, rather than label an email that may be half-filed.
+        pendingRetry = !!failErr || (failRows?.length ?? 0) > 0;
+        if (pendingRetry) {
+          await log("info", "partly ingested with a recorded failure — reprocessing for retry",
+            { invoiceId: dup.id, failureReadError: failErr?.message }, msgId);
+        }
+      }
+      if (dup && !pendingRetry) {
         await log("info", "already ingested, applying processed label", { invoiceId: dup.id }, msgId);
         await markProcessed(supabase, token, msgId, destProcessed, sourceLabelId);
         result.skipped++;
