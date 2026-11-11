@@ -61,20 +61,28 @@ export function isUnlocked(): boolean {
   return safeGet(UNLOCK_KEY) === 'true'
 }
 
+/** `storage` = the password was right but the browser refused to remember it. */
+export type UnlockResult = 'ok' | 'wrong' | 'storage'
+
 /**
  * Checks the typed password against every tier and, on success, records the
- * unlock, the tier that password belongs to, and the chosen role. Returns false
- * on a wrong password without touching stored state.
+ * unlock, the tier that password belongs to, and the chosen role. Returns
+ * 'wrong' on a wrong password without touching stored state.
+ *
+ * Returns 'storage' when the writes did not stick (sessionStorage blocked —
+ * `safeSet` swallows that). The app reloads after unlocking and reads the flag
+ * back, so reporting success here sent the visitor straight back to the gate
+ * with no word about why.
  */
-export function unlock(password: string, role: DemoRole): boolean {
+export function unlock(password: string, role: DemoRole): UnlockResult {
   // An empty configured password must never match an empty box.
   const hit = TIER_PASSWORDS.find((t) => t.password && password === t.password)
-  if (!hit) return false
+  if (!hit) return 'wrong'
 
   safeSet(UNLOCK_KEY, 'true')
   safeSet(TIER_KEY, hit.tier)
   setDemoRole(role)
-  return true
+  return isUnlocked() && safeGet(TIER_KEY) === hit.tier ? 'ok' : 'storage'
 }
 
 /**

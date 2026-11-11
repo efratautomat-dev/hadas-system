@@ -19,15 +19,16 @@ const ROLES: { value: DemoRole; title: string; hint: string }[] = [
 export default function DemoGate({ onUnlock }: Props) {
   const [password, setPassword] = useState('')
   const [role, setRole]         = useState<DemoRole>('manager')
-  const [error, setError]       = useState(false)
+  const [error, setError]       = useState<false | 'wrong' | 'storage'>(false)
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (unlock(password, role)) {
+    const res = unlock(password, role)
+    if (res === 'ok') {
       onUnlock()
       return
     }
-    setError(true)
+    setError(res)
   }
 
   return (
@@ -117,7 +118,9 @@ export default function DemoGate({ onUnlock }: Props) {
 
         {error && (
           <p style={{ color: '#E8645A', fontSize: '13px', margin: '0 0 20px' }}>
-            סיסמה שגויה. נסו שוב.
+            {error === 'storage'
+              ? 'הדפדפן חוסם שמירת נתונים באתר (למשל בגלישה פרטית), ולכן לא ניתן להיכנס. נסו בחלון רגיל.'
+              : 'סיסמה שגויה. נסו שוב.'}
           </p>
         )}
 
