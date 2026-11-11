@@ -3826,16 +3826,24 @@ async function handleNonInvoice(
     const supplierId = await resolveSupplier(extracted.vendor_name, extracted.hp);
 
     // Dedup: primary = gmail_message_id + note_number + supplier_id
-    //        fallback = gmail_message_id + supplier_id (no note_number)
+    //        fallback = gmail_message_id + the file's content tag (no note_number)
+    //
+    // The fallback used to be gmail_message_id + supplier_id, which treated two
+    // numberless notes from one supplier in ONE email as the same note and
+    // silently dropped the second. The content tag (also in the Storage key, so
+    // the two no longer overwrite each other's file) tells them apart and is the
+    // same on a retry of the same file.
+    const contentTag = await fileFingerprint(ctx.doc.bytes);
     let existingDN: { id: string } | null = null;
     if (supplierId && extracted.note_number) {
       const { data } = await supabase.from("delivery_notes").select("id")
         .eq("gmail_message_id", msgId).eq("note_number", extracted.note_number)
         .eq("supplier_id", supplierId).limit(1);
       existingDN = data?.[0] ?? null;
-    } else if (supplierId) {
+    } else if (!extracted.note_number) {
       const { data } = await supabase.from("delivery_notes").select("id")
-        .eq("gmail_message_id", msgId).eq("supplier_id", supplierId).limit(1);
+        .eq("gmail_message_id", msgId)
+        .like("storage_url", `%-${contentTag}-${msgId}.%`).limit(1);
       existingDN = data?.[0] ?? null;
     }
     if (existingDN) {
@@ -3916,7 +3924,7 @@ async function handleNonInvoice(
       const storageKey = buildStorageKey(
         "delivery-note",
         supplierId,
-        extracted.note_number,
+        extracted.note_number || contentTag,
         msgId,
         pickExtension(ctx.doc.filename, ctx.doc.mimeType),
       );
@@ -4221,6 +4229,26 @@ async function handleNonInvoice(
     // owner can tell on the לוגי מערכת screen which run a line belongs to.
     const slog = makeLogger(supabase, STATEMENT_LOG_TAG);
 
+    // Same-email dedup. A statement row has no gmail_message_id column, but its
+    // Storage key carries the message id and the file's content tag, so the path
+    // identifies (this email, this file). Without this, a retry of an email whose
+    // OTHER file failed filed the statement again — and a mismatching one raised a
+    // second statement_mismatch, keyed on the new row's id. Checked before the
+    // extraction, so a retry spends no model call on a file already filed.
+    const contentTag = await fileFingerprint(ctx.doc.bytes);
+    const { data: sameFile, error: sameErr } = await supabase
+      .from("vendor_statements").select("id")
+      .like("storage_url", `%-${contentTag}-${msgId}.%`).limit(1);
+    if (sameErr) {
+      await slog("error", `statement dedup check failed: ${sameErr.message}`, { code: sameErr.code }, msgId);
+      return false; // cannot rule out a duplicate — leave the email for retry
+    }
+    if (sameFile && sameFile.length > 0) {
+      await slog("info", "statement already filed from this email — skipped",
+        { existingId: sameFile[0].id, filename: ctx.doc.filename }, msgId);
+      return true;
+    }
+
     // Extraction failure must NEVER block the save — the statement file is valuable
     // on its own and the user can set the supplier during review — so the error is
     // swallowed and identification carries on WITHOUT the document's own fields
@@ -4260,7 +4288,7 @@ async function handleNonInvoice(
     let storagePath = "";
     try {
       const storageKey = buildStorageKey(
-        "statement", supplierId, null, msgId,
+        "statement", supplierId, contentTag, msgId,
         pickExtension(ctx.doc.filename, ctx.doc.mimeType),
       );
       storagePath = await uploadToStorage(
