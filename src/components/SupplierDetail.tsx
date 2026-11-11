@@ -4,6 +4,7 @@ import { FileText, CreditCard, Pencil, BookOpen, User, Phone, Mail, Hash, Tag, M
 import { useInvoices } from '../hooks/useInvoices'
 import { computedAmountNotes } from '../lib/computedAmount'
 import { useDeliveryLinks } from '../hooks/useDeliveryLinks'
+import { deliveryHasInvoice } from '../lib/pipelineSteps'
 import { useOrders } from '../hooks/useOrders'
 import OrderForm from './pipeline/OrderForm'
 import GoodsIntake from './pipeline/GoodsIntake'
@@ -243,7 +244,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
   const { data: allInvoices } = useInvoices()
   const { data: allPayments } = usePayments()
   const { data: allNotes, create: createDeliveryNote } = useDeliveryNotes()
-  const { data: deliveryLinks } = useDeliveryLinks()
+  const { data: deliveryLinks, invoicesFor } = useDeliveryLinks()
   // Computed once per card, from the rows already in hand.
   const computedRows = computedAmountNotes(
     allNotes.filter(n => n.supplierId === supplier.id),
@@ -927,7 +928,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
                   <div className="flex items-center gap-3" style={{ minWidth: 0 }}>
                     <PipelineStrip
                       stage={(n.stage as PipelineStage) ?? 'awaiting_invoice'}
-                      hasInvoice={!!n.linkedInvoiceId}
+                      hasInvoice={deliveryHasInvoice(invoicesFor(n.id), n.linkedInvoiceId)}
                       compact
                       showLabels={false}
                     />

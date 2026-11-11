@@ -22,7 +22,7 @@ import { useIsWide } from '../../hooks/useIsWide'
 import { useDeliveryLinks } from '../../hooks/useDeliveryLinks'
 import { FilterTabs } from '../ui/FilterTabs'
 import { newestFirst } from '../../lib/recency'
-import type { OrderLink } from '../../lib/pipelineSteps'
+import { deliveryHasInvoice, type OrderLink } from '../../lib/pipelineSteps'
 import type { DeliveryNote, PipelineStage } from '../../data/mockData'
 
 // ── מעקב הזמנות וסחורה (spec ch. 6–7, decision D24) ─────────────────────────
@@ -473,7 +473,7 @@ export default function GoodsTracking({ userEmail, initialNoteId = null }: {
                         <PipelineStrip
                           stage={stageOf(n)}
                           order={orderByNote.get(n.id) ?? 'none'}
-                          hasInvoice={invoicesFor(n.id).length > 0}
+                          hasInvoice={deliveryHasInvoice(invoicesFor(n.id), n.linkedInvoiceId)}
                           compact
                         />
                       </td>
@@ -591,7 +591,7 @@ function GoodsCards({ notes, orderByNote, stageOf, onOpen, customers, invoicesFo
           <PipelineStrip
             stage={stageOf(n)}
             order={orderByNote.get(n.id) ?? 'none'}
-            hasInvoice={invoicesFor(n.id).length > 0}
+            hasInvoice={deliveryHasInvoice(invoicesFor(n.id), n.linkedInvoiceId)}
             compact
             showLabels={false}
           />

@@ -15,7 +15,7 @@ import { parseLines, parsedTotal, type ParsedLine } from '../../lib/lineItemsFor
 import { StatusBadge } from '../StatusBadge'
 import { PdfPreviewButton, PdfPreviewModal, DocumentBody } from '../PdfPreviewModal'
 import { supabase } from '../../lib/supabase'
-import type { OrderLink } from '../../lib/pipelineSteps'
+import { deliveryHasInvoice, type OrderLink } from '../../lib/pipelineSteps'
 import type { DeliveryNote, Invoice, InvoiceCandidate, PipelineStage } from '../../data/mockData'
 import type { Order } from '../../hooks/useOrders'
 import type { CustomerStatus } from '../../lib/customerStatus'
@@ -404,7 +404,7 @@ export default function DeliveryPage({
         >{intakeLong(note.intakeSource)}</span>
       </div>
 
-      <PipelineStrip stage={stage} order={order} hasInvoice={!!invoice} />
+      <PipelineStrip stage={stage} order={order} hasInvoice={deliveryHasInvoice(linked.map(i => i.id), note.linkedInvoiceId)} />
 
       <div
         style={{
