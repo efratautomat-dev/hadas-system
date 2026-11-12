@@ -971,8 +971,12 @@ type PipelineStage = "awaiting_goods" | "awaiting_invoice" | "awaiting_approval"
 
 /** Which invoices is this delivery note attached to? */
 async function linkedInvoiceIds(supabase: SupabaseClient, noteId: string): Promise<string[]> {
-  const { data } = await supabase.from("delivery_note_invoices")
+  // THROWS on a read error. An empty list means "this note holds no invoice", and
+  // callers act on that: re-derive the stage to awaiting_invoice, clear the
+  // invoice_id mirror, delete a "shell". A failed read must never look like that.
+  const { data, error } = await supabase.from("delivery_note_invoices")
     .select("invoice_id").eq("delivery_note_id", noteId);
+  if (error) throw new Error(`delivery_note_invoices read failed: ${error.message}`);
   return ((data ?? []) as Array<{ invoice_id: string }>).map(r => String(r.invoice_id));
 }
 
@@ -1011,7 +1015,9 @@ async function recomputeNoteStage(
   if (readErr) return { stage: null, remaining: 0, error: readErr.message };
   if (!note)   return { stage: null, remaining: 0 };
 
-  const links = await linkedInvoiceIds(supabase, noteId);
+  let links: string[];
+  try { links = await linkedInvoiceIds(supabase, noteId); }
+  catch (e) { return { stage: null, remaining: 0, error: e instanceof Error ? e.message : String(e) }; }
   let stage: PipelineStage;
   if (note.stage === "awaiting_goods" && !opts.goodsArrived) {
     stage = "awaiting_goods";
@@ -1178,10 +1184,13 @@ async function goodsArrivedWithInvoice(
   if (attached.length === 0)
     return json({ error: "אין חשבונית מוצמדת לשורה הזו" }, 409);
 
-  const { error } = await supabase.from("delivery_notes")
-    .update({ stage: "awaiting_approval", status: "linked" }).eq("id", noteId);
-  if (error) return json({ error: error.message }, 500);
-  return json({ success: true, stage: "awaiting_approval" });
+  // Goods are now witnessed; the next stage is DERIVED, not assumed. If every
+  // attached invoice was already ledger-approved (approved before the goods came),
+  // the row goes straight to in_ledger — a fixed awaiting_approval would leave it
+  // there forever, since approving an approved invoice re-derives nothing.
+  const { stage, error } = await recomputeNoteStage(supabase, noteId, { goodsArrived: true });
+  if (error) return json({ error }, 500);
+  return json({ success: true, stage });
 }
 
 // Unlink one invoice, or all of them. With many-to-many, "unlink" is ambiguous:
@@ -1803,14 +1812,27 @@ async function resolveDeliveryPair(
   // Anything hanging off the manual row moves before it goes, or it goes with it.
   // The invoice links MOVE (deduped) — deleting them dropped a bill attached to the
   // hand-typed row on the floor, and the survivor never learned it was paired.
-  await supabase.from("orders")
-    .update({ delivery_note_id: arrivedId }).eq("delivery_note_id", manualId);
+  // Every move is checked BEFORE the delete: `receipt_delivery_note_id` has no FK,
+  // so a failed move followed by the delete would leave payments pointing at a row
+  // that no longer exists. A failure here stops with both rows still standing —
+  // the repeat call finishes the job (each step is idempotent).
+  {
+    const { error } = await supabase.from("orders")
+      .update({ delivery_note_id: arrivedId }).eq("delivery_note_id", manualId);
+    if (error) return json({ error: error.message }, 500);
+  }
   const moveErr = await moveNoteLinks(supabase, manualId, arrivedId);
   if (moveErr) return json({ error: moveErr }, 500);
-  await supabase.from("payments")
-    .update({ receipt_delivery_note_id: arrivedId }).eq("receipt_delivery_note_id", manualId);
-  await supabase.from("delivery_notes")
-    .update({ paired_note_id: null }).eq("paired_note_id", manualId);
+  {
+    const { error } = await supabase.from("payments")
+      .update({ receipt_delivery_note_id: arrivedId }).eq("receipt_delivery_note_id", manualId);
+    if (error) return json({ error: error.message }, 500);
+  }
+  {
+    const { error } = await supabase.from("delivery_notes")
+      .update({ paired_note_id: null }).eq("paired_note_id", manualId);
+    if (error) return json({ error: error.message }, 500);
+  }
 
   const { error: delErr } = await supabase.from("delivery_notes").delete().eq("id", manualId);
   if (delErr) return json({ error: delErr.message }, 500);
@@ -1985,17 +2007,24 @@ async function dismantlePipeline(
   if (noteErr) return json({ error: noteErr.message }, 500);
   if (!note)   return json({ error: "Pipeline not found" }, 404);
 
-  const { data: links } = await supabase.from("delivery_note_invoices")
+  const { data: links, error: linksErr } = await supabase.from("delivery_note_invoices")
     .select("invoice_id").eq("delivery_note_id", noteId);
+  if (linksErr) return json({ error: linksErr.message }, 500);
   const invoiceIds = (links ?? []).map(l => String(l.invoice_id));
 
-  await supabase.from("delivery_note_invoices").delete().eq("delivery_note_id", noteId);
+  const { error: unlinkErr } = await supabase.from("delivery_note_invoices")
+    .delete().eq("delivery_note_id", noteId);
+  if (unlinkErr) return json({ error: unlinkErr.message }, 500);
 
   // A row opened BY an invoice holds no goods of its own, so once the invoice is
   // detached nothing is left to keep. One that recorded a real delivery stays and
   // its stage is re-derived from what it still holds (a row still waiting for
   // goods stays waiting — undoing a match does not make goods arrive).
-  const wasShell = note.intake_source === "invoice" && !note.note_number;
+  // Only while it is still waiting for goods — the same rule deleteInvoice uses.
+  // Once goodsArrivedWithInvoice moved it on, the row IS the record that the goods
+  // came, and deleting it would erase that.
+  const wasShell = note.intake_source === "invoice" && !note.note_number
+    && note.stage === "awaiting_goods";
   const keepsWaiting = !wasShell && note.stage === "awaiting_goods";
 
   // Orders go back to waiting — except:
@@ -2828,72 +2857,98 @@ async function reclassifyDocument(req: Request, supabase: SupabaseClient): Promi
   // Idempotent per alert: the alert is resolved at the end of a successful run, so
   // a second press (double click, retry after a slow answer) finds it resolved and
   // files nothing — otherwise every press created another copy of the document.
+  //
+  // The check is a CLAIM, not a read: one conditional update moves the alert to
+  // resolved only if it is still in the status we saw, so of two concurrent
+  // requests exactly one gets the row back and files the document. If filing then
+  // fails, the claim is released so she can try again.
+  let claimedFrom: string | null = null;
   if (alertId) {
-    const { data: alert } = await supabase.from("alerts")
+    const { data: alert, error: readErr } = await supabase.from("alerts")
       .select("id, status").eq("id", alertId).maybeSingle();
+    if (readErr) return json({ error: readErr.message }, 500);
     if (alert?.status === "resolved")
       return json({ success: true, alreadyResolved: true, docType, table: null, id: null }, 200);
+    if (alert) {
+      const { data: claimed, error: claimErr } = await supabase.from("alerts")
+        .update({ status: "resolved", resolved_at: new Date().toISOString() })
+        .eq("id", alertId).eq("status", alert.status).select("id");
+      if (claimErr) return json({ error: claimErr.message }, 500);
+      if (!claimed || claimed.length === 0)
+        return json({ success: true, alreadyResolved: true, docType, table: null, id: null }, 200);
+      claimedFrom = String(alert.status);
+    }
   }
+  const releaseClaim = async () => {
+    if (!alertId || claimedFrom === null) return;
+    const { error } = await supabase.from("alerts")
+      .update({ status: claimedFrom, resolved_at: null }).eq("id", alertId);
+    if (error) console.error("[reclassify] claim release failed:", alertId, error.message);
+  };
 
   let table: string | null = null;
   let recordId: string | null = null;
 
-  if (docType === "חשבונית" || docType === "זיכוי") {
-    const supplierId = knownSupplier ?? await resolveOrCreateSupplier(supabase, supplierName);
-    const { data, error } = await supabase.from("invoices").insert({
-      supplier_id:     supplierId,
-      supplier_name:   supplierName ?? "",
-      invoice_type:    docType,
-      status:          "ממתין",
-      drive_file_link: driveFileLink ?? null,
-      storage_url:     storageUrl ?? null,
-      message_link:    messageLink ?? null,
-      gmail_message_id: gmailMessageId ?? null,
-    }).select("id").single();
-    if (error || !data) return json({ error: `Failed to create invoice: ${error?.message}` }, 500);
-    table = "invoices"; recordId = data.id;
-  } else if (docType === "תעודת משלוח") {
-    const supplierId = knownSupplier ?? await resolveOrCreateSupplier(supabase, supplierName);
-    const { data, error } = await supabase.from("delivery_notes").insert({
-      supplier_id:     supplierId,
-      supplier_name:   supplierName ?? "",
-      note_number:     "",
-      date:            new Date().toISOString().slice(0, 10),
-      amount:          0,
-      status:          "unlinked",
-      drive_file_link: driveFileLink ?? null,
-      storage_url:     storageUrl ?? null,
-    }).select("id").single();
-    if (error || !data) return json({ error: `Failed to create delivery note: ${error?.message}` }, 500);
-    table = "delivery_notes"; recordId = data.id;
-  } else if (docType === "כרטסת") {
-    // A statement never creates a supplier card (PRD §7.4) — look up only, and
-    // leave it an orphan for "שינוי ספק" when nothing matches. The balance is NULL,
-    // not 0: nobody has read it yet, and a 0 showed the whole ledger as the gap.
-    const { data: supRows } = await supabase.from("suppliers").select("id, name, hp, alt_names");
-    const supplierId = supplierName
-      ? (findBestSupplierRow(supplierName, (supRows ?? []) as SupplierMatchRow[])?.id ?? null)
-      : null;
-    const { data, error } = await supabase.from("vendor_statements").insert({
-      supplier_id:     supplierId,
-      month:           body.month ?? currentMonth(),
-      vendor_balance:  null,
-      our_balance:     0,
-      diff:            0,
-      status:          "needs_review",
-      uploaded_at:     new Date().toISOString(),
-      drive_file_link: driveFileLink ?? null,
-      storage_url:     storageUrl ?? null,
-    }).select("id").single();
-    if (error || !data) return json({ error: `Failed to create statement: ${error?.message}` }, 500);
-    table = "vendor_statements"; recordId = data.id;
+  // A throw anywhere below (supplier lookup, upload) must not leave the alert
+  // claimed with no record filed — the document would vanish from the queue.
+  try {
+    if (docType === "חשבונית" || docType === "זיכוי") {
+      const supplierId = knownSupplier ?? await resolveOrCreateSupplier(supabase, supplierName);
+      const { data, error } = await supabase.from("invoices").insert({
+        supplier_id:     supplierId,
+        supplier_name:   supplierName ?? "",
+        invoice_type:    docType,
+        status:          "ממתין",
+        drive_file_link: driveFileLink ?? null,
+        storage_url:     storageUrl ?? null,
+        message_link:    messageLink ?? null,
+        gmail_message_id: gmailMessageId ?? null,
+      }).select("id").single();
+      if (error || !data) { await releaseClaim(); return json({ error: `Failed to create invoice: ${error?.message}` }, 500); }
+      table = "invoices"; recordId = data.id;
+    } else if (docType === "תעודת משלוח") {
+      const supplierId = knownSupplier ?? await resolveOrCreateSupplier(supabase, supplierName);
+      const { data, error } = await supabase.from("delivery_notes").insert({
+        supplier_id:     supplierId,
+        supplier_name:   supplierName ?? "",
+        note_number:     "",
+        date:            new Date().toISOString().slice(0, 10),
+        amount:          0,
+        status:          "unlinked",
+        drive_file_link: driveFileLink ?? null,
+        storage_url:     storageUrl ?? null,
+      }).select("id").single();
+      if (error || !data) { await releaseClaim(); return json({ error: `Failed to create delivery note: ${error?.message}` }, 500); }
+      table = "delivery_notes"; recordId = data.id;
+    } else if (docType === "כרטסת") {
+      // A statement never creates a supplier card (PRD §7.4) — look up only, and
+      // leave it an orphan for "שינוי ספק" when nothing matches. The balance is NULL,
+      // not 0: nobody has read it yet, and a 0 showed the whole ledger as the gap.
+      const { data: supRows } = await supabase.from("suppliers").select("id, name, hp, alt_names");
+      const supplierId = supplierName
+        ? (findBestSupplierRow(supplierName, (supRows ?? []) as SupplierMatchRow[])?.id ?? null)
+        : null;
+      const { data, error } = await supabase.from("vendor_statements").insert({
+        supplier_id:     supplierId,
+        month:           body.month ?? currentMonth(),
+        vendor_balance:  null,
+        our_balance:     0,
+        diff:            0,
+        status:          "needs_review",
+        uploaded_at:     new Date().toISOString(),
+        drive_file_link: driveFileLink ?? null,
+        storage_url:     storageUrl ?? null,
+      }).select("id").single();
+      if (error || !data) { await releaseClaim(); return json({ error: `Failed to create statement: ${error?.message}` }, 500); }
+      table = "vendor_statements"; recordId = data.id;
+    }
+  } catch (e) {
+    await releaseClaim();
+    throw e;
   }
   // docType 'אחר' (or anything else) → no record created; the alert is still resolved.
 
-  // Resolve the originating alert so it leaves the active queue.
-  if (alertId) {
-    await supabase.from("alerts").update({ status: "resolved", resolved_at: new Date().toISOString() }).eq("id", alertId);
-  }
+  // The originating alert was resolved by the claim above (it leaves the queue).
 
   // The statement row goes only now, AFTER the new record exists — and its
   // Storage file stays, because the new record points at the same path (this
@@ -3236,8 +3291,10 @@ async function settleByReceipt(
  * stage is re-derived from what the row still holds.
  */
 async function releaseReceiptIfEmpty(supabase: SupabaseClient, noteId: string): Promise<void> {
-  const { data: still } = await supabase.from("payments")
+  const { data: still, error: readErr } = await supabase.from("payments")
     .select("id").eq("receipt_delivery_note_id", noteId).limit(1);
+  // A failed read is NOT "no payment carries it" — leave the mark as it is.
+  if (readErr) { console.error("[receipt] release check failed:", noteId, readErr.message); return; }
   if (still && still.length > 0) return;
   const { error } = await supabase.from("delivery_notes")
     .update({ receipt_settled_at: null }).eq("id", noteId);
