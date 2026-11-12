@@ -4116,12 +4116,17 @@ async function handleNonInvoice(
     // we match a return (storage_url goes on the row) or alert (goes in payload).
     const dateForPath = new Date(extracted.date || ctx.emailTs);
 
+    // A numberless credit note is told apart by its bytes — in the Storage key (so
+    // two in one email do not overwrite one file) and in the "already applied"
+    // check below. Same scheme as numberless delivery notes.
+    const creditTag = String(extracted.credit_note_number ?? "").trim()
+      ? null : await fileFingerprint(ctx.doc.bytes);
     let storagePath = "";
     try {
       const storageKey = buildStorageKey(
         "credit-note",
         supplierId,
-        extracted.credit_note_number,
+        extracted.credit_note_number || creditTag,
         msgId,
         pickExtension(ctx.doc.filename, ctx.doc.mimeType),
       );
@@ -4173,8 +4178,11 @@ async function handleNonInvoice(
           .eq("supplier_id", supplierId)
           .eq("supplier_credit_note_number", credNum)
           .limit(1)
+      // Numberless: THIS file of this email — not any return the email touched,
+      // which made a second numberless credit note in the same email look spent.
       : await supabase.from("returns").select("id")
           .eq("gmail_message_id", msgId)
+          .like("storage_url", `%-${creditTag}-${msgId}.%`)
           .limit(1);
     if (appliedErr) {
       await log("error", `returns lookup failed: ${appliedErr.message}`,
