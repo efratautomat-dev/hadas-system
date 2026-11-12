@@ -27,7 +27,6 @@ import { brand } from '../brand.config'
 import { tierAllows } from '../lib/tiers'
 import { api } from '../lib/api'
 import { supabase } from '../lib/supabase'
-import { alertRefersToInvoice } from '../lib/invoiceStatus'
 
 function getGreeting(): string {
   const hour = new Date().getHours()
@@ -241,10 +240,12 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
       if (t !== 'duplicate_invoice' && t !== 'invoice_duplicate') continue
       if (a.status === 'resolved') continue
       const p = (a.payload ?? {}) as Record<string, unknown>
-      // Same rule the invoice status uses (lib/invoiceStatus.ts) — invoiceId,
-      // existingInvoiceId, duplicateInvoiceId or the Gmail message id — so an
-      // alert that keeps the invoice "בבדיקה" is also one this closes.
-      const matchesId   = info.invoices.some(inv => alertRefersToInvoice(a, inv))
+      // By invoice id only (invoiceId, existingInvoiceId, duplicateInvoiceId,
+      // relatedId). NOT by Gmail message id, which alertRefersToInvoice also
+      // accepts: one email can carry two invoices, each with its own duplicate
+      // alert, and settling one pair must not close the other undecided.
+      const ids = [p.invoiceId, p.existingInvoiceId, p.duplicateInvoiceId, a.relatedId]
+      const matchesId   = info.invoices.some(inv => !!inv.id && ids.includes(inv.id))
       const matchesPair = !!info.invoiceNumber &&
         p.invoiceNumber === info.invoiceNumber && p.supplierId === info.supplierId
       if (matchesId || matchesPair) markResolved(a.id)

@@ -53,6 +53,10 @@ export function useAuth(): AuthState {
   const [roleError, setRoleError]                 = useState<string | null>(null)
   // Set by the effect below — re-runs the role lookup for the current session.
   const retryRef = useRef<() => void>(() => {})
+  // The user whose role was last resolved. A later lookup for the SAME user that
+  // fails (a re-emitted SIGNED_IN on tab refocus during a network blip) keeps her
+  // where she is instead of unmounting the app mid-edit.
+  const resolvedRef = useRef<{ id: string; role: Role } | null>(null)
 
   useEffect(() => {
     let mounted = true
@@ -71,6 +75,7 @@ export function useAuth(): AuthState {
       const seq = ++latest
 
       if (!u) {
+        resolvedRef.current = null
         if (mounted) {
           setUser(null)
           setRole(null)
@@ -86,6 +91,11 @@ export function useAuth(): AuthState {
       if ('error' in lookup) {
         // No answer is not a "no". Keep the session and let her retry — signing
         // out here logged authorised users out on every network blip.
+        if (resolvedRef.current?.id === u.id) {
+          console.warn('[useAuth] role re-check failed, keeping the signed-in state:', lookup.error)
+          setIsLoading(false)
+          return
+        }
         console.warn('[useAuth] role lookup failed, keeping the session:', lookup.error)
         setUser(null)
         setRole(null)
@@ -100,6 +110,7 @@ export function useAuth(): AuthState {
         // signOut is deferred so it runs outside the auth-lock if we got here
         // via onAuthStateChange.
         console.warn('[useAuth] Unauthorized email, signing out:', u.email)
+        resolvedRef.current = null
         if (mounted) {
           setUser(null)
           setRole(null)
@@ -112,6 +123,7 @@ export function useAuth(): AuthState {
       }
 
       if (mounted) {
+        resolvedRef.current = { id: u.id, role: r }
         setUser(u)
         setRole(r)
         setUnauthorizedError(false)
