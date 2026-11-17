@@ -1,7 +1,8 @@
 import { demoTables, demoUser } from '../data/demoData'
 import { todayIso, nowIso } from './clock'
 import { getDemoRole } from './demoGate'
-import { matchDeliveries, returnForCredit, MATCHING_START_KEY, DN_MATCH_MODE_KEY, type DnLink } from './matching'
+import { upsertSetting } from './demoSettings'
+import { matchDeliveries, autoMatchPayments, returnForCredit, MATCHING_START_KEY, DN_MATCH_MODE_KEY, PAY_AUTO_KEY, MATCHING_LAST_RUN_KEY, type DnLink, type InvoicePaymentLink, type PaymentReject } from './matching'
 
 /**
  * The few writes demo mode actually APPLIES, against its in-memory tables.
@@ -1025,6 +1026,13 @@ function applyMatchingWrite(method: string, path: string, b: Row): Row | null {
     if (!links) return null
     const payId = ipDel[2] === 'none' ? null : ipDel[2]
     const i = links.findIndex(l => l.invoice_id === ipDel[1] && (l.payment_id ?? null) === payId)
+    // Undoing a payment↔invoice pair — hers or the job's — is a decision:
+    // remember it, so next week's run does not quietly make it again (17.11).
+    if (i >= 0 && payId) {
+      const rej = demoTables.invoice_payment_rejects
+      if (rej && !rej.some(r => r.invoice_id === ipDel[1] && r.payment_id === payId))
+        rej.push({ invoice_id: ipDel[1], payment_id: payId, rejected_at: nowIso(), rejected_by: demoAuthor().email })
+    }
     if (i >= 0) links.splice(i, 1)
     return { success: true }
   }
@@ -1052,7 +1060,18 @@ function applyMatchingWrite(method: string, path: string, b: Row): Row | null {
     if (!start) return { linked: 0, reason: 'no_start_date' }
     const now = nowIso()
     const invoices = demoTables.invoices ?? []
-    // Payments are NOT linked here (05.11 §12): she marks "שולם" herself.
+    // Payments: the weekly job is back (17.11) — unique pairs only, never a pair
+    // she undid, and only while the switch in Settings → התאמות is on.
+    const settings = demoTables.app_settings ?? []
+    const payAuto = settings.find(r => r.key === PAY_AUTO_KEY)?.value !== 'off'
+    const ipl = demoTables.invoice_payments ?? []
+    const pay = payAuto
+      ? autoMatchPayments({
+          payments: demoTables.payments ?? [], invoices, links: ipl as unknown as InvoicePaymentLink[],
+          rejects: (demoTables.invoice_payment_rejects ?? []) as unknown as PaymentReject[], startDate: start, now,
+        }).add
+      : []
+    for (const l of pay) ipl.push(l as unknown as Row)
     const dnl = demoTables.delivery_note_invoices ?? []
     const dn = matchDeliveries({ notes: demoTables.delivery_notes ?? [], invoices, links: dnl as unknown as DnLink[], startDate: start, now })
     // "התאמה אוטומטית מוחלטת" approves at link time; the default waits for her.
@@ -1072,7 +1091,14 @@ function applyMatchingWrite(method: string, path: string, b: Row): Row | null {
       else returns.unshift({ id: `ret_${c.id}`, supplier_id: c.supplier_id, date: c.invoice_date, amount: Math.abs(Number(c.total_amount)), reason: 'נפתח מחשבונית זיכוי', opened_by_credit: true, created_by: 'מהמייל', ...fields })
       credits++
     }
-    return { linked: dn.add.length + credits }
+    const run = { at: now, payments: pay.length, deliveries: dn.add.length, credits }
+    // app_settings is the one demo table whose writes are real (demoSettings).
+    upsertSetting({ key: MATCHING_LAST_RUN_KEY, value: JSON.stringify(run), updated_at: now })
+    demoTables.system_logs?.unshift({
+      id: Date.now(), timestamp: now, source: 'matching', level: 'info', message: 'matching run', message_id: null,
+      context: { action: `ריצת התאמות — ${pay.length} תשלומים, ${dn.add.length} תעודות, ${credits} זיכויים נסגרו`, doc_type: '—', intake: 'system', ok: true },
+    })
+    return { linked: pay.length + dn.add.length + credits, ...run }
   }
   return null
 }

@@ -16,7 +16,7 @@
 
 import seed from '../../demo-seed.json'
 import { vatRateFor } from '../lib/vat'
-import { matchDeliveries, matchPayments, returnForCredit, type InvoicePaymentLink, type StatementCheck } from '../lib/matching'
+import { matchDeliveries, matchPayments, autoMatchPayments, returnForCredit, MATCHING_LAST_RUN_KEY, type InvoicePaymentLink, type StatementCheck } from '../lib/matching'
 
 type Row = Record<string, unknown>
 
@@ -184,11 +184,11 @@ const payments: Row[] = seed.payments.map((p) => ({
 // תוויות פלוס would turn its `תואם` statement into a gap nobody made.
 const pendingPayments: Row[] = [
   { id: 'pay_p1', supplier_id: 'sup_07', amount: 3110, payment_type: 'צ׳ק', payment_date: '2026-06-01', value_date: '2026-06-17',
-    reference: 'inv_024', notes: '', status: 'pending', bizbox_exported_at: null, created_at: '2026-06-01T08:00:00' },
+    reference: 'CHK-30411', notes: '', status: 'pending', bizbox_exported_at: null, created_at: '2026-06-01T08:00:00' },
   { id: 'pay_p2', supplier_id: 'sup_04', amount: 8240, payment_type: 'צ׳ק', payment_date: '2026-06-02', value_date: '2026-06-18',
     reference: '', notes: '', status: 'pending', bizbox_exported_at: null, created_at: '2026-06-02T08:00:00' },
   { id: 'pay_p3', supplier_id: 'sup_06', amount: 12400, payment_type: 'העברה בנקאית', payment_date: '2026-06-10', value_date: '2026-06-22',
-    reference: 'inv_027', notes: '', status: 'pending', bizbox_exported_at: null, created_at: '2026-06-10T08:00:00' },
+    reference: 'TRF-88213', notes: '', status: 'pending', bizbox_exported_at: null, created_at: '2026-06-10T08:00:00' },
 ]
 
 const RETURN_STATUS: Record<string, string> = {
@@ -499,6 +499,36 @@ pendingPayments.push(
     reference: '', notes: '', status: 'paid', bizbox_exported_at: null, created_at: '2026-06-12T08:00:00' },
 )
 
+// The weekly job's own cases (17.11), on suppliers with no statement check so no
+// "תואם" goes stale:
+//  • inv_050 + pay_p5, inv_051 + pay_p6 — clean unique pairs: the 14.6 run closed
+//    them, so they show "שולם · אוטומטי" (and the undo that remembers);
+//  • inv_052 + pay_p7 — same amount, but the payment is 15 days BEFORE the
+//    invoice: "תאריך רחוק";
+//  • inv_053 + inv_054 = pay_p8 — one transfer for two invoices: "כנראה מרוכז";
+//  • inv_055 (May) + inv_056 (June), both ₪3,500, and pay_p9 ₪3,500 — a fixed
+//    monthly charge: "סכום חוזר", the job will not guess the month.
+invoices.push(
+  extraInvoice('inv_050', 'sup_06', '8840', '2026-06-04', 4680),
+  extraInvoice('inv_051', 'sup_02', '3317', '2026-06-05', 2340),
+  extraInvoice('inv_052', 'sup_06', '8857', '2026-06-16', 1500),
+  extraInvoice('inv_053', 'sup_10', '5120', '2026-06-06', 1200),
+  extraInvoice('inv_054', 'sup_10', '5133', '2026-06-08', 800),
+  extraInvoice('inv_055', 'sup_05', '0511', '2026-05-05', 3500),
+  extraInvoice('inv_056', 'sup_05', '0611', '2026-06-05', 3500),
+)
+const extraPayment = (id: string, supplier_id: string, amount: number, date: string, type = 'העברה בנקאית'): Row => ({
+  id, supplier_id, amount, payment_type: type, payment_date: date, value_date: date,
+  reference: '', notes: '', status: 'paid', bizbox_exported_at: null, created_at: `${date}T08:00:00`,
+})
+pendingPayments.push(
+  extraPayment('pay_p5', 'sup_06', 4680, '2026-06-13'),
+  extraPayment('pay_p6', 'sup_02', 2340, '2026-06-13', "צ'ק"),
+  extraPayment('pay_p7', 'sup_06', 1500, '2026-06-01'),
+  extraPayment('pay_p8', 'sup_10', 2000, '2026-06-15'),
+  extraPayment('pay_p9', 'sup_05', 3500, '2026-06-12', 'הרשאה לחיוב חשבון'),
+)
+
 // A delivery with TWO same-amount invoices (inv_036, inv_042) — the delivery
 // side of "צריך לבחור", which no other seed row produces.
 delivery_notes.push(
@@ -514,8 +544,10 @@ returns.push(
 // made with a payment picked, and one with a date only, so each paid state has a
 // row to show; every other payment since the start date waits in "תשלומים לסימון".
 // (matchPayments is used only to FIND two clean single-candidate pairs.)
+const WEEKLY_CASES = new Set(['pay_p5', 'pay_p6', 'pay_p7', 'pay_p8', 'pay_p9'])
 const pickedPairs = matchPayments({
-  payments: [...payments, ...pendingPayments],
+  // The weekly job's own example rows are left for the job (and its reasons).
+  payments: [...payments, ...pendingPayments].filter(p => !WEEKLY_CASES.has(String(p.id))),
   invoices,
   links: [],
   startDate: DEMO_MATCHING_START,
@@ -529,6 +561,21 @@ const invoice_payments: Row[] = [
   ...pickedPairs,
   ...(dateOnly ? [{ invoice_id: String(dateOnly.id), payment_id: null, paid_date: '2026-06-15', matched_by: 'manual', matched_at: '2026-06-15T12:00:00' } as InvoicePaymentLink] : []),
 ] as unknown as Row[]
+
+// The weekly job (back since 17.11) last ran on Sunday 14.6 at 06:00: it closed
+// every pair that was unique on both sides. Her own marks above came first, so
+// it only took what was left — and everything it could not close waits in
+// Settings → התאמות with its reason.
+const DEMO_LAST_RUN = '2026-06-14T06:00:00'
+const weeklyPairs = autoMatchPayments({
+  payments: [...payments, ...pendingPayments],
+  invoices,
+  links: invoice_payments as unknown as InvoicePaymentLink[],
+  rejects: [],
+  startDate: DEMO_MATCHING_START,
+  now: DEMO_LAST_RUN,
+}).add
+invoice_payments.push(...(weeklyPairs as unknown as Row[]))
 
 // Delivery ↔ invoice: the same rule, applied when each invoice came in.
 for (const l of matchDeliveries({
@@ -601,6 +648,9 @@ export const demoTables: Record<string, Row[]> = {
   // ✓ "נבדק ומתאים" — a gesture, so it starts empty like the resets.
   ledger_marks: [] as Row[],
   invoice_payments,
+  // Pairs she unlinked after the weekly job made them — the job never remakes
+  // one. A gesture, so it starts empty.
+  invoice_payment_rejects: [] as Row[],
   record_notes,
   statement_checks,
   returns,
@@ -620,6 +670,7 @@ export const demoTables: Record<string, Row[]> = {
   app_settings: [
     { key: 'invoice_approval_threshold', value: '20000' },
     { key: 'matching_start_date', value: DEMO_MATCHING_START },
+    { key: MATCHING_LAST_RUN_KEY, value: JSON.stringify({ at: DEMO_LAST_RUN, payments: weeklyPairs.length, deliveries: 0, credits: 0 }) },
   ],
   // A couple of notes on the first demo supplier, so the panel demonstrates the
   // thing that matters: notes written on DIFFERENT screens gathering on one

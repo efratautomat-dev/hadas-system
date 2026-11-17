@@ -199,6 +199,9 @@ export function paymentAsRow(p: Payment): Row {
     supplier_id: p.supplier_id,
     amount: p.amount,
     payment_date: p.date,
+    // The job falls back to the value date when there is no payment date; the
+    // screen must see the same row it does.
+    value_date: p.valueDate ?? null,
     created_at: p.createdAt ?? null,
     status: p.status,
     cancelled_at: r.cancelled_at ?? null,

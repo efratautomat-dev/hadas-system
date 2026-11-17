@@ -12,6 +12,8 @@ import { Button } from '../components/ui/Button'
 import BackupPanel from '../components/BackupPanel'
 // Shared with the supplier form so the two screens stay visually identical.
 import { SectionCard, FieldLabel, TextInput } from '../components/ui/form'
+import MatchingCenter from '../components/settings/MatchingCenter'
+import type { NoteOpenIntent } from '../lib/noteSources'
 import { inspectTemplateFile, TEMPLATE_BUCKET, TEMPLATE_PATH, BUNDLED_TEMPLATE_URL, loadBizboxTemplate } from '../lib/bizboxTemplate'
 import AlertSettingsPanel from '../components/AlertSettingsPanel'
 import VatControlPanel from '../components/VatControlPanel'
@@ -30,7 +32,7 @@ function useIsTablet() {
   return v
 }
 
-type Tab = 'profile' | 'preferences' | 'notifications' | 'backup' | 'employees' | 'categories' | 'bizbox' | 'vat'
+type Tab = 'profile' | 'preferences' | 'matching' | 'notifications' | 'backup' | 'employees' | 'categories' | 'bizbox' | 'vat'
 
 interface ProfileState {
   businessName: string
@@ -50,6 +52,8 @@ interface PreferencesState {
 const TABS: { id: Tab; label: string; Icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'profile',       label: 'פרופיל',       Icon: User },
   { id: 'preferences',   label: 'העדפות',        Icon: Settings2 },
+  // The weekly job, its switch, and what stayed open and why (17.11).
+  { id: 'matching',      label: 'התאמות',         Icon: GitMerge },
   { id: 'notifications', label: 'התראות',        Icon: Bell },
   { id: 'backup',        label: 'גיבוי',          Icon: Download },
   { id: 'employees',     label: 'עובדים',         Icon: Users },
@@ -439,7 +443,6 @@ function MatchingStartPanel() {
   const [draft, setDraft] = useState<string | null>(null)
   const [state, setState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [err, setErr] = useState('')
-  const [run, setRun] = useState<{ busy: boolean; msg: string }>({ busy: false, msg: '' })
   const value = draft ?? startDate ?? ''
   const before = value
     ? invoices.filter(i => (Number(i.amount) || 0) > 0 && i.invoiceDate && i.invoiceDate.slice(0, 10) < value).length
@@ -450,23 +453,11 @@ function MatchingStartPanel() {
     try { await save(value); setDraft(null); setState('saved') }
     catch (e) { setErr(errMessage(e, 'השמירה נכשלה')); setState('error') }
   }
-  async function onRun() {
-    setRun({ busy: true, msg: '' })
-    try {
-      const res = await api.post('/matching/run', {}) as { linked?: number; reason?: string } | null
-      setRun({ busy: false, msg: res?.reason === 'no_start_date'
-        ? 'לא נקבע תאריך תחילה — לא הותאם דבר'
-        : `ההרצה הסתיימה — ${res?.linked ?? 0} התאמות חדשות` })
-    } catch (e) {
-      setRun({ busy: false, msg: errMessage(e, 'ההרצה נכשלה') })
-    }
-  }
-
   return (
     <SectionCard title="תאריך תחילת מעקב התאמות">
       <p className="text-sm text-gray-500 mb-3" style={{ lineHeight: 1.6 }}>
-        מהתאריך הזה המערכת מתאימה תעודות משלוח לחשבוניות וזיכויים להחזרות. תשלומים לא משויכים לבד —
-        את מסמנת ״שולם״ על חשבונית, והמערכת מציעה את התשלום המתאים.
+        מהתאריך הזה המערכת מתאימה תשלומים לחשבוניות, תעודות משלוח לחשבוניות וזיכויים להחזרות
+        (הכללים והריצה השבועית — למטה).
         חשבונית מתאריך מוקדם יותר מסומנת <b>"לפני תחילת המעקב"</b> — לא נחשבת "לא שולמה" ולא מבקשת טיפול,
         ותעודת משלוח מוקדמת יותר לא נספרת כפתוחה.
       </p>
@@ -484,10 +475,6 @@ function MatchingStartPanel() {
         <Button variant="primary" style={{ minHeight: 44 }} disabled={!value || state === 'saving' || value === startDate} onClick={() => void onSave()}>
           {state === 'saving' ? 'שומרת…' : 'שמירה'}
         </Button>
-        <Button variant="outline" style={{ minHeight: 44 }} disabled={run.busy} onClick={() => void onRun()}>
-          <RefreshCw className="w-4 h-4" />
-          {run.busy ? 'מריצה…' : 'הרץ התאמות עכשיו'}
-        </Button>
       </div>
       <p className="text-sm mt-3" style={{ color: '#374151' }}>
         {value
@@ -496,7 +483,6 @@ function MatchingStartPanel() {
       </p>
       {state === 'saved' && <p className="text-sm mt-1" style={{ color: '#166534' }}>התאריך נשמר</p>}
       {state === 'error' && <p className="text-sm mt-1" style={{ color: '#B91C1C' }}>{err}</p>}
-      {run.msg && <p className="text-sm mt-1" style={{ color: '#374151' }}>{run.msg}</p>}
     </SectionCard>
   )
 }
@@ -686,9 +672,17 @@ function VatControlInactive() {
   )
 }
 
-export default function Settings() {
+export default function Settings({ onNavigate, initialTab, onTabChange, matchingTab, onMatchingTab }: {
+  onNavigate?: (intent: NoteOpenIntent) => void
+  /** From the history entry, so Back lands on the tab she left (17.11). */
+  initialTab?: string
+  onTabChange?: (tab: string) => void
+  matchingTab?: string
+  onMatchingTab?: (tab: string) => void
+} = {}) {
   const isTablet = useIsTablet()
-  const [activeTab, setActiveTab] = useState<Tab>('profile')
+  const [activeTab, setActiveTabState] = useState<Tab>(() => (TABS.some(t => t.id === initialTab) ? initialTab as Tab : 'profile'))
+  const setActiveTab = (t: Tab) => { setActiveTabState(t); onTabChange?.(t) }
   const [toastVisible, setToastVisible] = useState(false)
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -997,8 +991,6 @@ export default function Settings() {
 
     preferences: (
       <div className="space-y-5">
-        <MatchingStartPanel />
-        <DnMatchPanel />
         <MonthlyAccountantPanel />
         <SectionCard title="סף אישור לחשבונית גדולה">
           <p className="text-sm text-gray-500 mb-3">
@@ -1418,6 +1410,14 @@ export default function Settings() {
             </div>
           )}
         </SectionCard>
+      </div>
+    ),
+
+    matching: (
+      <div className="space-y-5">
+        <MatchingStartPanel />
+        <MatchingCenter onNavigate={onNavigate} initialTab={matchingTab} onTabChange={onMatchingTab} />
+        <DnMatchPanel />
       </div>
     ),
 

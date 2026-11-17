@@ -115,6 +115,10 @@ interface NavEntry {
   supplierTab?: string
   supplierOpenKey?: string
   supplierOrderView?: 'open' | 'arrived'
+  /** Settings' tab, and the list open inside "התאמות": Back from a record opened
+   *  there returns to the same tab and list (17.11). */
+  settingsTab?: string
+  matchingTab?: string
 }
 
 interface AlertPrefillState {
@@ -515,7 +519,11 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     if (activePage === 'integrations')   return <Integrations />
     if (activePage === 'system-logs')    return <ActivityLog />
     if (activePage === 'api')            return <ApiPage />
-    if (activePage === 'settings')       return <Settings />
+    if (activePage === 'settings')       return (
+      <Settings onNavigate={handleOpenNoteRecord}
+        initialTab={currentNav.settingsTab} onTabChange={t => replaceNav({ settingsTab: t })}
+        matchingTab={currentNav.matchingTab} onMatchingTab={t => replaceNav({ matchingTab: t })} />
+    )
     return <ComingSoon page={activePage} />
   }
 
@@ -597,6 +605,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
             {isMobile && (
               <button
                 onClick={() => setMobileMenuOpen(true)}
+                aria-label="תפריט"
                 className="flex items-center justify-center rounded-xl flex-shrink-0"
                 style={{ width: '40px', height: '40px', background: 'var(--brand-active-bg)', color: 'var(--brand-primary)', border: 'none', cursor: 'pointer' }}
               >

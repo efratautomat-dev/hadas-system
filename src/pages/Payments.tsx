@@ -12,6 +12,9 @@ import { loadBizboxTemplate } from '../lib/bizboxTemplate'
 import { writeRowsIntoTemplate } from '../lib/bizboxWrite'
 import { useNotesTarget } from '../lib/notesTargetContext'
 import { DateField } from '../components/ui/form'
+import { PaymentInvoicesCell } from '../components/shared/PaidMark'
+import { usePaidMarks } from '../hooks/usePaidMarks'
+import { useInvoices } from '../hooks/useInvoices'
 
 // ─── types ───────────────────────────────────────────────────────────────────
 
@@ -191,6 +194,8 @@ const EMPTY_FORM: FormState = {
 
 // ─── sub-components ───────────────────────────────────────────────────────────
 
+const UNKNOWN_TYPE = { bg: '#F9FAFB', color: '#374151', accent: '#6B7280' }
+
 function TypeBadge({ type }: { type: string }) {
   const c = TYPE_COLORS[type] ?? { bg: '#F9FAFB', color: '#374151', accent: '#6B7280' }
   return (
@@ -269,6 +274,13 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
   const { data: serverSuppliers, loading: suppliersLoading } = useSuppliers()
   const { data: serverPayments, loading: paymentsLoading, create: createPayment, update: updatePaymentApi, cancel: cancelPaymentApi, remove: deletePaymentApi, markBizboxExported } = usePaymentsData()
   const toastIdRef = useRef(0)
+  // Which invoices each payment paid — and "שייכי לחשבונית" from here (17.11).
+  const paidMarks = usePaidMarks()
+  const { data: allInvoices } = useInvoices()
+  const linkCell = (id: string, compact = false) => (
+    <PaymentInvoicesCell payment={paidMarks.payments.find(x => String(x.id) === String(id))}
+      invoices={allInvoices} marks={paidMarks} compact={compact} />
+  )
 
   const [payments, setPayments] = useState<Payment[]>([])
   const [activeTab, setActiveTab] = useState<'all' | 'future'>('all')
@@ -691,7 +703,8 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
   // ── render: payment card row ──────────────────────────────────────────────
 
   function PaymentRow({ p }: { p: Payment }) {
-    const tc = TYPE_COLORS[p.type]
+    // An unknown type (or צ׳ק spelled with a geresh) must not take the screen down.
+    const tc = TYPE_COLORS[p.type] ?? TYPE_COLORS[p.type?.replace('׳', "'")] ?? UNKNOWN_TYPE
     const isCancelled = p.status === 'cancelled'
     const isFutureValue = p.valueDate && daysFromToday(p.valueDate) > 0
     const isBad = highlightedBadIds.has(p.id)
@@ -743,6 +756,8 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
             )}
           </div>
 
+          <div style={{ marginTop: '8px' }}>{linkCell(p.id)}</div>
+
           {/* Actions — pill buttons (stop bubbling so they don't open edit) */}
           <div className="flex items-center gap-2 flex-wrap" style={{ marginTop: '12px' }} onClick={(e) => e.stopPropagation()}>
             <button
@@ -782,7 +797,7 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
 
   function FutureRow({ p }: { p: Payment }) {
     const days = daysFromToday(p.valueDate!)
-    const tc = TYPE_COLORS[p.type]
+    const tc = TYPE_COLORS[p.type] ?? TYPE_COLORS[p.type?.replace('׳', "'")] ?? UNKNOWN_TYPE
     // The type's own accent, not an urgency colour (05.11 §33).
     const borderColor = tc.accent
 
@@ -1234,9 +1249,9 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
             </div>
           ) : viewMode === 'table' ? (() => {
               const pCOL = isMobile
-                ? '110px 110px 1fr 100px 80px 80px 80px'
-                : '120px 120px 1fr 110px 80px 100px 80px 80px'
-              const pMIN = isMobile ? '620px' : '840px'
+                ? '110px 110px 1fr 100px 80px 150px 80px 80px'
+                : '120px 120px 1fr 110px 80px 100px 170px 80px 80px'
+              const pMIN = isMobile ? '770px' : '1010px'
               const activeTotal = filtered.filter(p => p.status !== 'cancelled').reduce((s, p) => s + (Number(p.amount) || 0), 0)
               const activeCount = filtered.filter(p => p.status !== 'cancelled').length
               return (
@@ -1257,6 +1272,7 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
                       <span style={tableHeadCell}>סכום</span>
                       <span style={tableHeadCell}>סוג</span>
                       {!isMobile && <span style={tableHeadCell}>אסמכתא</span>}
+                      <span style={tableHeadCell}>חשבונית</span>
                       <span style={tableHeadCell}>ייצוא</span>
                       <span className="text-center" style={tableHeadCell}>פעולות</span>
                     </div>
@@ -1324,6 +1340,7 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
                               {p.ref || <span style={{ color: '#D1D5DB' }}>—</span>}
                             </span>
                           )}
+                          {linkCell(p.id, true)}
                           <span style={{ display: 'inline-flex', gap: '4px', alignItems: 'center', flexWrap: 'wrap' }}>
                             {p.bizboxExportedAt && <BizboxBadge />}
                           </span>

@@ -9,10 +9,12 @@ import { STATUS } from '../../theme/status'
 import { DateField } from '../ui/form'
 import { useBackToClose } from '../../hooks/useBackToClose'
 import type { Invoice } from '../../data/mockData'
+import type { Payment } from '../../hooks/usePayments'
 
 // ── "שולם" — her mark, with a date (owner, 05.11 §12) ──────────────────────
 //
-// Replaces the weekly payment job: nothing is linked behind her back. Any
+// Her own mark — next to the weekly job, which is back since 17.11 and closes
+// only the pairs that are unique on both sides (lib/matching.ts). Any
 // invoice can be marked paid with a date. The dialog SUGGESTS the supplier's
 // payments — same amount first, then nearest by date — and she picks one, or
 // keeps just the date. One hook for the data (call it once per screen, not per
@@ -59,10 +61,14 @@ export function PaidCell({ invoice, marks, compact = false }: { invoice: Invoice
           <span style={{ ...chip, background: STATUS.green.bg, color: STATUS.green.fg }}>
             שולם{state.paidDate ? ` ${isoDay(state.paidDate)}` : ''}{state.paymentIds.length ? ` · ${state.paymentIds.map(id => paymentLabel(marks.payments.find(p => String(p.id) === String(id)))).join(', ')}` : ''}
           </span>
+          {state.auto && (
+            <span title="נסגרה בריצה השבועית: אותו ספק, אותו סכום, תאריך קרוב — ואין מועמד אחר"
+              style={{ ...chip, background: '#EFF6FF', color: '#1D4ED8' }}>אוטומטי</span>
+          )}
           <button
             type="button"
             disabled={busy}
-            title="ביטול הסימון — החשבונית תחזור ללא סימון"
+            title={state.paymentIds.length ? 'ביטול הסימון — החשבונית תחזור ללא סימון, והריצה השבועית לא תשייך שוב את אותו תשלום אליה' : 'ביטול הסימון — החשבונית תחזור ללא סימון'}
             onClick={async e => {
               e.stopPropagation()
               setBusy(true)
@@ -178,5 +184,169 @@ function PickRow({ selected, onClick, title, sub, tag }: { selected: boolean; on
       </span>
       {tag && <span style={{ ...chip, background: STATUS.green.bg, color: STATUS.green.fg }}>{tag}</span>}
     </button>
+  )
+}
+
+// ── From the payment's side: "שייכי לחשבונית" (17.11.2026) ─────────────────
+//
+// The same link as "סמני שולם", entered from a payment. One payment may pay
+// several invoices (a combined cheque), so this is a multi-pick: the supplier's
+// invoices, unpaid first, same amount first, then nearest to the payment date.
+// Invoices already tied to THIS payment show ticked, with their own undo.
+// Nothing is written until "שמירה".
+export function LinkPaymentDialog({ payment, invoices, marks, onClose }: {
+  payment: Payment; invoices: Invoice[]; marks: PaidMarks; onClose: () => void
+}) {
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  useBackToClose(true, onClose)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+  const pid = String(payment.id)
+  const mine = useMemo(() => new Set(marks.links.filter(l => l.payment_id === pid).map(l => l.invoice_id)), [marks.links, pid])
+  const rows = useMemo(() => {
+    const at = Date.parse(payment.date)
+    return invoices
+      .filter(i => i.supplierId === payment.supplier_id && (Number(i.amount) || 0) > 0 && !i.isDuplicate)
+      .map(i => {
+        const state = marks.stateOf(i)
+        return {
+          inv: i, state,
+          linkedHere: mine.has(i.id),
+          same: Math.abs(Math.round((Number(i.amount) || 0) * 100)) === Math.abs(Math.round((Number(payment.amount) || 0) * 100)),
+          days: Number.isNaN(at) || !i.invoiceDate ? Infinity : Math.abs(Date.parse(i.invoiceDate.slice(0, 10)) - at) / 86_400_000,
+        }
+      })
+      .sort((a, b) =>
+        Number(b.linkedHere) - Number(a.linkedHere) ||
+        Number(a.state.kind !== 'unpaid') - Number(b.state.kind !== 'unpaid') ||
+        Number(b.same) - Number(a.same) || a.days - b.days)
+      .slice(0, 40)
+  }, [invoices, payment, marks, mine])
+  const linkedSum = rows.filter(r => r.linkedHere).reduce((s, r) => s + (Number(r.inv.amount) || 0), 0)
+  const pickSum = rows.filter(r => picked.has(r.inv.id)).reduce((s, r) => s + (Number(r.inv.amount) || 0), 0)
+  const total = Math.round((linkedSum + pickSum) * 100) / 100
+  const diff = Math.round(((Number(payment.amount) || 0) - total) * 100) / 100
+  const toggle = (id: string) => setPicked(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  const save = async () => {
+    setBusy(true); setErr(null)
+    try {
+      for (const id of picked) await marks.link(id, pid, payment.date.slice(0, 10))
+      onClose()
+    } catch (e) { setErr(e instanceof Error ? e.message : 'השמירה נכשלה') } finally { setBusy(false) }
+  }
+  const unlinkHere = async (invId: string) => {
+    setBusy(true); setErr(null)
+    try { await marks.unlink(invId, pid) } catch (e) { setErr(e instanceof Error ? e.message : 'הביטול נכשל') } finally { setBusy(false) }
+  }
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center" dir="rtl"
+      style={{ background: 'rgba(0,0,0,0.45)', overflowY: 'auto', padding: '32px 12px' }}
+      onClick={e => { if (e.target === e.currentTarget) onClose() }}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full" style={{ maxWidth: '560px' }} role="dialog" aria-label="שיוך תשלום לחשבוניות">
+        <div className="flex items-center gap-2 border-b flex-wrap" style={{ padding: '14px 20px', borderColor: '#EEEEF2', background: '#FAFAFC' }}>
+          <h2 className="font-bold text-gray-800" style={{ fontSize: '16px' }}>שיוך תשלום לחשבוניות</h2>
+          <span className="text-gray-500" style={{ fontSize: '13px' }}>
+            {payment.supplier} · {payment.type} · {isoDay(payment.date)} · {fmtILS(payment.amount)}
+          </span>
+          <button type="button" onClick={onClose} title="סגירה"
+            style={{ marginInlineStart: 'auto', background: 'none', border: 'none', cursor: 'pointer', color: '#9CA3AF', minWidth: 44, minHeight: 44 }}>
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+        <div style={{ padding: '16px 20px', display: 'grid', gap: '12px' }}>
+          <div style={{ fontSize: '13px', color: '#6B7280', fontWeight: 600 }}>
+            החשבוניות של הספק — אפשר לסמן כמה, אם התשלום כיסה כמה חשבוניות
+          </div>
+          <div className="rounded-xl border overflow-hidden" style={{ borderColor: '#EEEEF2' }}>
+            {rows.length === 0 && (
+              <div style={{ padding: '12px 14px', fontSize: '13px', color: '#9CA3AF' }}>אין לספק חשבוניות במערכת</div>
+            )}
+            {rows.map(r => {
+              const paidElsewhere = r.state.kind === 'paid' && !r.linkedHere
+              const sub = [
+                isoDay(r.inv.invoiceDate ?? ''),
+                r.linkedHere ? 'משויכת לתשלום הזה' : '',
+                paidElsewhere ? 'כבר מסומנת שולם' : '',
+                r.state.kind === 'pre_tracking' ? 'לפני תחילת המעקב' : '',
+              ].filter(Boolean).join(' · ')
+              if (r.linkedHere) return (
+                <div key={r.inv.id} className="flex items-center gap-3" style={{ padding: '10px 14px', minHeight: 52, borderBottom: '1px solid #F1F2F4', background: '#F0FDF4' }}>
+                  <Check className="w-4 h-4" style={{ color: STATUS.green.fg, flex: 'none' }} />
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ display: 'block', fontSize: '14px', fontWeight: 700, color: '#1F2937' }}>חשבונית {r.inv.invoiceNumber || '—'} · {fmtILS(r.inv.amount)}</span>
+                    <span style={{ display: 'block', fontSize: '12px', color: '#6B7280' }}>{sub}</span>
+                  </span>
+                  <button type="button" disabled={busy} onClick={() => void unlinkHere(r.inv.id)}
+                    style={{ ...linkBtn, color: '#6B7280', fontWeight: 500, textDecoration: 'underline' }}>ביטול השיוך</button>
+                </div>
+              )
+              const on = picked.has(r.inv.id)
+              return (
+                <button key={r.inv.id} type="button" onClick={() => toggle(r.inv.id)} aria-pressed={on}
+                  disabled={paidElsewhere}
+                  title={paidElsewhere ? 'החשבונית כבר מסומנת שולם — כדי לשייך אותה לתשלום הזה, בטלי קודם את הסימון שלה' : undefined}
+                  className="w-full flex items-center gap-3 text-right"
+                  style={{ padding: '10px 14px', minHeight: 52, background: on ? 'var(--brand-active-bg)' : 'white', border: 'none', borderBottom: '1px solid #F1F2F4', cursor: paidElsewhere ? 'not-allowed' : 'pointer', fontFamily: 'inherit', opacity: paidElsewhere ? 0.5 : 1 }}>
+                  <span style={{ width: 20, height: 20, borderRadius: 5, border: `2px solid ${on ? 'var(--brand-primary)' : '#D1D5DB'}`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+                    {on && <Check className="w-3 h-3" style={{ color: 'var(--brand-primary)' }} />}
+                  </span>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span style={{ display: 'block', fontSize: '14px', fontWeight: 700, color: '#1F2937' }}>חשבונית {r.inv.invoiceNumber || '—'} · {fmtILS(r.inv.amount)}</span>
+                    <span style={{ display: 'block', fontSize: '12px', color: '#6B7280' }}>{sub}</span>
+                  </span>
+                  {r.same && <span style={{ ...chip, background: STATUS.green.bg, color: STATUS.green.fg }}>אותו סכום</span>}
+                </button>
+              )
+            })}
+          </div>
+          <div style={{ fontSize: '13px', color: diff === 0 ? STATUS.green.fg : '#92400E', fontWeight: 600 }}>
+            {total === 0 ? `סכום התשלום ${fmtILS(payment.amount)} — עוד לא נבחרה חשבונית`
+              : diff === 0 ? `החשבוניות שנבחרו מסתכמות בדיוק בסכום התשלום`
+              : diff > 0 ? `נבחרו ${fmtILS(total)} — נשארו ${fmtILS(diff)} מהתשלום בלי חשבונית`
+              : `נבחרו ${fmtILS(total)} — ${fmtILS(-diff)} יותר מסכום התשלום (תשלום חלקי?)`}
+          </div>
+          {err && <p style={{ color: STATUS.red.fg, fontSize: '13px', margin: 0 }}>{err}</p>}
+        </div>
+        <div className="flex items-center justify-end gap-2 border-t" style={{ padding: '12px 20px', borderColor: '#EEEEF2' }}>
+          <button type="button" onClick={onClose}
+            style={{ minHeight: 44, padding: '0 18px', borderRadius: 10, border: '1.5px solid #DEDFE5', background: 'white', color: '#6B7280', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>סגירה</button>
+          <button type="button" onClick={() => void save()} disabled={busy || picked.size === 0}
+            style={{ minHeight: 44, padding: '0 20px', borderRadius: 10, border: 'none', background: 'var(--brand-primary)', color: 'white', fontWeight: 700, cursor: busy || picked.size === 0 ? 'default' : 'pointer', fontFamily: 'inherit', opacity: busy || picked.size === 0 ? 0.5 : 1 }}>
+            {picked.size > 1 ? `שיוך ל-${picked.size} חשבוניות` : 'שיוך'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** The payment's own cell: which invoices it paid, and "שייכי" to tie it to more. */
+export function PaymentInvoicesCell({ payment, invoices, marks, compact = false }: {
+  payment: Payment | undefined; invoices: Invoice[]; marks: PaidMarks; compact?: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  if (!payment || payment.status === 'cancelled') return <span style={{ fontSize: '12px', color: '#D1D5DB' }}>—</span>
+  const pid = String(payment.id)
+  const mine = marks.links.filter(l => l.payment_id === pid)
+  const numbers = mine.map(l => invoices.find(i => i.id === l.invoice_id)?.invoiceNumber || '—')
+  const auto = mine.length > 0 && mine.every(l => l.matched_by === 'auto')
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }} onClick={e => e.stopPropagation()}>
+      {mine.length > 0 ? (
+        <span title={auto ? 'נסגר בריצה השבועית' : undefined}
+          style={{ ...chip, background: STATUS.green.bg, color: STATUS.green.fg }}>
+          {mine.length === 1 ? `חשבונית ${numbers[0]}` : `${mine.length} חשבוניות`}{auto ? ' · אוטומטי' : ''}
+        </span>
+      ) : (!compact && <span style={{ fontSize: '12px', color: '#6B7280' }}>לא שויך</span>)}
+      <button type="button" style={linkBtn} onClick={() => setOpen(true)}>
+        {mine.length ? 'עריכה' : 'שייכי לחשבונית'}
+      </button>
+      {open && <LinkPaymentDialog payment={payment} invoices={invoices} marks={marks} onClose={() => setOpen(false)} />}
+    </div>
   )
 }
