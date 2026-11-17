@@ -5,6 +5,7 @@ import { Button } from '../ui/Button'
 import { useMatchingJob } from '../../hooks/useMatchingJob'
 import { usePaidMarks } from '../../hooks/usePaidMarks'
 import { useInvoices } from '../../hooks/useInvoices'
+import { useSuppliers } from '../../hooks/useSuppliers'
 import { useNoteMatching } from '../orders/useNoteMatching'
 import {
   openPaymentWork, explainDelivery, isOpenDelivery,
@@ -83,6 +84,11 @@ export default function MatchingCenter({ onNavigate, initialTab, onTabChange }: 
   const marks = usePaidMarks()
   const { data: invoices } = useInvoices()
   const dn = useNoteMatching()
+  const { data: suppliers } = useSuppliers()
+  // A supplier בהסדר תשלום is settled by the arrangement: its invoices already
+  // read as paid and its balance is 0, so its unlinked invoices and payments are
+  // not "open" work here (owner decision 17.11). Delivery notes still are.
+  const arrangement = useMemo(() => new Set((suppliers as { id: string; paymentArrangement?: boolean }[]).filter(s => s.paymentArrangement).map(s => String(s.id))), [suppliers])
   const [tab, setTabState] = useState<Tab>(() => (initialTab === 'invoices' || initialTab === 'deliveries' ? initialTab : 'payments'))
   const setTab = (t: Tab) => { setTabState(t); onTabChange?.(t) }
   const [reasonFilter, setReasonFilter] = useState<OpenReasonKind | null>(null)
@@ -96,9 +102,10 @@ export default function MatchingCenter({ onNavigate, initialTab, onTabChange }: 
   const payById = useMemo(() => new Map(marks.payments.map(p => [String(p.id), p])), [marks.payments])
   const noteById = useMemo(() => new Map(dn.notes.map(n => [n.id, n])), [dn.notes])
 
-  const items = useMemo(() => {
+  const { lists: items, hidden: arrangementHidden } = useMemo(() => {
     const out: Record<Tab, Item[]> = { payments: [], invoices: [], deliveries: [] }
-    if (!startDate) return out
+    if (!startDate) return { lists: out, hidden: { payments: 0, invoices: 0, deliveries: 0 } as Record<Tab, number> }
+    const hidden: Record<Tab, number> = { payments: 0, invoices: 0, deliveries: 0 }
     const work = openPaymentWork({
       payments: marks.payments.map(paymentAsRow), invoices: invoices.map(invoiceAsRow),
       links: marks.links, rejects: job.rejects, startDate, autoOn: job.autoOn,
@@ -106,11 +113,13 @@ export default function MatchingCenter({ onNavigate, initialTab, onTabChange }: 
     for (const w of work.payments) {
       const p = payById.get(String(w.row.id))
       if (!p) continue
+      if (arrangement.has(String(w.row.supplier_id ?? ''))) { hidden.payments++; continue }
       out.payments.push({ id: p.id, kind: 'payments', title: p.supplier || 'ללא ספק', sub: [p.type, p.ref].filter(Boolean).join(' · '), date: p.date, amount: p.amount, reason: w.reason })
     }
     for (const w of work.invoices) {
       const i = invById.get(String(w.row.id))
       if (!i) continue
+      if (arrangement.has(String(i.supplierId ?? ''))) { hidden.invoices++; continue }
       out.invoices.push({ id: i.id, kind: 'invoices', title: i.supplier, sub: `חשבונית ${i.invoiceNumber || '—'}`, date: i.invoiceDate ?? '', amount: Number(i.amount) || 0, reason: w.reason })
     }
     // EVERY note goes to the rule (as the job sees them: a shell's invoice_id
@@ -128,8 +137,8 @@ export default function MatchingCenter({ onNavigate, initialTab, onTabChange }: 
       })
     }
     for (const k of Object.keys(out) as Tab[]) out[k].sort((a, b) => (b.date || '').localeCompare(a.date || ''))
-    return out
-  }, [startDate, marks.payments, marks.links, invoices, job.rejects, job.autoOn, payById, invById, dn.notes, dn.invoices, dn.dnLinks, noteById])
+    return { lists: out, hidden }
+  }, [arrangement, startDate, marks.payments, marks.links, invoices, job.rejects, job.autoOn, payById, invById, dn.notes, dn.invoices, dn.dnLinks, noteById])
 
   const list = items[tab]
   // While the switch is off nothing "closes next run" — it is just a clear match.
@@ -220,6 +229,11 @@ export default function MatchingCenter({ onNavigate, initialTab, onTabChange }: 
           </p>
         ) : (<>
           <p className="text-sm text-gray-500 mb-3">מתאריך {isoDay(startDate)}. כל פריט עם הסיבה שבגללה לא נסגר.</p>
+          {arrangementHidden[tab] > 0 && (
+            <p className="text-xs text-gray-500 mb-3" data-testid="arrangement-hidden">
+              {arrangementHidden[tab] === 1 ? 'פריט אחד' : `${arrangementHidden[tab]} פריטים`} של ספקים בהסדר תשלום לא מוצגים — ההסדר סוגר אותם.
+            </p>
+          )}
           <div role="tablist" className="flex gap-2 flex-wrap mb-3">
             {tabs.map(([k, label]) => (
               <button key={k} type="button" role="tab" aria-selected={tab === k}
