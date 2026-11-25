@@ -19,6 +19,7 @@ import { useOrders } from '../hooks/useOrders'
 import OrderForm from './pipeline/OrderForm'
 import GoodsIntake from './pipeline/GoodsIntake'
 import ArrivalChoice from './pipeline/ArrivalChoice'
+import { ArrivalError } from './pipeline/ArrivalError'
 import { useArrival } from '../hooks/useArrival'
 import { usePayments } from '../hooks/usePayments'
 import { useDeliveryNotes } from '../hooks/useDeliveryNotes'
@@ -746,10 +747,12 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
       )}
 
 
+      {!arrival.pending && <ArrivalError message={arrival.error} onClose={arrival.clearError} />}
       {arrival.pending && (
         <ArrivalChoice
           supplierName={supplier.name}
           candidates={arrival.pending.candidates}
+          error={arrival.error}
           onClose={arrival.dismiss}
           onPick={arrival.pick}
           onNew={arrival.fresh}

@@ -16,7 +16,17 @@ export function useDeliveryNotes() {
     try {
       const { data: rows, error: err } = await supabase.from('delivery_notes_v').select('*')
       if (!err && rows && rows.length > 0) {
-        setData(rows.map(r => ({
+        setData(rows.map(r => {
+          // The door the row came through — ONE derivation, which `source` below
+          // is read off. They were derived separately and disagreed on exactly
+          // the case the comment on `source` describes: an older camera row with
+          // no `intake_source` and a `capture-…` message id was `photo` here and
+          // "arrived by email" there.
+          const intakeSource = r.intake_source
+            ?? (String(r.gmail_message_id ?? '').startsWith('capture-')
+              ? 'photo'
+              : r.gmail_message_id ? 'email' : 'manual')
+          return {
           ...r,
           supplierId:      r.supplier_id ?? '',
           supplierName:    r.supplier_name ?? '',
@@ -46,8 +56,7 @@ export function useDeliveryNotes() {
           // id when no door was recorded — the camera path issues itself a
           // `capture-…` id, so guessing filed every photographed delivery under
           // "arrived by email".
-          source:          (r.intake_source ?? (r.gmail_message_id ? 'email' : 'manual')) === 'email'
-            ? 'email' : 'manual',
+          source:          intakeSource === 'email' ? 'email' : 'manual',
           lineItems:       r.line_items ?? '',
           noteNumber:      r.note_number ?? '',
           employeeId:      r.employee_id ?? '',
@@ -55,12 +64,10 @@ export function useDeliveryNotes() {
           // DB column carries — so a row written before the migration still reads as a
           // delivery waiting for its invoice rather than as an undefined state.
           stage:           (r.stage as PipelineStage) ?? 'awaiting_invoice',
-          intakeSource:    r.intake_source
-            ?? (String(r.gmail_message_id ?? '').startsWith('capture-')
-              ? 'photo'
-              : r.gmail_message_id ? 'email' : 'manual'),
+          intakeSource,
           // notes field doesn't exist in DB; omit it
-        })) as DeliveryNote[])
+          }
+        }) as DeliveryNote[])
         setError(null)
       } else {
         console.warn(

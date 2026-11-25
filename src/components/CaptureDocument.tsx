@@ -90,12 +90,17 @@ export default function CaptureDocument({
     if (inputRef.current) inputRef.current.value = ''
   }
 
+  // The selection is frozen while an upload is in flight: changing the type or
+  // the file mid-upload reset the screen, and the old upload's answer then
+  // landed under the new selection as if it belonged to it.
   const onPickType = (opt: TypeOption) => {
+    if (uploading) return
     setSelected(opt)
     reset()
   }
 
   const accept = (f: File) => {
+    if (uploading) return
     const isImage = f.type.startsWith('image/')
     const isPdf   = f.type === 'application/pdf'
     if (!isImage && !isPdf) {
@@ -193,13 +198,15 @@ export default function CaptureDocument({
               <button
                 key={opt.key}
                 onClick={() => onPickType(opt)}
+                disabled={uploading}
                 className="flex items-center gap-3 rounded-2xl border transition-all"
                 style={{
+                  opacity: uploading && !active ? 0.5 : 1,
                   padding: '14px 16px',
                   borderColor: active ? ACCENT : '#EEEEF2',
                   background: active ? ACCENT_BG : '#FFFFFF',
                   color: active ? ACCENT : '#374151',
-                  cursor: 'pointer',
+                  cursor: uploading ? 'not-allowed' : 'pointer',
                   fontWeight: active ? 600 : 500,
                 }}
               >
@@ -265,8 +272,9 @@ export default function CaptureDocument({
               )}
               <button
                 onClick={reset}
+                disabled={uploading}
                 className="absolute flex items-center justify-center rounded-full"
-                style={{ top: '10px', left: '10px', width: '34px', height: '34px', background: 'rgba(0,0,0,0.6)', color: 'white', border: 'none', cursor: 'pointer' }}
+                style={{ top: '10px', left: '10px', width: '34px', height: '34px', background: 'rgba(0,0,0,0.6)', color: 'white', border: 'none', cursor: uploading ? 'not-allowed' : 'pointer', opacity: uploading ? 0.5 : 1 }}
                 title="הסרה"
               >
                 <X className="w-4 h-4" />

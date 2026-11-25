@@ -15,13 +15,15 @@ import { intakeShort, type IntakeSource } from '../../lib/intakeSource'
 // the two errors, because a duplicate is visible and a merge is not.
 
 export default function ArrivalChoice({
-  supplierName, candidates, onPick, onNew, onClose,
+  supplierName, candidates, onPick, onNew, onClose, error = null,
 }: {
   supplierName: string
   candidates: ArrivalCandidate[]
   onPick: (id: string) => Promise<void>
   onNew: () => Promise<void>
   onClose: () => void
+  /** Why the last attempt failed — the dialog stays open so she can retry. */
+  error?: string | null
 }) {
   const [busy, setBusy] = useState(false)
   // Say what was actually found. A row an order opened is "the order", not "a
@@ -98,6 +100,12 @@ export default function ArrivalChoice({
             ))}
           </div>
         </div>
+
+        {error && (
+          <div role="alert" className="mx-5 mb-3" style={{ background: '#FEF2F2', color: '#991B1B', border: '1px solid #FECACA', padding: '8px 12px', fontSize: '13px' }}>
+            {error}
+          </div>
+        )}
 
         <div className="px-5 pb-5 flex items-center gap-2 flex-wrap">
           <button

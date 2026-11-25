@@ -8,6 +8,7 @@ import OrderForm from '../pipeline/OrderForm'
 import { useOrders, upcomingOrders } from '../../hooks/useOrders'
 import { useArrival } from '../../hooks/useArrival'
 import ArrivalChoice from '../pipeline/ArrivalChoice'
+import { ArrivalError } from '../pipeline/ArrivalError'
 import DeliveryPage from '../pipeline/DeliveryPage'
 import SupplierPicker from '../pipeline/SupplierPicker'
 import { useIsWide } from '../../hooks/useIsWide'
@@ -468,10 +469,12 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
       )}
 
 
+      {!arrival.pending && <ArrivalError message={arrival.error} onClose={arrival.clearError} />}
       {arrival.pending && (
         <ArrivalChoice
           supplierName={orders.find(o => o.id === arrival.pending!.orderId)?.supplierName ?? ''}
           candidates={arrival.pending.candidates}
+          error={arrival.error}
           onClose={arrival.dismiss}
           onPick={arrival.pick}
           onNew={arrival.fresh}

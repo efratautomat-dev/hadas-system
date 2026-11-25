@@ -162,9 +162,13 @@ interface FormModalProps {
   suppliers: { id: string; name: string; status: string; balance: number }[]
   invoices: { id: string; supplierId: string; invoiceNumber?: string; amount?: number; date?: string }[]
   employees: Employee[]
+  /** The save is in flight — the button is held. */
+  saving?: boolean
+  /** Why the last save failed; the form stays open with what was typed. */
+  saveError?: string | null
 }
 
-export function FormModal({ form, setForm, isEdit, onSave, onClose, suppliers, invoices, employees }: FormModalProps) {
+export function FormModal({ form, setForm, isEdit, onSave, onClose, suppliers, invoices, employees, saving = false, saveError = null }: FormModalProps) {
   const hidePrices = useHidePrices()
   const supplierInvoices = invoices.filter(inv => inv.supplierId === form.supplierId)
   const selectedSupplier = suppliers.find(s => s.id === form.supplierId)
@@ -304,12 +308,18 @@ export function FormModal({ form, setForm, isEdit, onSave, onClose, suppliers, i
           </div>
         </div>
 
+        {saveError && (
+          <div className="mx-6 mb-2 rounded-xl p-3 text-sm text-right" role="alert" style={{ background: '#FEF2F2', color: '#991B1B', border: '1px solid #FECACA' }}>
+            {saveError}
+          </div>
+        )}
+
         {/* Footer */}
         <div className="px-6 py-4 border-t flex items-center justify-between" style={{ borderColor: '#E2E4E9' }}>
           <Button variant="outline" onClick={onClose}>
             ביטול
           </Button>
-          <Button variant="primary" onClick={onSave} disabled={!canSave}>
+          <Button variant="primary" onClick={onSave} disabled={!canSave || saving}>
             {isEdit ? 'שמור שינויים' : 'הוסף חזרה'}
           </Button>
         </div>
@@ -339,6 +349,8 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
   const [filterStatus, setFilterStatus] = useState<'all' | 'new' | 'closed'>('all')
   const [filterEmployee, setFilterEmployee] = useState('all')
   const [showForm, setShowForm] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [editId, setEditId] = useState<string | null>(null)
   const [form, setForm] = useState<FormState>(emptyForm())
   // The notes panel follows the return being written: the supplier on the form
@@ -375,6 +387,7 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
   const countOpen   = manualReturns.filter(r => returnStatusInternal(r) === 'new').length
 
   function openAdd() {
+    setSaveError(null)
     setEditId(null)
     setForm(emptyForm())
     setShowForm(true)
@@ -383,6 +396,7 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
   function openEdit(id: string) {
     const r = returns.find(ret => ret.id === id)
     if (!r) return
+    setSaveError(null)
     setEditId(id)
     setForm({
       supplierId: r.supplierId,
@@ -420,8 +434,14 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
     const emp = employees.find(e => e.id === form.employeeId)
     const createdByName = emp?.name ?? ''
 
-    setShowForm(false)
-    setEditId(null)
+    if (saving) return
+    setSaving(true)
+    setSaveError(null)
+    // The form closes only once the write succeeded — closing first lost what
+    // was typed whenever the server refused.
+    const done = () => { setShowForm(false); setEditId(null) }
+    const failed = (err: unknown) =>
+      setSaveError(`החזרה לא נשמרה: ${err instanceof Error ? err.message : String(err)}`)
 
     if (editId) {
       const body = {
@@ -439,8 +459,11 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
       }
       try {
         await updateReturn(editId, body)
-      } catch {
-        // hook sets error state
+        done()
+      } catch (err) {
+        failed(err)
+      } finally {
+        setSaving(false)
       }
     } else {
       const entry = {
@@ -473,10 +496,13 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
       }
       try {
         await createReturn(entry)
+        done()
         setJustSaved(pdfSnapshot)
         setTimeout(() => setJustSaved(null), 9000)
-      } catch {
-        // hook sets error state
+      } catch (err) {
+        failed(err)
+      } finally {
+        setSaving(false)
       }
     }
   }
@@ -891,10 +917,12 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
           setForm={setForm}
           isEdit={editId !== null}
           onSave={handleSave}
-          onClose={() => { setShowForm(false); setEditId(null) }}
+          onClose={() => { setShowForm(false); setEditId(null); setSaveError(null) }}
           suppliers={suppliersData}
           invoices={invoicesData}
           employees={employees}
+          saving={saving}
+          saveError={saveError}
         />
       )}
 

@@ -150,6 +150,10 @@ export async function captureDocument(input: {
     const d = data as { error?: string; code?: string; details?: string }
     throw new CaptureError(d.error ?? `השרת לא ענה (HTTP ${res.status}).`, d.code, d.details)
   }
+  // Capture writes rows (invoice / delivery note / return / statement, maybe a
+  // supplier, maybe an alert) without going through call(), so it has to announce
+  // them itself — otherwise every other screen shows the capture only on reload.
+  notify(resourcesFor('/ingest'))
   return data as CaptureResult
 }
 

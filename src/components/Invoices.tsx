@@ -371,7 +371,37 @@ function withAmounts(inv: Invoice, edited: EditedAmount | null = null): Invoice 
   return { ...next, ...applyCreditSign(next, credit) }
 }
 
-export function InvoiceDetail({
+/** What "שמור" hands the parent: the id plus ONLY the fields she changed. */
+export type InvoiceChanges = Partial<Invoice> & { id: string }
+
+/**
+ * The fields of `form` that differ from the row as it was when the screen opened.
+ *
+ * Whole-form saves wrote back every field — including the raw snake_case row
+ * riding along in the spread — so a flag or status changed elsewhere since the
+ * screen opened (is_duplicate cleared from the duplicate popup, has_error, the
+ * accountant transfer) was silently put back. Diffing against the snapshot taken
+ * at open time sends exactly what she touched, and nothing the server owns.
+ */
+function changedFields(original: Invoice, form: Invoice): InvoiceChanges {
+  const out: Record<string, unknown> = { id: original.id }
+  const before = original as unknown as Record<string, unknown>
+  const after  = form as unknown as Record<string, unknown>
+  for (const k of Object.keys(after)) {
+    if (k === 'id') continue
+    if (after[k] !== before[k]) out[k] = after[k]
+  }
+  return out as InvoiceChanges
+}
+
+// Keyed on the invoice id, so moving from one invoice to another (a note-source
+// link, a ledger row) always starts from a fresh screen. Without the key the form
+// kept the FIRST invoice's fields, and saving its note wrote A's text onto B.
+export function InvoiceDetail(props: Parameters<typeof InvoiceDetailScreen>[0]) {
+  return <InvoiceDetailScreen key={props.invoice.id} {...props} />
+}
+
+function InvoiceDetailScreen({
   invoice, onBack, onSave, onSaveNotes, onOpenSupplier, onDelete,
   needsReviewConfirm = false, onMarkReviewed,
   pipelineStage, onOpenPipeline, onOpenPipelineView, onSaveLineItems, employee = false,
@@ -383,7 +413,10 @@ export function InvoiceDetail({
    * notes — exactly the routes `employeeMayAccess` already allows.
    */
   employee?: boolean
-  invoice: Invoice; /** No longer displayed (05.11: no status labels). */ derivedStatus?: string; onBack: () => void; onSave: (inv: Invoice) => void
+  invoice: Invoice; /** No longer displayed (05.11: no status labels). */ derivedStatus?: string; onBack: () => void
+  /** Persist the changes. A rejection keeps the screen open with the edits and
+   *  an error; the parent closes the screen once the write has landed. */
+  onSave: (changes: InvoiceChanges) => void | Promise<void>
   /** Save ONLY the note, without leaving the screen. `onSave` navigates away —
    *  correct for "שמור", wrong for jotting a line and carrying on reading. */
   onSaveNotes?: (id: string, notes: string) => Promise<void>
@@ -420,6 +453,11 @@ export function InvoiceDetail({
   // with only a total. completeAmounts fills ONLY the holes here — anything the
   // document did print is left exactly as it was read.
   const [form, setForm] = useState<Invoice>(() => withAmounts(invoice))
+  // The row as it was when the screen opened — what "שמור" diffs against. Not the
+  // live prop: a background reload must not make someone else's change look like hers.
+  const [original] = useState<Invoice>(invoice)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [reviewing, setReviewing] = useState(false)
   const [noteState, setNoteState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
@@ -462,7 +500,24 @@ export function InvoiceDetail({
     const next = convertInvoice(form, credit)
     setForm(next)
     setConfirmCredit(false)
-    onSave(next)
+    void save(next)
+  }
+
+  // Save what changed, and stay open — edits intact, error shown — if it fails.
+  // Nothing changed = nothing to write; just leave.
+  const save = async (current: Invoice) => {
+    if (saving) return
+    const changes = changedFields(original, current)
+    if (Object.keys(changes).length === 1) { onBack(); return }
+    setSaving(true)
+    setSaveError(null)
+    try {
+      await onSave(changes)
+    } catch (e) {
+      setSaveError(`השמירה נכשלה — השינויים לא נשמרו. ${e instanceof Error ? e.message : ''}`)
+    } finally {
+      setSaving(false)
+    }
   }
 
   // Mark this low-confidence invoice as human-reviewed. Update local form.status
@@ -942,6 +997,15 @@ export function InvoiceDetail({
   return (
     <div dir="rtl" style={{ maxWidth: isWide ? '100%' : '800px', margin: '0 auto' }}>
 
+      {saveError && (
+        <div role="alert" style={{
+          background: STATUS.red.bg, border: `1.5px solid ${STATUS.red.fg}`, borderRadius: '12px',
+          padding: '10px 16px', marginBottom: '16px', fontSize: '14px', color: STATUS.red.fg,
+        }}>
+          {saveError}
+        </div>
+      )}
+
       {/* Low-confidence review banner — prominent, at the very top. Clears the
           red list border once the manager confirms the invoice was checked. */}
       {needsReviewConfirm && !employee && (
@@ -976,7 +1040,7 @@ export function InvoiceDetail({
         marginBottom: '20px',
       }}>
         <div style={{ display: employee ? 'none' : 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          <Button variant="primary" onClick={() => onSave(form)}>
+          <Button variant="primary" onClick={() => save(form)} disabled={saving}>
             <Save size={16} />
             שמור
           </Button>
@@ -1202,6 +1266,8 @@ export interface DuplicateResolution {
   invoiceNumber: string
   supplierId: string
   ids: string[]
+  /** Both rows of the pair, for alertRefersToInvoice (ids AND Gmail message id). */
+  invoices: Invoice[]
   fromAlert: boolean
 }
 
@@ -1251,6 +1317,11 @@ function InvoicesScreen({
   const [deleteTarget, setDeleteTarget] = useState<'invoice' | 'pair' | null>(null)
   // Source-document preview shown INSIDE the duplicate popup (in-app modal, not a new tab).
   const [dupDocPreview, setDupDocPreview] = useState<{ url: string; previewSrc?: string } | null>(null)
+  // A pair decision in flight (blocks a second click) and its failure. The modal
+  // stays open until the write lands: closing first and swallowing the error is
+  // how a failed decision used to vanish with the alerts already marked resolved.
+  const [dupBusy, setDupBusy] = useState(false)
+  const [dupError, setDupError] = useState<string | null>(null)
 
   useEffect(() => {
     setInvoices(serverInvoices)
@@ -1365,6 +1436,7 @@ function InvoicesScreen({
     if (!pair) return
     setDupModal({ invoice: inv, pair })
     setDeleteTarget(null)
+    setDupError(null)
   // getDupPair closes over invoices, so listing invoices is enough
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialDuplicateInvoiceId, invoices])
@@ -1375,6 +1447,7 @@ function InvoicesScreen({
     if (!pair) return
     setDupModal({ invoice: inv, pair })
     setDeleteTarget(null)
+    setDupError(null)
   }
 
   // Open the ACTUAL source document (PDF/image) for one invoice of the pair in the
@@ -1396,7 +1469,9 @@ function InvoicesScreen({
   // instead of leaving the user stranded on the invoices list. When the modal
   // was opened by the user browsing invoices, just close it and stay put.
   const closeDupModal = () => {
+    if (dupBusy) return
     setDupModal(null)
+    setDupError(null)
     setDeleteTarget(null)
     if (initialDuplicateInvoiceId) onDuplicateDismissed?.()
   }
@@ -1407,6 +1482,7 @@ function InvoicesScreen({
     invoiceNumber: saved.invoice.invoiceNumber || saved.pair.invoiceNumber || '',
     supplierId:    saved.invoice.supplierId || saved.pair.supplierId || '',
     ids:           [saved.invoice.id, saved.pair.id],
+    invoices:      [saved.invoice, saved.pair],
     // We only auto-navigate back when the modal was deep-linked from an alert.
     fromAlert:     !!initialDuplicateInvoiceId,
   })
@@ -1421,33 +1497,50 @@ function InvoicesScreen({
   //      row directly via the Supabase client. This requires the manager
   //      invoices-DELETE RLS policy (migration *_invoices_manager_delete_rls.sql);
   //      without it the row can't be removed from the browser.
-  // BOTH paired alerts are resolved regardless (alert writes use the anon client +
-  // manager RLS, which work even when hadas-api is down).
+  // The paired alerts are resolved ONLY once the row is actually gone — resolving
+  // them after a failed delete left a live duplicate with no alert pointing at it.
   const handleDeleteDuplicate = async () => {
-    if (!dupModal || !deleteTarget) return
+    if (!dupModal || !deleteTarget || dupBusy) return
     const saved  = dupModal
     const victim = deleteTarget === 'pair' ? saved.pair : saved.invoice
+    setDupBusy(true)
+    setDupError(null)
+    let deleted = false
+    let reason  = ''
+    try {
+      await removeInvoice(victim.id)
+      deleted = true
+    } catch (e) {
+      console.warn('[dup delete] hadas-api delete unavailable, trying direct delete:', e)
+      reason = e instanceof Error ? e.message : String(e)
+      // `.select()` so a delete that RLS silently filtered to zero rows counts as
+      // a failure — supabase-js reports that as success with an empty list.
+      const { data, error } = await supabase.from('invoices').delete().eq('id', victim.id).select('id')
+      if (error) {
+        console.warn('[dup delete] direct delete failed (needs invoices-delete RLS policy):', error.message)
+        reason = error.message
+      } else if (data && data.length > 0) {
+        deleted = true
+      }
+    }
+    setDupBusy(false)
+    if (!deleted) {
+      setDupError(`המחיקה נכשלה — שתי החשבוניות נשארו במקומן.${reason ? ` (${reason})` : ''}`)
+      return
+    }
+    setInvoices(prev => prev.filter(i => i.id !== victim.id))
     setDupModal(null)
     setDeleteTarget(null)
     setDupDocPreview(null)
-    // Optimistic local removal so the UI reflects the choice immediately.
-    setInvoices(prev => prev.filter(i => i.id !== victim.id))
-    try {
-      await removeInvoice(victim.id)
-    } catch (e) {
-      console.warn('[dup delete] hadas-api delete unavailable, trying direct delete:', e)
-      const { error } = await supabase.from('invoices').delete().eq('id', victim.id)
-      if (error) console.warn('[dup delete] direct delete failed (needs invoices-delete RLS policy):', error.message)
-    }
-    // Always resolve BOTH paired alerts — the alerts-domain outcome the super-rule
-    // requires, independent of the invoice row delete.
+    // Resolve BOTH paired alerts — the alerts-domain outcome the super-rule requires.
     onDuplicateResolved?.(resolutionInfo(saved))
   }
 
   const handleApproveAll = async () => {
-    if (!dupModal) return
+    if (!dupModal || dupBusy) return
     const saved = dupModal
-    setDupModal(null)
+    setDupBusy(true)
+    setDupError(null)
     // isDuplicate, not duplicateFlag: duplicateFlag is derived on read and the API
     // has no column for it, so this used to send an empty update, get a 400, and
     // leave both rows flagged with the alerts still open.
@@ -1456,10 +1549,15 @@ function InvoicesScreen({
         updateInvoice(saved.invoice.id, { isDuplicate: false }),
         updateInvoice(saved.pair.id,    { isDuplicate: false }),
       ])
-      onDuplicateResolved?.(resolutionInfo(saved))
-    } catch {
-      // hook sets error state
+    } catch (e) {
+      // Shown in the modal, which stays open; the alerts stay open with it.
+      setDupError(`האישור נכשל — הכפילות לא סומנה כתקינה. (${e instanceof Error ? e.message : String(e)})`)
+      return
+    } finally {
+      setDupBusy(false)
     }
+    setDupModal(null)
+    onDuplicateResolved?.(resolutionInfo(saved))
   }
 
   if (selected) {
@@ -1503,13 +1601,11 @@ function InvoicesScreen({
             // hook sets error state
           }
         }}
-        onSave={async (updated) => {
+        // Close only once the write has landed. A rejection propagates to the
+        // detail screen, which stays open with the edits and says it did not save.
+        onSave={async (changes) => {
+          await updateInvoice(changes.id, changes)
           closeInvoice()
-          try {
-            await updateInvoice(updated.id, updated)
-          } catch {
-            // hook sets error state
-          }
         }}
         // Notes save in place — no closeInvoice(), and the error is rethrown so
         // the note box can show that it did not save.
@@ -2068,6 +2164,12 @@ function InvoicesScreen({
               })}
             </div>
 
+            {dupError && (
+              <p role="alert" style={{ margin: '0 24px 12px', padding: '10px 12px', borderRadius: '10px', background: '#FEF2F2', border: '1px solid #FECACA', color: '#991B1B', fontSize: '13px', textAlign: 'right' }}>
+                {dupError}
+              </p>
+            )}
+
             {/* Delete confirmation — names WHICH side is being deleted */}
             {deleteTarget && (
               <div style={{ margin: '0 24px 16px', padding: '16px', borderRadius: '12px', background: '#FEF2F2', border: '1px solid #FECACA' }}>
@@ -2075,10 +2177,10 @@ function InvoicesScreen({
                   למחוק את {deleteTarget === 'invoice' ? 'החשבונית הזו' : 'הכפילות האפשרית'}? פעולה זו בלתי הפיכה ותמחק גם את הקובץ מ-Drive.
                 </p>
                 <div style={{ display: 'flex', gap: '8px' }}>
-                  <Button variant="danger" size="sm" className="flex-1" onClick={handleDeleteDuplicate}>
+                  <Button variant="danger" size="sm" className="flex-1" onClick={handleDeleteDuplicate} disabled={dupBusy}>
                     כן, מחק
                   </Button>
-                  <Button variant="ghost" size="sm" className="flex-1" onClick={() => setDeleteTarget(null)}>
+                  <Button variant="ghost" size="sm" className="flex-1" onClick={() => setDeleteTarget(null)} disabled={dupBusy}>
                     ביטול
                   </Button>
                 </div>
@@ -2091,7 +2193,7 @@ function InvoicesScreen({
                 <p style={{ fontSize: '12px', color: '#9CA3AF', textAlign: 'right', margin: '0 0 10px' }}>
                   השווה בעזרת 👁, ובחר איזו חשבונית למחוק — או השאר את שתיהן.
                 </p>
-                <Button variant="primary" className="w-full" onClick={handleApproveAll}>
+                <Button variant="primary" className="w-full" onClick={handleApproveAll} disabled={dupBusy}>
                   התעלם – שתיהן תקינות
                 </Button>
               </div>

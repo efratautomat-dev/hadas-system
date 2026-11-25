@@ -194,6 +194,9 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     setNavStack(next)
     history.pushState({ stack: next }, '')
     setMobileMenuOpen(false)
+    // The "new supplier from alert" prefill belongs to the trip it was made for.
+    // Left set, it reopened the add form on the NEXT visit to suppliers.
+    if (entry.page !== 'suppliers') setAlertForSupplier(null)
   }
   // The same place, another view of it (a tab): rewrite the current entry, no
   // new history step — Back skips tabs but lands on the last one used.
@@ -234,6 +237,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
       stackRef.current = stack
       setNavStack(stack)
       setMobileMenuOpen(false)
+      if (stack[stack.length - 1]?.page !== 'suppliers') setAlertForSupplier(null)
     }
     window.addEventListener('popstate', onPop)
     history.replaceState({ stack: stackRef.current }, '')  // seed entry 0 so first Back has state
@@ -259,9 +263,14 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     for (const a of alerts) {
       const t = a.type as string
       if (t !== 'duplicate_invoice' && t !== 'invoice_duplicate') continue
+      if (a.status === 'resolved') continue
       const p = (a.payload ?? {}) as Record<string, unknown>
-      const refId = (p.existingInvoiceId as string | undefined) ?? (p.invoiceId as string | undefined)
-      const matchesId   = !!refId && info.ids.includes(refId)
+      // By invoice id only (invoiceId, existingInvoiceId, duplicateInvoiceId,
+      // relatedId). NOT by Gmail message id, which alertRefersToInvoice also
+      // accepts: one email can carry two invoices, each with its own duplicate
+      // alert, and settling one pair must not close the other undecided.
+      const ids = [p.invoiceId, p.existingInvoiceId, p.duplicateInvoiceId, a.relatedId]
+      const matchesId   = info.invoices.some(inv => !!inv.id && ids.includes(inv.id))
       const matchesPair = !!info.invoiceNumber &&
         p.invoiceNumber === info.invoiceNumber && p.supplierId === info.supplierId
       if (matchesId || matchesPair) markResolved(a.id)
@@ -429,12 +438,16 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
         onOpenStatement={tierAllows('reconciliation') ? (id) => pushNav({ page: 'reconciliation', statementViewId: id }) : undefined}
         prefillForAlert={alertForSupplier}
         onAlertSupplierCreated={async (supplierId, alertId, _payload) => {
+          setAlertForSupplier(null)
           try {
             await api.post('/payments/from-alert', { alertId, supplierId })
           } catch (e) {
+            // The alert stays OPEN: resolving it here hid a payment that was never
+            // recorded. The supplier itself was created, so she retries from the alert.
             console.error('from-alert failed:', e)
+            alert(`הספק נוצר, אך התשלום מההתראה לא נרשם — ההתראה נשארה פתוחה. ${e instanceof Error ? e.message : ''}`)
+            return
           }
-          setAlertForSupplier(null)
           markResolved(alertId)
         }}
         onCancelAlertPrefill={() => setAlertForSupplier(null)}
