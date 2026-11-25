@@ -69,6 +69,16 @@ export const BACKUP_TABLES: BackupTableSpec[] = [
   // otherwise have been absent from every backup.
   { table: "note_handled",           orderBy: ["source_key", "record_id"],
     label: "הערות שטופלו",        sheet: "הערות שטופלו" },
+
+  // ── Step ג (25.11.2026). Each is a person's decision or words that no other
+  // row can re-derive: a thread line, "שולם" with or without a payment, a pair
+  // she undid (without it the weekly job would re-make every one of them after a
+  // restore), and her "תואם" on a supplier.
+  { table: "record_notes",           orderBy: ["id"],    label: "שרשורי הערות",        sheet: "שרשורי הערות" },
+  { table: "invoice_payments",       orderBy: ["id"],    label: "שיוך תשלום-חשבונית",   sheet: "שיוך תשלומים" },
+  { table: "invoice_payment_rejects", orderBy: ["invoice_id", "payment_id"],
+    label: "שיוכי תשלום שבוטלו",   sheet: "שיוכים שבוטלו" },
+  { table: "statement_checks",       orderBy: ["id"],    label: "בדיקות כרטסת",        sheet: "בדיקות כרטסת" },
 ];
 
 export const BACKUP_EXCLUDED: { table: string; why: string }[] = [
@@ -112,11 +122,17 @@ export const RESTORE_ORDER: string[] = [
   "note_handled",         // references suppliers; record_id is deliberately not an FK
   "ledger_resets",
   "ledger_marks",         // supplier_id deliberately not an FK (merge_suppliers)
+  "record_notes",         // supplier_id / record_id deliberately not FKs
+  "statement_checks",     // supplier_id deliberately not an FK (merge_suppliers)
   "invoices",
   "payments",
-  "returns",
+  "invoice_payments",        // ← references invoices AND payments
+  "invoice_payment_rejects", // ← references invoices AND payments
+  "returns",              // credit_invoice_id references invoices
   "delivery_notes",
   "delivery_note_invoices", // ← references delivery_notes AND invoices
+  // orders.carried_by references orders: a rider is usually OLDER than the order
+  // carrying it, so insert every row with carried_by NULL, then set carried_by.
   "orders",
   "vendor_statements",
   "alerts",

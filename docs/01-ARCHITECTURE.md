@@ -81,7 +81,10 @@ password gate and its (deliberately limited) security posture — is in
   sets `timeout_milliseconds := 300000` — pg_net's 5-second default records a timeout
   while the function is still working, which looks exactly like a failure and is not one.
   See `supabase/functions/backup-run/README.md`.
-- ⚠️ **None of the three schedules lives in a migration.** pg_cron is configured by hand
+- The **fourth**: `matching-weekly-cron`, Sunday 04:00 UTC (06:00 Israel in winter),
+  created by `supabase/SCHEDULE-MATCHING-RUN.sql`. It calls `hadas-api` `POST /matching/run`
+  (payment↔invoice, delivery↔invoice, credit→return) with the machine key.
+- ⚠️ **None of the four schedules lives in a migration.** pg_cron is configured by hand
   in the SQL editor because the real `HADAS_API_KEY` must not be committed. A job that is
   deleted therefore leaves no trace in the repo, and an absent run cannot alert about
   itself — the backup panel's ten-day staleness colour is the only symptom the system has.
