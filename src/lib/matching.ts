@@ -27,10 +27,19 @@
 //   documentation only; they never touch a balance or VAT.
 //
 // Pure functions, no I/O. The caller supplies rows and writes the results.
-
-import { round2 } from './vat'
+//
+// ⚠️ TWINNED: `supabase/functions/_shared/matching.ts` is a byte copy of this
+// file below its header (the edge functions — the weekly job and ingest — run
+// these same rules on Deno). `scripts/check-twins.mjs` fails `npm run lint` and
+// `npm run build` on one character of drift. Change both, or neither.
 
 type Row = Record<string, unknown>
+
+// Local, deliberately: `round2` also lives in vat.ts, but this file may not
+// import anything — its Deno twin cannot reach `src/`, and an import path that
+// differs between the two copies would break the byte comparison. One line, the
+// same as vat.ts's; the twin guard keeps the two copies of THIS file honest.
+const round2 = (n: number): number => Math.round(n * 100) / 100
 
 export const MATCHING_START_KEY = 'matching_start_date'
 

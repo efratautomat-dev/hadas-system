@@ -67,6 +67,11 @@ const PAIRS = [
     what: 'the line-item text format (item — quantity · ₪unit price)',
   },
   {
+    a: 'src/lib/matching.ts',
+    b: 'supabase/functions/_shared/matching.ts',
+    what: 'the matching rules (payment↔invoice weekly job, delivery note↔invoice, credit note→return, explain* reasons)',
+  },
+  {
     a: 'src/lib/vat.ts',
     b: 'supabase/functions/_shared/vat.ts',
     what: 'Israeli VAT bands + amount completion',
