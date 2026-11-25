@@ -152,6 +152,11 @@ raising `statement_mismatch` on a gap. A statement never creates a supplier card
     `src/lib/supplierLedger.ts` is a thin wrapper adding `displayDate`; screens import that.
     Four independent copies of this rule caused the bug in `spec/06-RULES.md §9` — the guard
     is why a fifth cannot appear quietly.
+  - `src/lib/matching.ts` ↔ `supabase/functions/_shared/matching.ts` — the matching rules
+    (weekly payment↔invoice job, delivery note↔invoice, credit note→return, the `explain*`
+    reasons), **byte-identical below the header** and import-free (`round2` is inlined, as
+    in `ledgerEngine.ts`). The demo, hadas-api's `/matching/run` and invoices-ingest's
+    link-on-arrival all decide with it.
   - `src/lib/vat.ts` ↔ `supabase/functions/_shared/vat.ts` — **not** byte twins and not
     expected to be: the UI copy carries the `edited` path and display helpers, and
     `completeAmounts` has a different signature on each side. The VAT bands and hole-filling

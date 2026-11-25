@@ -17,6 +17,13 @@ import { buildLedger, statementDiff, statementVerdict, type ResetLike } from "..
 // The line-item text format, byte-locked twin of src/lib/lineItemsFormat.ts.
 // This function WRITES the format; the screens parse it back into a table.
 import { linesToText, parseLines, type ParsedLine } from "../_shared/lineItemsFormat.ts";
+// The matching rules — byte-locked twin of src/lib/matching.ts. The link made on
+// arrival here, the weekly run in hadas-api and the demo all decide with the SAME
+// functions, so a pair the screen calls "will close" is the pair that closes.
+import {
+  matchDeliveries, returnForCredit, MATCHING_START_KEY, DN_MATCH_MODE_KEY, DN_WINDOW_DAYS,
+  type DnLink, type DnMatchMode,
+} from "../_shared/matching.ts";
 
 // ─── Config ────────────────────────────────────────────────────────────────
 
@@ -2364,12 +2371,38 @@ async function handleInvoiceFile(
   // The third leg of the chain, opened by the invoice itself — see
   // `openPipelineForInvoice` below. Never for a credit note (nothing arrived) and
   // never for a duplicate (the original already carries the chain).
+  //
+  // FIRST the automatic match (`autoLinkDelivery`): when exactly one delivery of
+  // this supplier fits this invoice, the invoice belongs to IT, and opening a
+  // shell beside it would put two rows on the screen for one shipment. Only an
+  // invoice that matched nothing goes on to open a pipeline of its own.
   if (insertedId && supplierId && !isDuplicate && !ctx.isCreditNote) {
-    await openPipelineForInvoice(supabase, log, msgId, {
+    const linkedNote = await autoLinkDelivery(supabase, log, msgId, supplierId, {
+      invoiceId: String(insertedId), date: extracted.invoice_date ?? null,
+    });
+    if (!linkedNote) {
+      await openPipelineForInvoice(supabase, log, msgId, {
+        invoiceId:     String(insertedId),
+        supplierId,
+        supplierName:  supplierDisplayName || extracted.vendor_name || "",
+        invoiceDate:   extracted.invoice_date ?? null,
+      });
+    }
+  }
+
+  // A credit note is a negative invoice AND a returns row (owner, 31.10). The
+  // invoice moves the balance; the returns row is documentation — the open
+  // return it answers, closed, or a new closed one that says where it came from.
+  // Never for a duplicate: the original already found (or opened) its return.
+  if (insertedId && supplierId && !isDuplicate && ctx.isCreditNote) {
+    await autoLinkCreditToReturn(supabase, log, msgId, {
       invoiceId:     String(insertedId),
       supplierId,
-      supplierName:  supplierDisplayName || extracted.vendor_name || "",
+      invoiceNumber: extracted.invoice_number ?? "",
       invoiceDate:   extracted.invoice_date ?? null,
+      totalAmount:   Number(money.values.total_amount ?? 0),
+      storagePath:   storagePath || null,
+      from,
     });
   }
 
@@ -2471,6 +2504,379 @@ async function openPipelineForInvoice(
     // the larger loss by far.
     await log("warn", `invoice pipeline step failed: ${e instanceof Error ? e.message : String(e)}`,
       { invoiceId: inv.invoiceId }, msgId);
+  }
+}
+
+// ═══ Automatic matching on arrival ═══════════════════════════════════════════
+//
+// The owner's rules (31.10 / 05.11.2026), decided by `_shared/matching.ts` — the
+// byte twin of the file the demo and the screens use — and only WRITTEN here:
+//
+//   · nothing links before `matching_start_date`, and with no start date nothing
+//     links at all — a start date nobody chose is a decision nobody made;
+//   · a delivery note and an invoice link only when each is the other's ONLY
+//     candidate (same supplier, same amount to the agora, within DN_WINDOW_DAYS,
+//     neither side already taken). Two candidates, a partial, a combination —
+//     nothing is linked, and Settings → התאמות says why;
+//   · `dn_match_mode` decides what a new automatic link starts as: 'pending'
+//     (the default — closed, waiting for her ✓) or 'auto' (approved at link time);
+//   · a credit note lands on the one open return of the same amount, or opens a
+//     closed one of its own (`returnForCredit`).
+//
+// Every helper here is best-effort and never fails the ingest: the document is
+// already filed, and the weekly run (hadas-api `POST /matching/run`) applies the
+// same rules again. Losing a document over a link would be the larger loss.
+
+type MatchingSettings = { startDate: string | null; dnMode: DnMatchMode };
+
+/**
+ * `matching_start_date` and `dn_match_mode`, read per document — the owner moves
+ * them in Settings and a run must not act on a value she already changed. An
+ * unreadable setting means NO start date, i.e. nothing links: guessing one would
+ * link history nobody asked to have linked.
+ */
+async function loadMatchingSettings(
+  supabase: SupabaseClient, log: Logger, msgId: string,
+): Promise<MatchingSettings> {
+  const { data, error } = await supabase.from("app_settings")
+    .select("key, value").in("key", [MATCHING_START_KEY, DN_MATCH_MODE_KEY]);
+  if (error) {
+    await log("warn", `matching settings unreadable — no automatic linking: ${error.message}`, {}, msgId);
+    return { startDate: null, dnMode: "pending" };
+  }
+  const rows = (data ?? []) as Array<{ key: string; value: unknown }>;
+  const get = (k: string) => String(rows.find(r => r.key === k)?.value ?? "").trim();
+  const start = get(MATCHING_START_KEY);
+  return {
+    // Same test as the screen's useMatchingStart: a YYYY-MM-DD or nothing.
+    startDate: /^\d{4}-\d{2}-\d{2}$/.test(start) ? start : null,
+    dnMode:    get(DN_MATCH_MODE_KEY) === "auto" ? "auto" : "pending",
+  };
+}
+
+/** `2026-11-01` ± n days, as YYYY-MM-DD (UTC, so no DST edge moves the day). */
+function shiftIsoDay(iso: string, days: number): string {
+  const t = Date.parse(iso.slice(0, 10));
+  return new Date(t + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** The legacy `status` mirror for a stage — the same table as hadas-api's legacyStatusFor. */
+function legacyNoteStatusFor(stage: string, linkCount: number): string {
+  switch (stage) {
+    case "in_ledger":         return "archived";
+    case "awaiting_approval": return "linked";
+    case "awaiting_invoice":  return "unlinked";
+    default:                  return linkCount > 0 ? "linked" : "pending";
+  }
+}
+
+/**
+ * Re-derive a delivery note's stage after a link was added — a deliberate MIRROR
+ * of hadas-api's `recomputeNoteStage` (this function cannot import from there),
+ * without its `goodsArrived` branch: nothing at ingest witnesses goods arriving.
+ *
+ *   still awaiting_goods                  → stays awaiting_goods
+ *   has invoices, ALL ledger-approved     → in_ledger
+ *   has invoices, any not approved        → awaiting_approval
+ *   no invoices, settled by a receipt     → in_ledger
+ *   no invoices                           → awaiting_invoice
+ *
+ * Writes stage + the `status` and `invoice_id` mirrors together, so the three
+ * never disagree. Returns the error text, or null.
+ */
+async function recomputeNoteStageAtIngest(supabase: SupabaseClient, noteId: string): Promise<string | null> {
+  const { data: note, error: readErr } = await supabase.from("delivery_notes")
+    .select("id, stage, invoice_id, receipt_settled_at").eq("id", noteId).maybeSingle();
+  if (readErr) return readErr.message;
+  if (!note) return `delivery note ${noteId} not found`;
+  const { data: linkRows, error: linkErr } = await supabase.from("delivery_note_invoices")
+    .select("invoice_id").eq("delivery_note_id", noteId);
+  if (linkErr) return linkErr.message;
+  const links = ((linkRows ?? []) as Array<{ invoice_id: string }>).map(r => String(r.invoice_id));
+
+  let stage: string;
+  if (note.stage === "awaiting_goods") {
+    stage = "awaiting_goods";
+  } else if (links.length > 0) {
+    const { data: invs, error: invErr } = await supabase.from("invoices")
+      .select("id, ledger_approved_at").in("id", links);
+    if (invErr) return invErr.message;
+    const approved = new Set(((invs ?? []) as Array<{ id: string; ledger_approved_at: string | null }>)
+      .filter(i => i.ledger_approved_at).map(i => String(i.id)));
+    stage = links.every(l => approved.has(l)) ? "in_ledger" : "awaiting_approval";
+  } else {
+    stage = note.receipt_settled_at ? "in_ledger" : "awaiting_invoice";
+  }
+  const current = note.invoice_id ? String(note.invoice_id) : null;
+  const mirror  = current && links.includes(current) ? current : (links[0] ?? null);
+  const { error } = await supabase.from("delivery_notes")
+    .update({ stage, status: legacyNoteStatusFor(stage, links.length), invoice_id: mirror })
+    .eq("id", noteId);
+  return error ? error.message : null;
+}
+
+/**
+ * Link a just-filed invoice to its delivery note — or a just-filed delivery note
+ * to its invoice — when `matchDeliveries` finds exactly one pair for it.
+ * Returns the id of the document on the other side, or null when nothing linked.
+ *
+ * The pool is the supplier's own documents: every rule in the match is
+ * per-supplier, so nothing outside it can change the answer. Invoices are read
+ * within 2×DN_WINDOW_DAYS of the new document — the only ones that can be a
+ * candidate of a note that can be a candidate of it — and open notes are read
+ * whole from the start date, because a rival note of the same amount makes the
+ * pair ambiguous wherever its date falls.
+ */
+async function autoLinkDelivery(
+  supabase: SupabaseClient,
+  log: Logger,
+  msgId: string,
+  supplierId: string,
+  doc: { invoiceId: string; date: string | null } | { noteId: string; date: string | null },
+): Promise<string | null> {
+  const isInvoice = "invoiceId" in doc;
+  const selfId = isInvoice ? doc.invoiceId : doc.noteId;
+  const ctx = isInvoice ? { invoiceId: selfId } : { deliveryNoteId: selfId };
+  try {
+    const settings = await loadMatchingSettings(supabase, log, msgId);
+    if (!settings.startDate) {
+      await log("info", "auto-match skipped — no matching_start_date set", ctx, msgId);
+      return null;
+    }
+    const d = String(doc.date ?? "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d < settings.startDate) {
+      await log("info", "auto-match skipped — dated before matching_start_date (or undated)",
+        { ...ctx, date: d || null, startDate: settings.startDate }, msgId);
+      return null;
+    }
+
+    const lo = shiftIsoDay(d, -2 * DN_WINDOW_DAYS);
+    const fromDay = lo > settings.startDate ? lo : settings.startDate;
+    const { data: invRows, error: invErr } = await supabase.from("invoices")
+      .select("id, supplier_id, invoice_date, total_amount, is_duplicate, has_error")
+      .eq("supplier_id", supplierId)
+      .gte("invoice_date", fromDay)
+      .lte("invoice_date", shiftIsoDay(d, 2 * DN_WINDOW_DAYS));
+    if (invErr) throw new Error(`invoices read failed: ${invErr.message}`);
+    const invoices = (invRows ?? []) as Array<Record<string, unknown>>;
+    const invIds = invoices.map(i => String(i.id));
+
+    const noteCols = "id, supplier_id, date, amount, invoice_id, intake_source, is_duplicate, receipt_settled_at";
+    // Open candidates: from the start date, no invoice on the row (the rest of
+    // "open" — no link row, not settled, a real delivery — is matching.ts's call).
+    const { data: openRows, error: openErr } = await supabase.from("delivery_notes")
+      .select(noteCols).eq("supplier_id", supplierId)
+      .gte("date", settings.startDate).is("invoice_id", null);
+    if (openErr) throw new Error(`delivery notes read failed: ${openErr.message}`);
+    // Notes that hold one of these invoices through the legacy column — they make
+    // that invoice taken even when no link row says so.
+    const { data: holdRows, error: holdErr } = invIds.length
+      ? await supabase.from("delivery_notes").select(noteCols).in("invoice_id", invIds)
+      : { data: [], error: null };
+    if (holdErr) throw new Error(`delivery notes read failed: ${holdErr.message}`);
+    const notesById = new Map<string, Record<string, unknown>>();
+    for (const n of [...(openRows ?? []), ...(holdRows ?? [])] as Array<Record<string, unknown>>) {
+      notesById.set(String(n.id), n);
+    }
+    const notes = [...notesById.values()];
+    const noteIds = notes.map(n => String(n.id));
+
+    // Link rows touching either side — a note with one is not open, an invoice
+    // with one is taken (an invoice-opened pipeline shell included).
+    const linkMap = new Map<string, DnLink>();
+    for (const [col, ids] of [["invoice_id", invIds], ["delivery_note_id", noteIds]] as const) {
+      if (!ids.length) continue;
+      const { data, error } = await supabase.from("delivery_note_invoices")
+        .select("delivery_note_id, invoice_id").in(col, ids);
+      if (error) throw new Error(`delivery_note_invoices read failed: ${error.message}`);
+      for (const l of (data ?? []) as Array<{ delivery_note_id: string; invoice_id: string }>) {
+        linkMap.set(`${l.delivery_note_id}|${l.invoice_id}`,
+          { delivery_note_id: String(l.delivery_note_id), invoice_id: String(l.invoice_id) });
+      }
+    }
+
+    const now = new Date().toISOString();
+    const { add, ambiguous } = matchDeliveries({
+      notes, invoices, links: [...linkMap.values()], startDate: settings.startDate, now,
+    });
+    const mine = add.find(l => isInvoice ? l.invoice_id === selfId : l.delivery_note_id === selfId);
+    if (!mine) {
+      const amb = ambiguous.filter(a => isInvoice
+        ? a.candidates.some(c => String(c.id) === selfId)
+        : String(a.note.id) === selfId);
+      if (amb.length) {
+        await log("info", "auto-match: more than one candidate — left for a person", {
+          ...ctx,
+          notes:      amb.map(a => String(a.note.id)),
+          candidates: [...new Set(amb.flatMap(a => a.candidates.map(c => String(c.id))))],
+        }, msgId);
+      } else {
+        await log("info", "auto-match: no matching " + (isInvoice ? "delivery note" : "invoice"), ctx, msgId);
+      }
+      return null;
+    }
+
+    // "התאמה אוטומטית מוחלטת" approves at link time; the default waits for her ✓.
+    const approved = settings.dnMode === "auto";
+    const { error: insErr } = await supabase.from("delivery_note_invoices").insert({
+      delivery_note_id: mine.delivery_note_id,
+      invoice_id:       mine.invoice_id,
+      matched_by:       "auto",
+      approved_at:      approved ? now : null,
+      approved_by:      approved ? "אוטומטי" : null,
+    });
+    if (insErr) {
+      // 23505: the pair exists already (a concurrent run made it) — that is the
+      // outcome we wanted, so re-derive the stage and report it as linked.
+      if (insErr.code !== "23505") throw new Error(`link insert failed: ${insErr.message}`);
+    }
+    const stageErr = await recomputeNoteStageAtIngest(supabase, mine.delivery_note_id);
+    if (stageErr) {
+      await log("warn", `auto-match linked, but the note's stage was not re-derived: ${stageErr}`,
+        { deliveryNoteId: mine.delivery_note_id, invoiceId: mine.invoice_id }, msgId);
+    }
+    await log("info", "auto-matched delivery note ↔ invoice", {
+      deliveryNoteId: mine.delivery_note_id,
+      invoiceId:      mine.invoice_id,
+      mode:           settings.dnMode,
+      approved,
+      from:           isInvoice ? "invoice" : "delivery_note",
+    }, msgId);
+    return isInvoice ? mine.delivery_note_id : mine.invoice_id;
+  } catch (e) {
+    await log("warn", `auto-match step failed: ${e instanceof Error ? e.message : String(e)}`, ctx, msgId);
+    return null;
+  }
+}
+
+/**
+ * A credit note filed as a negative invoice finds its return (owner, 31.10: "a
+ * credit note is a negative invoice AND a returns row").
+ *
+ * The SAME rules as the camera path's credit-note branch in `handleNonInvoice`
+ * where they overlap — open means neither `הסתיים` nor `נדחה`, a credit already
+ * spent is never spent twice, and ingest closes with `הסתיים` — with the choice
+ * itself made by `returnForCredit` (exactly one open return of the same amount,
+ * else a new closed one). The two paths recognise each other: a return the
+ * camera path closed with this credit note's number is adopted (its invoice
+ * filled in), never answered with a second return.
+ */
+async function autoLinkCreditToReturn(
+  supabase: SupabaseClient,
+  log: Logger,
+  msgId: string,
+  c: {
+    invoiceId: string; supplierId: string; invoiceNumber: string; invoiceDate: string | null;
+    totalAmount: number; storagePath: string | null; from: string;
+  },
+): Promise<void> {
+  const ctx = { invoiceId: c.invoiceId, supplierId: c.supplierId };
+  try {
+    const settings = await loadMatchingSettings(supabase, log, msgId);
+    if (!settings.startDate) {
+      await log("info", "credit note not matched to a return — no matching_start_date set", ctx, msgId);
+      return;
+    }
+    const d = String(c.invoiceDate ?? "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d < settings.startDate) {
+      await log("info", "credit note not matched to a return — dated before matching_start_date (or undated)",
+        { ...ctx, date: d || null, startDate: settings.startDate }, msgId);
+      return;
+    }
+    const amount = round2(Math.abs(c.totalAmount));
+    if (!(amount > 0)) {
+      await log("info", "credit note not matched to a return — no readable amount", ctx, msgId);
+      return;
+    }
+
+    // Already answered: a return carries this very credit invoice.
+    const { data: done, error: doneErr } = await supabase.from("returns")
+      .select("id").eq("credit_invoice_id", c.invoiceId).limit(1);
+    if (doneErr) throw new Error(`returns lookup failed: ${doneErr.message}`);
+    if (done && done.length > 0) {
+      await log("info", `credit note already on return ${done[0].id} — not matched again`, ctx, msgId);
+      return;
+    }
+
+    const number = c.invoiceNumber.trim();
+    const creditFields = {
+      credit_invoice_id:           c.invoiceId,
+      matched_by:                  "auto",
+      supplier_credit_note_number: number || null,
+      supplier_credit_note_date:   d,
+      supplier_credit_note_amount: amount,
+      email_sender:                c.from || null,
+      status:                      "הסתיים",
+    };
+
+    // The same paper, already applied by the camera path (by its number): adopt
+    // that return — fill in the invoice — instead of opening a second one.
+    if (number) {
+      const { data: byNum, error: numErr } = await supabase.from("returns")
+        .select("id, credit_invoice_id").eq("supplier_id", c.supplierId)
+        .eq("supplier_credit_note_number", number).limit(1);
+      if (numErr) throw new Error(`returns lookup failed: ${numErr.message}`);
+      const hit = byNum?.[0];
+      if (hit) {
+        if (!hit.credit_invoice_id) {
+          const { error } = await supabase.from("returns")
+            .update({ credit_invoice_id: c.invoiceId }).eq("id", hit.id).is("credit_invoice_id", null);
+          if (error) throw new Error(`return update failed: ${error.message}`);
+          await log("info", `credit note joined return ${hit.id}, already closed by the same credit-note number`,
+            { ...ctx, returnId: hit.id, creditNoteNumber: number }, msgId);
+        } else {
+          await log("info", `credit-note number already applied to return ${hit.id} — not matched again`,
+            { ...ctx, returnId: hit.id, creditNoteNumber: number }, msgId);
+        }
+        return;
+      }
+    }
+
+    // Open = neither closed (הסתיים) nor rejected (נדחה) — a rejected return is
+    // not waiting for any credit.
+    const { data: openRows, error: openErr } = await supabase.from("returns")
+      .select("id, supplier_id, amount, status, credit_invoice_id, supplier_credit_note_number")
+      .eq("supplier_id", c.supplierId).neq("status", "הסתיים").neq("status", "נדחה");
+    if (openErr) throw new Error(`returns search failed: ${openErr.message}`);
+
+    const where = returnForCredit(
+      { supplier_id: c.supplierId, total_amount: -amount },
+      (openRows ?? []) as Array<Record<string, unknown>>,
+    );
+    if ("attachTo" in where) {
+      const returnId = String(where.attachTo.id);
+      // `.is(credit_invoice_id, null)`: a concurrent run that got there first wins,
+      // and this one does not overwrite it.
+      const { data: upd, error } = await supabase.from("returns")
+        .update(creditFields).eq("id", returnId).is("credit_invoice_id", null).select("id");
+      if (error) throw new Error(`return update failed: ${error.message}`);
+      if (!upd || upd.length === 0) {
+        await log("info", `return ${returnId} was answered by another credit meanwhile — left as is`, ctx, msgId);
+        return;
+      }
+      await log("info", `credit note auto-matched to return ${returnId} and closed it`,
+        { ...ctx, returnId, amount }, msgId);
+      return;
+    }
+
+    // No single open return of this amount (none, or more than one — the rule
+    // never picks between two): the credit opens its own, already closed, row.
+    const { data: created, error: insErr } = await supabase.from("returns").insert({
+      supplier_id:      c.supplierId,
+      date:             d,
+      amount,
+      reason:           "נפתח מחשבונית זיכוי",
+      opened_by_credit: true,
+      created_by:       "מהמייל",
+      gmail_message_id: msgId,
+      storage_url:      c.storagePath,
+      ...creditFields,
+    }).select("id").single();
+    if (insErr) throw new Error(`return insert failed: ${insErr.message}`);
+    await log("info", `credit note opened closed return ${created?.id ?? "?"} — no single open return of this amount`,
+      { ...ctx, returnId: created?.id ?? null, amount }, msgId);
+  } catch (e) {
+    await log("warn", `credit-note → return step failed: ${e instanceof Error ? e.message : String(e)}`, ctx, msgId);
   }
 }
 
@@ -4096,6 +4502,15 @@ async function handleNonInvoice(
     }
     await log("info", "delivery_note ingested",
       { supplierId, noteNumber: extracted.note_number, filename: ctx.doc.filename }, msgId);
+
+    // The reverse of the invoice side: a delivery whose ONE invoice is already on
+    // file links to it now (same rules, `autoLinkDelivery`). Never for a
+    // duplicate — the row it repeats already holds whatever it holds.
+    if (insertedDN?.id && supplierId && dnDuplicateOf === null) {
+      await autoLinkDelivery(supabase, log, msgId, supplierId, {
+        noteId: String(insertedDN.id), date: extracted.date || null,
+      });
+    }
     return true;
 
   } else if (ctx.docType === "return_doc") {
@@ -4236,6 +4651,10 @@ async function handleNonInvoice(
         storage_url:                 storagePath || null,
         email_sender:                ctx.from || null,
         status:                      "הסתיים",
+        // The system chose this return, not a person — the same mark the
+        // negative-invoice path (`autoLinkCreditToReturn`) leaves, so the screen
+        // says "אוטומטי" and an undo knows what it is undoing.
+        matched_by:                  "auto",
       })
       .eq("id", existing.id);
     if (updErr) {
