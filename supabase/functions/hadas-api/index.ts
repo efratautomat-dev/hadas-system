@@ -8,6 +8,18 @@ import { round2 } from "../_shared/vat.ts";
 // the screen and invoices-ingest use, or this function becomes a FOURTH copy of the
 // balance rule — the exact failure spec/06-RULES.md §9 exists to prevent.
 import { buildLedger, statementDiff, statementVerdict, type ResetLike } from "../_shared/ledgerEngine.ts";
+// The line-item text format, byte-locked twin of src/lib/lineItemsFormat.ts — used to
+// put the stored prices back when an employee saves an item list she was shown
+// without them (20261106000000_employee_line_items_mask).
+import { linesToText, parseLines, type ParsedLine } from "../_shared/lineItemsFormat.ts";
+// The matching rules — Deno twin of src/lib/matching.ts (scripts/check-twins.mjs).
+// POST /matching/run must decide exactly as the screens that explain its results,
+// or Settings → התאמות would list a reason the job does not act on.
+import {
+  autoMatchPayments, matchDeliveries, returnForCredit,
+  MATCHING_START_KEY, DN_MATCH_MODE_KEY, PAY_AUTO_KEY, MATCHING_LAST_RUN_KEY,
+  type DnLink, type InvoicePaymentLink, type PaymentReject,
+} from "../_shared/matching.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -753,7 +765,7 @@ async function createDeliveryNote(req: Request, supabase: SupabaseClient): Promi
       .limit(10);
     if (waiting && waiting.length > 0) {
       // Nothing has happened yet, so the call is safe to repeat with an answer.
-      return json({ success: false, needsChoice: true, candidates: waiting }, 200);
+      return json({ success: false, needsChoice: true, candidates: await withCandidateExtras(supabase, waiting) }, 200);
     }
   }
 
@@ -830,6 +842,11 @@ async function createDeliveryNote(req: Request, supabase: SupabaseClient): Promi
     if (target.stage === "awaiting_goods") {
       const res = await recomputeNoteStage(supabase, String(adoptId), { goodsArrived: true });
       if (res.error) return json({ error: res.error }, 500);
+      // The goods were recorded INTO an order's row: that order has arrived (and
+      // the customer orders it carries). Before, it stayed "בדרך" with a 👍 beside
+      // goods already in the system.
+      const arriveErr = await arriveOrdersOnNote(supabase, String(adoptId));
+      if (arriveErr) return json({ error: arriveErr }, 500);
     }
     return json({ id: adoptId, adopted: true }, 200);
   }
@@ -1051,10 +1068,19 @@ async function moveNoteLinks(
   supabase: SupabaseClient, fromId: string, toId: string,
 ): Promise<string | null> {
   const { data: links, error: readErr } = await supabase.from("delivery_note_invoices")
-    .select("invoice_id, created_by").eq("delivery_note_id", fromId);
+    .select("invoice_id, created_by, matched_by, approved_at, approved_by").eq("delivery_note_id", fromId);
   if (readErr) return readErr.message;
-  const rows = ((links ?? []) as Array<{ invoice_id: string; created_by: string | null }>)
-    .map(l => ({ delivery_note_id: toId, invoice_id: String(l.invoice_id), created_by: l.created_by ?? null }));
+  // How the link was made and whether she approved it travel with it — a moved
+  // link must not come back "ממתינה לאישור" after she already approved it.
+  type MovedLink = {
+    invoice_id: string; created_by: string | null; matched_by: string | null;
+    approved_at: string | null; approved_by: string | null;
+  };
+  const rows = ((links ?? []) as MovedLink[])
+    .map(l => ({
+      delivery_note_id: toId, invoice_id: String(l.invoice_id), created_by: l.created_by ?? null,
+      matched_by: l.matched_by ?? null, approved_at: l.approved_at ?? null, approved_by: l.approved_by ?? null,
+    }));
   if (rows.length > 0) {
     const { error: insErr } = await supabase.from("delivery_note_invoices")
       .upsert(rows, { onConflict: "delivery_note_id,invoice_id", ignoreDuplicates: true });
@@ -1130,9 +1156,16 @@ async function linkDeliveryNote(
     }, 409);
   }
 
+  // A person chose this pair, so it is approved at once — in both
+  // `dn_match_mode`s (05.11 §35). Only an AUTOMATIC link waits for her approval.
+  // Who approved comes from the JWT, never from the body.
+  const stamp = new Date().toISOString();
   const { error: linkErr } = await supabase.from("delivery_note_invoices")
     .upsert(
-      { delivery_note_id: id, invoice_id, created_by: actor ?? null },
+      {
+        delivery_note_id: id, invoice_id, created_by: actor ?? null,
+        matched_by: "manual", approved_at: stamp, approved_by: actor ?? null,
+      },
       { onConflict: "delivery_note_id,invoice_id" },
     );
   if (linkErr) return json({ error: linkErr.message }, 500);
@@ -1519,8 +1552,10 @@ async function createOrder(req: Request, supabase: SupabaseClient, actor?: strin
   if (joined.length > 0) {
     // Scoped to the same supplier on purpose: the ids come from the browser, and
     // an order at another supplier could never have been carried by this one.
+    // `carried_by` says WHICH order carries it, so the customer's item stops
+    // showing as an order of its own and arrives with this one (carryArrival).
     await supabase.from("orders")
-      .update({ customer_status: "customer_ordered" })
+      .update({ customer_status: "customer_ordered", carried_by: data.id })
       .in("id", joined)
       .eq("supplier_id", supplierId)
       .not("customer_name", "is", null);
@@ -1705,11 +1740,22 @@ async function setNoteHandled(
     return json({ success: true, handled: false });
   }
 
-  if (!supplierId) return json({ error: "supplierId is required" }, 400);
+  // A thread line (record_notes) carries its own supplier, set by the server from
+  // the record it hangs on — that, not the body, says whose note it is. A thread
+  // on a record with no supplier has nothing to file the mark under.
+  let markSupplier = supplierId;
+  if (sourceKey === "thread") {
+    const { data: rn, error: rnErr } = await supabase.from("record_notes")
+      .select("supplier_id").eq("id", recordId).maybeSingle();
+    if (rnErr) return json({ error: rnErr.message }, 500);
+    if (!rn) return json({ error: "Note not found" }, 404);
+    markSupplier = rn.supplier_id ? String(rn.supplier_id) : "";
+  }
+  if (!markSupplier) return json({ error: "supplierId is required" }, 400);
   const { error } = await supabase.from("note_handled").upsert({
     source_key:  sourceKey,
     record_id:   recordId,
-    supplier_id: supplierId,
+    supplier_id: markSupplier,
     handled_at:  new Date().toISOString(),
     handled_by:  actor ?? null,
   }, { onConflict: "source_key,record_id" });
@@ -1731,15 +1777,85 @@ async function setNoteHandled(
  */
 async function setLineItems(
   req: Request, supabase: SupabaseClient, table: "invoices" | "delivery_notes", id: string,
+  role?: string,
 ): Promise<Response> {
   const body = await req.json().catch(() => ({}));
   const lineItems = typeof body?.lineItems === "string" ? body.lineItems
     : typeof body?.line_items === "string" ? body.line_items : null;
   if (lineItems === null) return json({ error: "lineItems is required" }, 400);
 
-  const { error } = await supabase.from(table).update({ line_items: lineItems }).eq("id", id);
+  // ── An employee's list comes back WITHOUT prices ─────────────────────────
+  //
+  // 20261106000000 strips the unit price out of every line an employee reads
+  // (the owner's rule: an employee never sees or types a price). So the text she
+  // saves after fixing a quantity has no prices in it, and writing it as-is would
+  // erase every price the owner's document carried. The stored prices are put
+  // back here, and any price in her text is ignored — she cannot set one either.
+  let toStore = lineItems;
+  if (role !== "manager") {
+    const { data: row, error: readErr } = await supabase.from(table)
+      .select("line_items").eq("id", id).maybeSingle();
+    if (readErr) return json({ error: readErr.message }, 500);
+    if (!row) return json({ error: "Not found" }, 404);
+    toStore = restoreStoredPrices(lineItems, storedLineText(row.line_items));
+  }
+
+  const { error } = await supabase.from(table).update({ line_items: toStore }).eq("id", id);
   if (error) return json({ error: error.message }, 500);
   return json({ success: true });
+}
+
+/**
+ * The stored item list as text, whatever shape it was stored in: invoices hold
+ * TEXT; delivery_notes hold jsonb — a string, an array of strings, or (rarely, from
+ * old ingest) an array of objects.
+ */
+function storedLineText(v: unknown): string {
+  if (v == null) return "";
+  if (typeof v === "string") return v;
+  if (Array.isArray(v)) {
+    return v.map(e => {
+      if (typeof e === "string") return e;
+      if (e && typeof e === "object") {
+        const o = e as Record<string, unknown>;
+        const pick = (...k: string[]) => { for (const x of k) if (o[x] != null && String(o[x]).trim()) return String(o[x]).trim(); return ""; };
+        return linesToText([{
+          item: pick("item", "name", "description"), sku: pick("sku", "model"),
+          quantity: pick("quantity", "qty"), price: pick("price", "unit_price"),
+        }]);
+      }
+      return "";
+    }).filter(Boolean).join("\n");
+  }
+  return "";
+}
+
+/**
+ * Put each stored unit price back on the matching line of an employee's edit.
+ *
+ * Matched by item + model (דגם / מק״ט), the identity of a line; each stored line
+ * gives its price once, so two identical lines keep two prices. A line she
+ * RENAMED (the misread "חוט כותנה 6" that was really 8) no longer matches by
+ * name, so a second pass takes the price of the stored line in the same position
+ * — but only when that line was not already claimed by name. A line she added has
+ * no stored counterpart and is saved without a price, which is the honest state.
+ */
+function restoreStoredPrices(edited: string, stored: string): string {
+  const old = parseLines(stored);
+  const neu: ParsedLine[] = parseLines(edited).map(l => ({ ...l, price: "" }));
+  if (old.length === 0) return linesToText(neu);
+  const key = (l: ParsedLine) => `${l.item.trim().replace(/\s+/g, " ")}|${(l.sku ?? "").trim()}`;
+  const used = new Set<number>();
+  const given = new Set<number>();
+  neu.forEach((l, i) => {
+    const j = old.findIndex((o, k) => !used.has(k) && key(o) === key(l));
+    if (j >= 0) { used.add(j); given.add(i); l.price = old[j].price; }
+  });
+  neu.forEach((l, i) => {
+    if (given.has(i) || i >= old.length || used.has(i)) return;
+    used.add(i); l.price = old[i].price;
+  });
+  return linesToText(neu);
 }
 
 async function setInvoiceNotes(
@@ -2056,6 +2172,87 @@ async function dismantlePipeline(
   });
 }
 
+// ─── Arrival, in one place (step ג) ─────────────────────────────────────────
+//
+// Three doors lead to "the goods of this order are here": 👍 on the order
+// (markOrderArrived), the counter recording goods INTO the row the order opened
+// (createDeliveryNote adopting an awaiting_goods row), and — through both — the
+// customer orders riding on it (orders.carried_by). Before, the second door moved
+// the delivery row and left the order "בדרך" with a 👍 beside goods already in the
+// system, and the riders never arrived at all.
+
+/** Customer stages that precede arrival — the only ones the system moves forward. */
+const CUSTOMER_PRE_ARRIVAL = new Set<string | null>(["customer_waiting", "customer_ordered", null]);
+
+/** A carrying order arrived: the customer orders riding on it arrived too. */
+async function carryArrival(
+  supabase: SupabaseClient, orderId: string, arrivedAt: string,
+): Promise<string | null> {
+  const { data: riders, error } = await supabase.from("orders")
+    .select("id, customer_status").eq("carried_by", orderId).is("cancelled_at", null);
+  if (error) return error.message;
+  const ids = ((riders ?? []) as Array<{ id: string; customer_status: string | null }>)
+    .filter(r => CUSTOMER_PRE_ARRIVAL.has(r.customer_status ?? null))
+    .map(r => String(r.id));
+  if (ids.length === 0) return null;
+  const { error: updErr } = await supabase.from("orders")
+    .update({ status: "order_arrived", arrived_at: arrivedAt, customer_status: "customer_arrived" })
+    .in("id", ids);
+  return updErr ? updErr.message : null;
+}
+
+/**
+ * Goods were recorded into this delivery row: every live order still WAITING on
+ * it has arrived (status, date, the customer's forward step) and carries its
+ * riders. A `order_partial` row is already the arrived part and is left alone.
+ */
+async function arriveOrdersOnNote(supabase: SupabaseClient, noteId: string): Promise<string | null> {
+  const { data: orders, error } = await supabase.from("orders")
+    .select("id, customer_name, customer_status")
+    .eq("delivery_note_id", noteId).eq("status", "order_waiting").is("cancelled_at", null);
+  if (error) return error.message;
+  const now = new Date().toISOString();
+  for (const o of (orders ?? []) as Array<{ id: string; customer_name: string | null; customer_status: string | null }>) {
+    const { error: updErr } = await supabase.from("orders").update({
+      status: "order_arrived", arrived_at: now,
+      ...(o.customer_name && CUSTOMER_PRE_ARRIVAL.has(o.customer_status ?? null)
+        ? { customer_status: "customer_arrived" } : {}),
+    }).eq("id", o.id);
+    if (updErr) return updErr.message;
+    const carryErr = await carryArrival(supabase, String(o.id), now);
+    if (carryErr) return carryErr;
+  }
+  return null;
+}
+
+/**
+ * The arrival question's candidates say what each one IS: its `stage`, and — for
+ * the row an ORDER opened — what was ordered (text only, never a figure). So the
+ * question reads "is it this order?" rather than "is it a delivery note waiting
+ * for an invoice?". Mirrors `candidateExtra` in src/lib/demoWrites.ts.
+ */
+async function withCandidateExtras<T extends { id: string; stage?: string | null; intake_source?: string | null }>(
+  supabase: SupabaseClient, rows: T[],
+): Promise<Array<T & { stage: string | null; order_description: string | null }>> {
+  const ids = rows.map(r => String(r.id));
+  const owners = new Map<string, string>();
+  if (ids.length > 0) {
+    const { data } = await supabase.from("orders")
+      .select("delivery_note_id, description, date")
+      .in("delivery_note_id", ids).is("cancelled_at", null)
+      .order("date", { ascending: true });
+    for (const o of (data ?? []) as Array<{ delivery_note_id: string; description: string | null }>) {
+      const k = String(o.delivery_note_id);
+      if (!owners.has(k)) owners.set(k, String(o.description ?? ""));
+    }
+  }
+  return rows.map(r => {
+    const owner = owners.get(String(r.id));
+    const isOrderRow = r.intake_source === "order" || r.stage === "awaiting_goods";
+    return { ...r, stage: r.stage ?? null, order_description: owner !== undefined && isOrderRow ? owner : null };
+  });
+}
+
 async function markOrderArrived(
   req: Request, supabase: SupabaseClient, id: string, actor?: string,
 ): Promise<Response> {
@@ -2112,7 +2309,7 @@ async function markOrderArrived(
   let noteId: string | null = null;
 
   const { data: waiting } = await supabase.from("delivery_notes")
-    .select("id, note_number, date, supplier_name, intake_source")
+    .select("id, note_number, date, supplier_name, intake_source, stage")
     .eq("supplier_id", order.supplier_id)
     .eq("stage", "awaiting_invoice")
     .gte("date", since)
@@ -2182,7 +2379,7 @@ async function markOrderArrived(
   } else if (candidates.length > 0 && !forceNew) {
     // Hand the choice back rather than deciding it. The order is left untouched,
     // so nothing has happened yet and the call is safe to repeat.
-    return json({ success: false, needsChoice: true, candidates }, 200);
+    return json({ success: false, needsChoice: true, candidates: await withCandidateExtras(supabase, candidates) }, 200);
   }
 
   if (!noteId) {
@@ -2233,6 +2430,9 @@ async function markOrderArrived(
     })
     .eq("id", id);
   if (error) return json({ error: error.message }, 500);
+  // The customer orders riding on this one arrived with it (orders.carried_by).
+  const carryErr = await carryArrival(supabase, id, nowIso);
+  if (carryErr) return json({ error: carryErr }, 500);
   return json({ success: true, deliveryNoteId: note.id });
 }
 
@@ -3462,6 +3662,394 @@ async function cleanupBackupYear(req: Request, actorEmail?: string): Promise<Res
   return json({ success: true, result: out });
 }
 
+// ─── Step ג: note threads, order edits, paid marks, checks, credits, matching ──
+//
+// Every route below mirrors a branch of `applyDemoWrite` (src/lib/demoWrites.ts),
+// which is the behaviour the owner approved in the demo: same path, same body,
+// same answer. Authorship (author, matched_by_email, approved_by, checked_by,
+// rejected_by) comes from the VERIFIED JWT — never from the body.
+//
+// Only two of them are open to employees (employeeMayAccess): POST /record-notes
+// and PUT /orders/:id. Neither reads or returns a figure.
+
+type DbRow = Record<string, unknown>;
+
+/** Same cap as RECORD_NOTE_MAX in demoWrites, and as the table's CHECK. */
+const RECORD_NOTE_MAX = 2000;
+
+/** record_type → the table the record lives in (and takes its supplier from). */
+const RECORD_TABLE: Record<string, string> = {
+  invoice: "invoices", delivery_note: "delivery_notes", payment: "payments",
+  return: "returns", order: "orders", statement: "vendor_statements",
+};
+/** What an employee may write a thread line on: the records she can open. Payments
+ *  and statements are manager-only, and RLS hides their threads from her too. */
+const EMPLOYEE_NOTE_TYPES = new Set(["invoice", "delivery_note", "order", "return"]);
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * POST /record-notes — one line in a record's thread. Employee and manager.
+ *
+ * `supplier_id` is read off the record itself, so a line can never be filed under
+ * a supplier the record does not belong to (the body's `supplierId` is ignored).
+ * The author is the JWT's. Answers the stored row, as the demo does.
+ */
+async function createRecordNote(req: Request, supabase: SupabaseClient, auth: AuthResult): Promise<Response> {
+  const body = await req.json().catch(() => ({}));
+  const recordType = String(body?.recordType ?? "").trim();
+  const recordId   = String(body?.recordId ?? "").trim();
+  const text       = String(body?.body ?? "").trim().slice(0, RECORD_NOTE_MAX);
+  if (!text || !recordType || !recordId)
+    return json({ error: "body, recordType and recordId are required" }, 400);
+  const table = RECORD_TABLE[recordType];
+  if (!table) return json({ error: `unknown recordType: ${recordType}` }, 400);
+  if (auth.role !== "manager" && !EMPLOYEE_NOTE_TYPES.has(recordType))
+    return json({ error: "Forbidden — manager role required", role: "employee" }, 403);
+
+  // Only `supplier_id` is read — nothing from the base row reaches the answer.
+  const { data: rec, error: recErr } = await supabase.from(table)
+    .select("supplier_id").eq("id", recordId).maybeSingle();
+  if (recErr) return json({ error: recErr.message }, 500);
+  if (!rec) return json({ error: "Record not found" }, 404);
+
+  const { data, error } = await supabase.from("record_notes").insert({
+    supplier_id:  rec.supplier_id ? String(rec.supplier_id) : null,
+    record_type:  recordType,
+    record_id:    recordId,
+    body:         text,
+    author_email: auth.email ?? null,
+    author_name:  auth.name ?? auth.email ?? null,
+  }).select("id, supplier_id, record_type, record_id, body, author_email, author_name, created_at").single();
+  if (error || !data) return json({ error: "Failed to save note", details: error?.message }, 500);
+  return json(data, 201);
+}
+
+/**
+ * PUT /orders/:id — the words on an order: description, customer name and phone,
+ * expected date. Never its stage, its supplier or its pipeline row (those have
+ * their own routes), and an order holds no money. Employee and manager — she is
+ * the one on the phone with the customer.
+ */
+async function updateOrder(req: Request, supabase: SupabaseClient, id: string): Promise<Response> {
+  const body = await req.json().catch(() => ({}));
+  const { data: order, error: readErr } = await supabase.from("orders")
+    .select("id, customer_name").eq("id", id).maybeSingle();
+  if (readErr) return json({ error: readErr.message }, 500);
+  if (!order) return json({ error: "Order not found" }, 404);
+
+  const patch: DbRow = {};
+  if (typeof body?.description === "string" && body.description.trim()) patch.description = body.description.trim();
+  // An empty name keeps the old one (as the demo does): a customer order without
+  // a name is a restock, and that is not a change made by clearing a field.
+  if (typeof body?.customerName === "string" && body.customerName.trim()) patch.customer_name = body.customerName.trim();
+  if (typeof body?.customerPhone === "string") patch.customer_phone = body.customerPhone.trim() || null;
+  if (typeof body?.expectedDate === "string") {
+    const d = body.expectedDate.trim();
+    if (d && !ISO_DAY.test(d)) return json({ error: "expectedDate must be YYYY-MM-DD" }, 400);
+    patch.expected_date = d || null;
+  }
+  if (Object.keys(patch).length === 0) return json({ error: "No fields to update" }, 400);
+
+  const { data, error } = await supabase.from("orders").update(patch).eq("id", id).select("*").maybeSingle();
+  if (error) return json({ error: error.message }, 500);
+  return json(data ?? { success: true });
+}
+
+/**
+ * POST /invoice-payments — "שולם": with the payment she picked, or a date only
+ * (`paymentId` null). One date-only mark per invoice; a payment once per invoice
+ * (a repeat replaces the row). Manager-only.
+ */
+async function linkInvoicePayment(req: Request, supabase: SupabaseClient, actor?: string): Promise<Response> {
+  const body = await req.json().catch(() => ({}));
+  const invoiceId = String(body?.invoiceId ?? "").trim();
+  const paymentId = body?.paymentId ? String(body.paymentId).trim() : null;
+  if (!invoiceId) return json({ error: "invoiceId is required" }, 400);
+
+  const { data: inv } = await supabase.from("invoices")
+    .select("id, supplier_id").eq("id", invoiceId).maybeSingle();
+  if (!inv) return json({ error: "Invoice not found" }, 404);
+  let payDate = "";
+  if (paymentId) {
+    const { data: pay } = await supabase.from("payments")
+      .select("id, supplier_id, payment_date").eq("id", paymentId).maybeSingle();
+    if (!pay) return json({ error: "Payment not found" }, 404);
+    // A payment to one supplier does not pay another's invoice.
+    if (inv.supplier_id && pay.supplier_id && String(inv.supplier_id) !== String(pay.supplier_id))
+      return json({ error: "התשלום והחשבונית שייכים לספקים שונים" }, 409);
+    payDate = pay.payment_date ? String(pay.payment_date) : "";
+  }
+  const paidDate = String(body?.paidDate || payDate || "").slice(0, 10);
+  if (!ISO_DAY.test(paidDate)) return json({ error: "paidDate is required (YYYY-MM-DD)" }, 400);
+
+  const row = {
+    invoice_id: invoiceId, payment_id: paymentId, paid_date: paidDate,
+    matched_by: "manual", matched_at: new Date().toISOString(),
+  };
+  let existing = supabase.from("invoice_payments").select("id").eq("invoice_id", invoiceId);
+  existing = paymentId ? existing.eq("payment_id", paymentId) : existing.is("payment_id", null);
+  const { data: found, error: findErr } = await existing.maybeSingle();
+  if (findErr) return json({ error: findErr.message }, 500);
+  const write = found
+    ? supabase.from("invoice_payments").update({ ...row, matched_by_email: actor ?? null }).eq("id", found.id)
+    : supabase.from("invoice_payments").insert({ ...row, matched_by_email: actor ?? null });
+  const { error } = await write;
+  if (error) return json({ error: error.message }, 500);
+  return json(row);
+}
+
+/**
+ * DELETE /invoice-payments/:invoiceId/:paymentId|none — undo one mark.
+ *
+ * Undoing a payment↔invoice PAIR — hers or the weekly job's — is a decision, so it
+ * is remembered in invoice_payment_rejects and the job never makes it again
+ * (17.11). A date-only mark (`none`) has no pair to remember.
+ */
+async function unlinkInvoicePayment(
+  supabase: SupabaseClient, invoiceId: string, payKey: string, actor?: string,
+): Promise<Response> {
+  const paymentId = payKey === "none" ? null : payKey;
+  let q = supabase.from("invoice_payments").select("id").eq("invoice_id", invoiceId);
+  q = paymentId ? q.eq("payment_id", paymentId) : q.is("payment_id", null);
+  const { data: found, error: findErr } = await q.maybeSingle();
+  if (findErr) return json({ error: findErr.message }, 500);
+  if (!found) return json({ success: true });
+
+  if (paymentId) {
+    const { error: rejErr } = await supabase.from("invoice_payment_rejects").upsert(
+      { invoice_id: invoiceId, payment_id: paymentId, rejected_at: new Date().toISOString(), rejected_by: actor ?? null },
+      { onConflict: "invoice_id,payment_id", ignoreDuplicates: true },
+    );
+    if (rejErr) return json({ error: rejErr.message }, 500);
+  }
+  const { error } = await supabase.from("invoice_payments").delete().eq("id", found.id);
+  if (error) return json({ error: error.message }, 500);
+  return json({ success: true });
+}
+
+/** PUT /statement-checks — her "תואם" / "לא תואם" on a supplier. History; the latest counts. Manager-only. */
+async function markStatementCheck(req: Request, supabase: SupabaseClient, actor?: string): Promise<Response> {
+  const body = await req.json().catch(() => ({}));
+  const supplierId = String(body?.supplierId ?? "").trim();
+  const status = body?.status === "mismatch" ? "mismatch" : body?.status === "match" ? "match" : null;
+  if (!supplierId || !status) return json({ error: "supplierId and status ('match' | 'mismatch') are required" }, 400);
+  const { data: sup } = await supabase.from("suppliers").select("id").eq("id", supplierId).maybeSingle();
+  if (!sup) return json({ error: "Supplier not found" }, 404);
+  const { data, error } = await supabase.from("statement_checks")
+    .insert({ supplier_id: supplierId, status, checked_by: actor ?? null })
+    .select("supplier_id, status, checked_at, checked_by").single();
+  if (error || !data) return json({ error: "Failed to save", details: error?.message }, 500);
+  return json(data);
+}
+
+/** The fields a credit note writes onto the return it closes — one place, two callers. */
+function creditFields(credit: DbRow): DbRow {
+  return {
+    credit_invoice_id:           String(credit.id),
+    supplier_credit_note_number: credit.invoice_number ?? null,
+    supplier_credit_note_date:   credit.invoice_date ?? null,
+    supplier_credit_note_amount: Math.abs(Number(credit.total_amount ?? 0)),
+    status:                      "אושר",
+  };
+}
+
+/**
+ * PUT /returns/:id/credit — attach a credit note to a return by hand (the
+ * ambiguous case the job leaves to her). Manager-only. Answers the return row.
+ */
+async function attachReturnCredit(req: Request, supabase: SupabaseClient, id: string): Promise<Response> {
+  const body = await req.json().catch(() => ({}));
+  const invoiceId = String(body?.invoiceId ?? "").trim();
+  if (!invoiceId) return json({ error: "invoiceId is required" }, 400);
+  const { data: ret } = await supabase.from("returns").select("id, supplier_id").eq("id", id).maybeSingle();
+  if (!ret) return json({ error: "Return not found" }, 404);
+  const { data: credit } = await supabase.from("invoices")
+    .select("id, supplier_id, invoice_number, invoice_date, total_amount, invoice_type").eq("id", invoiceId).maybeSingle();
+  if (!credit) return json({ error: "Invoice not found" }, 404);
+  if (!(Number(credit.total_amount) < 0 || credit.invoice_type === "זיכוי"))
+    return json({ error: "החשבונית אינה חשבונית זיכוי" }, 409);
+  if (ret.supplier_id && credit.supplier_id && String(ret.supplier_id) !== String(credit.supplier_id))
+    return json({ error: "הזיכוי והחזרה שייכים לספקים שונים" }, 409);
+  const { data: other } = await supabase.from("returns")
+    .select("id").eq("credit_invoice_id", invoiceId).neq("id", id).limit(1);
+  if (other && other.length > 0) return json({ error: "הזיכוי כבר משויך לחזרה אחרת", returnId: other[0].id }, 409);
+
+  const { data, error } = await supabase.from("returns")
+    .update({ ...creditFields(credit), matched_by: "manual" }).eq("id", id).select("*").maybeSingle();
+  if (error) return json({ error: error.message }, 500);
+  return json(data);
+}
+
+/**
+ * PUT /delivery-notes/:id/approve | unapprove — "אשר התאמה" (05.11 §35). Every link
+ * row of the note gets her stamp; the note closes as approved and leaves the lists
+ * (kept, under "ארכיון"). Manager-only.
+ */
+async function setDeliveryLinkApproval(
+  supabase: SupabaseClient, noteId: string, on: boolean, actor?: string,
+): Promise<Response> {
+  const { data, error } = await supabase.from("delivery_note_invoices")
+    .update({ approved_at: on ? new Date().toISOString() : null, approved_by: on ? (actor ?? null) : null })
+    .eq("delivery_note_id", noteId).select("invoice_id");
+  if (error) return json({ error: error.message }, 500);
+  if (!data || data.length === 0) return json({ error: "אין חשבונית מקושרת לתעודה" }, 404);
+  return json({ success: true, approved: on });
+}
+
+/** Every row of a table, paged — PostgREST answers at most ~1000 rows a request. */
+async function fetchAll(
+  supabase: SupabaseClient, table: string, columns: string, orderBy: string[],
+): Promise<DbRow[]> {
+  const PAGE = 1000;
+  const out: DbRow[] = [];
+  for (let from = 0; ; from += PAGE) {
+    let q = supabase.from(table).select(columns);
+    for (const c of orderBy) q = q.order(c, { ascending: true });
+    const { data, error } = await q.range(from, from + PAGE - 1);
+    if (error) throw new Error(`${table} read failed: ${error.message}`);
+    const rows = (data ?? []) as unknown as DbRow[];
+    out.push(...rows);
+    if (rows.length < PAGE) break;
+  }
+  return out;
+}
+
+/** approved_by on a link the job approves itself (dn_match_mode = 'auto'). */
+const AUTO_APPROVER = "אוטומטי";
+
+/**
+ * POST /matching/run — one run of the matching job. Manager-only; the weekly cron
+ * calls it with the machine key (supabase/SCHEDULE-MATCHING-RUN.sql).
+ *
+ * Exactly the demo's run, on the shared rules (`_shared/matching.ts`):
+ *   · payments ↔ invoices — only while app_settings `payment_auto_match` is not
+ *     'off'; only pairs unique on BOTH sides; never a pair she undid;
+ *   · delivery notes ↔ invoices — exactly one candidate on both sides; approved
+ *     at once only in `dn_match_mode` = 'auto', otherwise waiting for her;
+ *   · credit notes → returns — the one open return with the same supplier and
+ *     amount, or a new closed return.
+ * Then `matching_last_run`, one system_logs line, and `{ linked, at, payments,
+ * deliveries, credits }`. With no `matching_start_date` nothing is decided —
+ * `{ linked: 0, reason: 'no_start_date' }` — because a date nobody chose is not
+ * one to invent here.
+ */
+async function runMatching(supabase: SupabaseClient, auth: AuthResult): Promise<Response> {
+  const { data: settingRows, error: setErr } = await supabase.from("app_settings")
+    .select("key, value").in("key", [MATCHING_START_KEY, PAY_AUTO_KEY, DN_MATCH_MODE_KEY]);
+  if (setErr) return json({ error: setErr.message }, 500);
+  const setting = (k: string) =>
+    ((settingRows ?? []) as Array<{ key: string; value: string | null }>).find(r => r.key === k)?.value ?? null;
+  const start = String(setting(MATCHING_START_KEY) ?? "");
+  if (!ISO_DAY.test(start)) return json({ linked: 0, reason: "no_start_date" });
+
+  const now = new Date().toISOString();
+  const by = auth.viaKey ? "cron" : (auth.email ?? "manager");
+  const log = async (level: "info" | "error", message: string, context: DbRow) => {
+    const { error } = await supabase.from("system_logs").insert({ source: "matching", level, message, context });
+    if (error) console.error(`[matching] system_logs insert failed: ${error.message}`);
+  };
+
+  try {
+    const [invoices, payments, payLinks, rejects, notes, dnLinks, returns] = await Promise.all([
+      fetchAll(supabase, "invoices", "id, supplier_id, invoice_number, invoice_date, total_amount, is_duplicate, has_error", ["id"]),
+      fetchAll(supabase, "payments", "id, supplier_id, amount, payment_date, value_date, status, cancelled_at", ["id"]),
+      fetchAll(supabase, "invoice_payments", "invoice_id, payment_id, paid_date, matched_by, matched_at", ["id"]),
+      fetchAll(supabase, "invoice_payment_rejects", "invoice_id, payment_id", ["invoice_id", "payment_id"]),
+      fetchAll(supabase, "delivery_notes", "id, supplier_id, date, amount, invoice_id, receipt_settled_at, intake_source, is_duplicate", ["id"]),
+      fetchAll(supabase, "delivery_note_invoices", "delivery_note_id, invoice_id, created_at, matched_by, approved_at, approved_by", ["delivery_note_id", "invoice_id"]),
+      fetchAll(supabase, "returns", "id, supplier_id, amount, credit_invoice_id, supplier_credit_note_number, status", ["id"]),
+    ]);
+
+    // ── Payments ↔ invoices ────────────────────────────────────────────────
+    let paid = 0;
+    if (setting(PAY_AUTO_KEY) !== "off") {
+      const add = autoMatchPayments({
+        payments, invoices, links: payLinks as unknown as InvoicePaymentLink[],
+        rejects: rejects as unknown as PaymentReject[], startDate: start, now,
+      }).add;
+      if (add.length > 0) {
+        const { data, error } = await supabase.from("invoice_payments").upsert(
+          add.map(l => ({
+            invoice_id: l.invoice_id, payment_id: l.payment_id, paid_date: l.paid_date,
+            matched_by: "auto", matched_at: now,
+          })),
+          { onConflict: "invoice_id,payment_id", ignoreDuplicates: true },
+        ).select("invoice_id");
+        if (error) throw new Error(`invoice_payments insert failed: ${error.message}`);
+        paid = (data ?? []).length;
+      }
+    }
+
+    // ── Delivery notes ↔ invoices ──────────────────────────────────────────
+    const absolute = setting(DN_MATCH_MODE_KEY) === "auto";
+    const dn = matchDeliveries({ notes, invoices, links: dnLinks as unknown as DnLink[], startDate: start, now });
+    let delivered = 0;
+    for (const l of dn.add) {
+      const { data, error } = await supabase.from("delivery_note_invoices").upsert({
+        delivery_note_id: l.delivery_note_id, invoice_id: l.invoice_id, created_by: "matching",
+        matched_by: "auto",
+        approved_at: absolute ? now : null, approved_by: absolute ? AUTO_APPROVER : null,
+      }, { onConflict: "delivery_note_id,invoice_id", ignoreDuplicates: true }).select("invoice_id");
+      if (error) throw new Error(`delivery_note_invoices insert failed: ${error.message}`);
+      if ((data ?? []).length === 0) continue;
+      // The note's stage and invoice_id mirror follow its links — the same rule
+      // as a person's link (recomputeNoteStage), not a private one.
+      const res = await recomputeNoteStage(supabase, l.delivery_note_id);
+      if (res.error) throw new Error(`stage of ${l.delivery_note_id}: ${res.error}`);
+      delivered++;
+    }
+
+    // ── Credit notes → returns ─────────────────────────────────────────────
+    let credits = 0;
+    const credited = new Set(returns.map(r => String(r.credit_invoice_id ?? "")).filter(Boolean));
+    const creditNotes = invoices.filter(i =>
+      Number(i.total_amount) < 0 && !i.is_duplicate && !i.has_error && !!i.supplier_id &&
+      String(i.invoice_date ?? "") >= start && !credited.has(String(i.id)));
+    for (const c of creditNotes) {
+      const fields = creditFields(c);
+      const where = returnForCredit(c, returns);
+      if ("attachTo" in where) {
+        const { error } = await supabase.from("returns")
+          .update({ ...fields, matched_by: "auto" }).eq("id", String(where.attachTo.id));
+        if (error) {
+          if (error.code === "23505") continue;   // another run took it first
+          throw new Error(`returns update failed: ${error.message}`);
+        }
+        Object.assign(where.attachTo, fields);
+      } else {
+        const row = {
+          supplier_id: c.supplier_id, date: c.invoice_date, amount: Math.abs(Number(c.total_amount)),
+          reason: "נפתח מחשבונית זיכוי", opened_by_credit: true, created_by: "מהמייל", ...fields,
+        };
+        const { data, error } = await supabase.from("returns").insert(row).select("id").single();
+        if (error) {
+          if (error.code === "23505") continue;
+          throw new Error(`returns insert failed: ${error.message}`);
+        }
+        returns.unshift({ ...row, id: data?.id });
+      }
+      credits++;
+    }
+
+    const run = { at: now, payments: paid, deliveries: delivered, credits };
+    const { error: lastErr } = await supabase.from("app_settings").upsert(
+      { key: MATCHING_LAST_RUN_KEY, value: JSON.stringify(run), updated_at: now },
+      { onConflict: "key" },
+    );
+    if (lastErr) console.error(`[matching] matching_last_run write failed: ${lastErr.message}`);
+    await log("info", "matching run", {
+      action: `ריצת התאמות — ${paid} תשלומים, ${delivered} תעודות, ${credits} זיכויים נסגרו`,
+      doc_type: "—", intake: "system", ok: true, by,
+    });
+    return json({ linked: paid + delivered + credits, ...run });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    await log("error", "matching run failed", { action: "ריצת התאמות נכשלה", doc_type: "—", intake: "system", ok: false, by, error: msg });
+    return json({ error: "Matching run failed", details: msg }, 500);
+  }
+}
+
 // ─── Router ───────────────────────────────────────────────────────────────────
 
 // Result of authenticating a request. `role` is the SERVER-DERIVED role
@@ -3475,6 +4063,9 @@ interface AuthResult {
    *  to stamp authorship server-side so a client cannot claim to be someone else.
    *  Absent on x-hadas-key calls, which have no human behind them. */
   email?: string;
+  /** Display name from the verified user's metadata, for authorship lines a person
+   *  reads (record_notes.author_name). Falls back to the email where unset. */
+  name?: string;
 }
 
 // Two valid auth paths:
@@ -3503,7 +4094,9 @@ async function authenticate(req: Request, supabase: SupabaseClient): Promise<Aut
     // Mirrors src/hooks/useAuth.ts: 'employee' is the only restricted role;
     // anything else (incl. 'manager' / null) is treated as manager.
     const role = (data.role as string) === "employee" ? "employee" : "manager";
-    return { ok: true, role, email: user.email ?? undefined };
+    const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
+    const name = [meta.name, meta.full_name].find(v => typeof v === "string" && v.trim()) as string | undefined;
+    return { ok: true, role, email: user.email ?? undefined, name: name?.trim() };
   }
 
   return { ok: false };
@@ -3578,6 +4171,13 @@ const EMPLOYEE_PIPELINE_WRITES: RegExp[] = [
 
 function employeeMayAccess(method: string, path: string): boolean {
   if (method === "POST" && (path === "/returns" || path === "/delivery-notes" || path === "/orders")) return true;
+  // A line in a record's thread (05.11 §6) — the employee writes it, the owner
+  // answers under it. The handler limits her to the record types she can open and
+  // returns only the note itself. No figure.
+  if (method === "POST" && path === "/record-notes") return true;
+  // The words on a customer order — name, phone, description, expected date. She
+  // is the one on the phone. Orders hold no money; stage moves by its own routes.
+  if (method === "PUT" && /^\/orders\/[^/]+$/.test(path)) return true;
   if (method === "PUT" && path === "/note-handled") return true;
   // The suggestion list is a read, but it is served by this API rather than the anon
   // client because it joins invoices to the link table. Advisory only — it attaches
@@ -3812,10 +4412,10 @@ Deno.serve(async (req: Request) => {
       return await setNoteHandled(req, supabase, auth.email);
     const dnLines = path.match(/^\/delivery-notes\/([^/]+)\/line-items$/);
     if (dnLines && req.method === "PUT")
-      return await setLineItems(req, supabase, "delivery_notes", dnLines[1]);
+      return await setLineItems(req, supabase, "delivery_notes", dnLines[1], auth.role);
     const invLines = path.match(/^\/invoices\/([^/]+)\/line-items$/);
     if (invLines && req.method === "PUT")
-      return await setLineItems(req, supabase, "invoices", invLines[1]);
+      return await setLineItems(req, supabase, "invoices", invLines[1], auth.role);
     const dnNotes = path.match(/^\/delivery-notes\/([^/]+)\/notes$/);
     if (dnNotes && req.method === "PUT")
       return await setDeliveryNotes(req, supabase, dnNotes[1]);
@@ -3946,6 +4546,28 @@ Deno.serve(async (req: Request) => {
       if (req.method === "PUT")    return await renameCategory(req, supabase, categoryMatch[1]);
       if (req.method === "DELETE") return await deleteCategory(supabase, categoryMatch[1], url);
     }
+
+    // ── Step ג: threads, order edits, paid marks, checks, credits, matching ──
+    if (path === "/record-notes" && req.method === "POST")
+      return await createRecordNote(req, supabase, auth);
+    const orderEdit = path.match(/^\/orders\/([^/]+)$/);
+    if (orderEdit && req.method === "PUT")
+      return await updateOrder(req, supabase, decodeURIComponent(orderEdit[1]));
+    if (path === "/invoice-payments" && req.method === "POST")
+      return await linkInvoicePayment(req, supabase, auth.email);
+    const ipDel = path.match(/^\/invoice-payments\/([^/]+)\/([^/]+)$/);
+    if (ipDel && req.method === "DELETE")
+      return await unlinkInvoicePayment(supabase, decodeURIComponent(ipDel[1]), decodeURIComponent(ipDel[2]), auth.email);
+    if (path === "/statement-checks" && req.method === "PUT")
+      return await markStatementCheck(req, supabase, auth.email);
+    const retCredit = path.match(/^\/returns\/([^/]+)\/credit$/);
+    if (retCredit && req.method === "PUT")
+      return await attachReturnCredit(req, supabase, decodeURIComponent(retCredit[1]));
+    const dnApproval = path.match(/^\/delivery-notes\/([^/]+)\/(approve|unapprove)$/);
+    if (dnApproval && req.method === "PUT")
+      return await setDeliveryLinkApproval(supabase, dnApproval[1], dnApproval[2] === "approve", auth.email);
+    if (path === "/matching/run" && req.method === "POST")
+      return await runMatching(supabase, auth);
 
     // ── Documents ─────────────────────────────────────────────────────────────
     // Re-classify a misclassified document into the correct table (see document_misclassified).
