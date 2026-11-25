@@ -2069,9 +2069,11 @@ async function handleInvoiceFile(
           { existingId: dupInv[0].id, invoiceNumber: extracted.invoice_number }, msgId);
         return {
           existing: {
+      // `supplierDisplayName` is declared further down — reading it here was a
+      // ReferenceError (TDZ) on every camera capture of an invoice already on file.
             invoiceId:     String(dupInv[0].id),
             invoiceNumber: extracted.invoice_number ?? "",
-            supplierName:  supplierDisplayName || extracted.vendor_name || "",
+            supplierName:  matched?.name || extracted.vendor_name || "",
           },
         };
       }
