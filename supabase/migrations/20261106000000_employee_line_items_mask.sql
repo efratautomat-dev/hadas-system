@@ -22,6 +22,10 @@
 --    live, the text an employee saves has NO prices in it — the handler MUST put
 --    the stored prices back (match by line: item + sku) for a non-manager, or the
 --    owner's prices are erased by the employee's correction of a quantity.
+--    ✓ DONE (step ג, 25.11.2026): `setLineItems` in hadas-api re-reads the stored
+--    text for a non-manager, drops any price she sent, and puts each stored price
+--    back on its line (item + sku; a renamed line takes the price of the stored
+--    line in the same position). Deploy hadas-api BEFORE or WITH this migration.
 --
 -- Column lists are copied from the LATEST definitions — invoices_v from
 -- 20260823000000_goods_pipeline, delivery_notes_v from
