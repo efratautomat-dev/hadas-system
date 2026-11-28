@@ -8,7 +8,6 @@ import {
 import { useStatements, type ChangeTypeResult } from '../hooks/useStatements'
 import { useLedgerMarks } from '../hooks/useLedgerMarks'
 import type {
-  VendorStatementStatus,
   StatementMatchMethod,
   VendorStatement as ServerStatement,
 } from '../hooks/useStatements'
@@ -19,7 +18,7 @@ import { useLedgerResets } from '../hooks/useLedgerResets'
 import { buildLedger, type LedgerResult } from '../lib/supplierLedger'
 import { useNotesTarget } from '../lib/notesTargetContext'
 import { CopyButton } from './ui/CopyButton'
-import { statementDiff, statementVerdict } from '../lib/ledgerEngine'
+import { statementDiff } from '../lib/ledgerEngine'
 import { printStatementPDF } from '../utils/pdf'
 import { openStoredFile } from '../lib/storage'
 import { isoToDisplay } from '../lib/dates'
@@ -75,17 +74,6 @@ const MATCH_METHOD_TEXT: Record<
   none:          { lead: 'לא זוהה',   em: 'ספק',                        tail: ' — הכרטסת ממתינה לשיוך',      tone: 'warn' },
   unknown:       { lead: 'לא נרשמה',  em: 'דרך הזיהוי',                 tail: ' — כרטסת שנקלטה לפני העדכון', tone: 'warn' },
 }
-
-// The status filter row. Order follows how the owner works the screen: what needs
-// looking at first, then the two verdicts, then the workflow states.
-const STATUS_FILTERS: { key: VendorStatementStatus | 'all'; label: string }[] = [
-  { key: 'all',           label: 'הכל' },
-  { key: 'needs_review',  label: 'לבדיקה' },
-  { key: 'mismatch',      label: 'אי-התאמה' },
-  { key: 'matched',       label: 'תואמות' },
-  { key: 'investigating', label: 'בבדיקה' },
-  { key: 'pending',       label: 'ממתינות' },
-]
 
 function formatILS(n: number | null | undefined) {
   const safe = n ?? 0
@@ -300,8 +288,9 @@ function SupplierPicker({
 // ── Her manual check (DEMO, 31.10.2026) ─────────────────────────────────────
 // The status of a statement is what SHE decided after comparing the papers:
 // "בדקתי · תואם" / "בדקתי · לא תואם". It holds until a new invoice or payment of
-// that supplier enters after it; then it reads "לא תואם · N תנועות חדשות". The
-// automatic balance comparison stays on screen, labelled "לידיעה בלבד".
+// that supplier enters after it; then it reads "לא תואם · N תנועות חדשות".
+// There is NO automatic verdict any more (owner, 28.11.2026): the two figures and
+// their difference are shown as numbers for her to compare, never as a chip.
 interface ManualCheck {
   state: StatementState
   history: StatementCheck[]
@@ -316,7 +305,7 @@ const CHECK_TONE = {
 } as const
 
 function checkLabel(st: StatementState): string {
-  if (st.kind === 'never') return 'עוד לא נבדק'
+  if (st.kind === 'never') return 'חדש'
   if (st.kind === 'match') return 'תואם'
   if (st.kind === 'mismatch') return 'לא תואם'
   return `לא תואם · ${st.newRows.length} תנועות חדשות שלא אושרו`
@@ -412,13 +401,13 @@ function ManualCheckPanel({ manual }: { manual: ManualCheck }) {
 }
 
 interface DetailPageProps {
-  /** DEMO: her manual check. Absent = production's automatic verdict, as today. */
+  /** Her manual check — the only verdict a statement has (28.11.2026). */
   manual?: ManualCheck
   /** A ledger row opens its invoice / payment. */
   onOpenRow?: OpenLedgerRow
   stmt: VendorStatement
   ledger: LedgerResult
-  /** Supplier flagged בהסדר תשלום — excluded from balance tracking, so no verdict. */
+  /** Supplier flagged בהסדר תשלום — excluded from balance tracking. */
   paymentArrangement: boolean
   savedNotes: string
   suppliers: SupplierLite[]
@@ -427,7 +416,7 @@ interface DetailPageProps {
   onBack: () => void
   onExpandDoc: () => void
   onOpenSource: () => void
-  /** Save the figure printed on the supplier's statement, and the verdict with it. */
+  /** Save the figure printed on the supplier's statement. */
   onVendorBalanceSave: (id: string, vendorBalance: number) => void
   onAssignSupplier: (id: string, supplierId: string) => void
   onSaveNotes: (id: string, notes: string) => Promise<void>
@@ -519,10 +508,8 @@ function DetailPage({
   // gap) and simply decline to render a verdict. Ingest does the same: it records
   // the figures and raises no alert.
   const comparable = vendor != null && !!stmt.supplier_id && !paymentArrangement
-  // One rule, from the engine — see `statementVerdict`. Deriving it here by hand
-  // is how the list and the detail of the SAME statement came to disagree.
+  // A number to look at, not a verdict: no colour for "matched", no chip.
   const diff    = comparable ? statementDiff(ourBalance, vendor as number) : null
-  const matched = comparable && statementVerdict(ourBalance, vendor) === 'matched'
   const supplier = suppliers.find(s => s.id === stmt.supplier_id)
 
   const shown = view?.rows ?? ledger.rows
@@ -690,7 +677,7 @@ function DetailPage({
                 </span>
               )}
               {rangeDiff != null && (
-                <span className="rounded-full font-bold" style={{ background: rangeDiff === 0 ? '#DCFCE7' : '#FEE2E2', color: rangeDiff === 0 ? '#166534' : '#DC2626', padding: '3px 10px' }}>
+                <span className="rounded-full font-bold" style={{ background: '#F3F4F6', color: '#374151', padding: '3px 10px' }}>
                   הפרש בטווח: {formatILS(rangeDiff)}
                 </span>
               )}
@@ -785,31 +772,11 @@ function DetailPage({
             </div>
             <div className="text-center">
               <p style={{ fontSize: '11px', color: '#9CA3AF' }}>הפרש</p>
-              <p className="font-black" style={{ fontSize: '20px', direction: 'ltr', color: diff == null ? '#9CA3AF' : matched ? '#166534' : '#DC2626' }}>
+              <p className="font-black" style={{ fontSize: '20px', direction: 'ltr', color: diff == null ? '#9CA3AF' : '#1F2937' }}>
                 {diff == null ? '—' : formatILS(diff)}
               </p>
             </div>
           </div>
-
-          {/* Nothing to compare → no verdict. Claiming "לא תואם" against a blank is
-              how the screen used to accuse a supplier of a gap nobody measured. */}
-          {manual && <span className="text-gray-400" style={{ fontSize: '11.5px', fontWeight: 700 }}>השוואה אוטומטית · לידיעה בלבד:</span>}
-          <span
-            className="rounded-full font-bold inline-flex items-center gap-2"
-            style={{
-              fontSize: '13px', padding: '7px 14px',
-              ...(diff == null
-                ? { background: '#F3F4F6', color: '#6B7280' }
-                : matched
-                  ? { background: '#DCFCE7', color: '#166534' }
-                  : { background: '#FEE2E2', color: '#DC2626' }),
-            }}
-          >
-            {!stmt.supplier_id ? 'ממתינה לשיוך ספק'
-              : paymentArrangement ? 'ספק בהסדר — מוחרג ממעקב'
-              : diff == null ? 'טרם התקבלה יתרת ספק'
-              : matched ? 'תואם' : 'לא תואם'}
-          </span>
 
           <div style={{ marginInlineStart: 'auto' }} className="flex items-center gap-2 flex-wrap">
             {manual && <CheckChip state={manual.state} />}
@@ -864,8 +831,7 @@ function DetailPage({
             className="text-right"
             style={{ padding: '9px 20px', background: '#DBEAFE', color: '#1E40AF', fontSize: '12.5px', fontWeight: 600 }}
           >
-            ספק בהסדר תשלום — היתרה מוחרגת ממעקב, ולכן לא נקבע פסק דין אוטומטי לכרטסת.
-            הסכומים למטה מוצגים למידע בלבד.
+            ספק בהסדר תשלום — היתרה מוחרגת ממעקב. הסכומים למטה מוצגים למידע בלבד.
           </div>
         )}
       </div>
@@ -1054,7 +1020,6 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, checksApi }: Reco
   const [statements, setStatements] = useState<VendorStatement[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [viewDoc, setViewDoc] = useState<string | null>(null)   // arrived statement doc → popup
-  const [filterStatus, setFilterStatus] = useState<VendorStatementStatus | 'all'>('all')
   const [search, setSearch] = useState('')
   // Local, optimistic echoes of the two edits this screen makes. A write goes to
   // the server AND lands here, so the manager sees the result immediately instead
@@ -1159,28 +1124,14 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, checksApi }: Reco
       const live = buildLedger(
         st.supplier_id, allInvoices, allPayments, sup.openingBalance ?? 0, { resets },
       ).closingBalance
-      const arrangement = sup.paymentArrangement ?? false
       const vendor = st.vendor_balance
-      const liveDiff = vendor == null ? 0 : statementDiff(live, vendor)
-      // The engine's rule, the same one the detail page and ingest apply — no
-      // hand-written tolerance here.
-      const verdict = statementVerdict(live, vendor)
       return {
         ...st,
         our_balance: live,
-        // Diff follows the recomputed balance; an unknown vendor figure keeps 0
-        // rather than inventing a mismatch.
-        diff: liveDiff,
-        // The VERDICT must follow the live diff too. Recomputing the diff alone
-        // left rows reading "תואם" beside a large gap — the verdict was decided
-        // against the stale our_balance and never revisited. Only the two
-        // comparison outcomes are overridden; pending / investigating /
-        // needs_review are WORKFLOW states the manager owns, and are left alone.
-        // A supplier בהסדר תשלום is excluded from balance tracking, so no verdict
-        // is drawn for it here either — same rule ingest applies.
-        status: (!arrangement && verdict && (st.status === 'matched' || st.status === 'mismatch'))
-          ? verdict
-          : st.status,
+        // Diff follows the recomputed balance; an unknown vendor figure keeps 0.
+        // The stored `status` is NOT touched: there is no automatic verdict any
+        // more (28.11.2026) — her manual check is the statement's state.
+        diff: vendor == null ? 0 : statementDiff(live, vendor),
       }
     }))
   }, [ledgerReady, serverStatements, suppliersData, allInvoices, allPayments, resets, supplierOverride])
@@ -1198,18 +1149,8 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, checksApi }: Reco
     setSelectedId(initialStatementId)
   }, [initialStatementId, serverStatements])
 
-  const counts = {
-    matched:       statements.filter((s) => s.status === 'matched').length,
-    mismatch:      statements.filter((s) => s.status === 'mismatch').length,
-    pending:       statements.filter((s) => s.status === 'pending').length,
-    investigating: statements.filter((s) => s.status === 'investigating').length,
-    needs_review:  statements.filter((s) => s.status === 'needs_review').length,
-  }
-
   const filtered = statements.filter((s) => {
-    if (checksApi) {
-      if (checkFilter !== 'all' && checkKind(checkState(s.supplier_id)) !== checkFilter) return false
-    } else if (filterStatus !== 'all' && s.status !== filterStatus) return false
+    if (checkFilter !== 'all' && checkKind(checkState(s.supplier_id)) !== checkFilter) return false
     if (search && !s.supplier_name.toLowerCase().includes(search.toLowerCase())) return false
     return true
   })
@@ -1276,15 +1217,11 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, checksApi }: Reco
     }
     setDetailError(null)
     // `our_balance` on the row is the LIVE figure — the effect above recomputes it.
-    const arrangement = !!(suppliersData.find(x => x.id === stmt.supplier_id) as
-      { paymentArrangement?: boolean } | undefined)?.paymentArrangement
-    const verdict = arrangement ? null : statementVerdict(stmt.our_balance, vendorBalance)
+    // No verdict is written: the check is hers (28.11.2026).
     try {
       await resolveStatement(id, {
         vendorBalance,
         diff: statementDiff(stmt.our_balance, vendorBalance),
-        // No verdict to draw (supplier בהסדר תשלום) → leave the workflow state alone.
-        ...(verdict ? { status: verdict } : {}),
       })
     } catch (e) {
       setDetailError(`היתרה לא נשמרה: ${e instanceof Error ? e.message : String(e)}`)
@@ -1454,10 +1391,9 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, checksApi }: Reco
           of being tiles: hiding them app-wide took the only way to filter this
           screen with them. The count rides on the chip, so nothing is lost. */}
       <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', flexWrap: 'wrap' }}>
-          {checksApi ? (
-            // Demo: the filter follows HER check, not the automatic comparison.
+          {/* The filter follows HER check — there is no automatic one. */}
             <FilterTabs
-              tabs={([['all', 'הכל'], ['never', 'עוד לא נבדק'], ['match', 'תואם'], ['mismatch', 'לא תואם']] as [CheckFilter, string][])
+              tabs={([['all', 'הכל'], ['never', 'חדש'], ['match', 'תואם'], ['mismatch', 'לא תואם']] as [CheckFilter, string][])
                 .map(([key, label]) => ({
                   key, label,
                   count: key === 'all' ? statements.length : statements.filter(st => checkKind(checkState(st.supplier_id)) === key).length,
@@ -1466,20 +1402,6 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, checksApi }: Reco
               onChange={k => setCheckFilter(k === checkFilter && k !== 'all' ? 'all' : k)}
               style={{ flex: 1 }}
             />
-          ) : (
-          <FilterTabs
-            tabs={STATUS_FILTERS.map(({ key, label }) => ({
-              key,
-              label,
-              count: key === 'all' ? statements.length : counts[key],
-            }))}
-            value={filterStatus}
-            // Clicking the active tab clears back to הכל — the tiles behaved the
-            // same way, and it saves a trip to a separate "clear" control.
-            onChange={k => setFilterStatus(k === filterStatus && k !== 'all' ? 'all' : k)}
-            style={{ flex: 1 }}
-          />
-          )}
       </div>
 
       {/* Filter bar */}
@@ -1499,13 +1421,13 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, checksApi }: Reco
           />
           <SearchIcon className="absolute top-1/2 -translate-y-1/2 left-3 w-4 h-4 text-gray-400 pointer-events-none" />
         </div>
-        {filterStatus !== 'all' && (
+        {checkFilter !== 'all' && (
           <button
             className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold border-2 transition-colors"
             style={{ borderColor: '#EEEEF2', color: '#6B7280' }}
             onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.borderColor = 'var(--brand-primary)')}
             onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.borderColor = '#EEEEF2')}
-            onClick={() => setFilterStatus('all')}
+            onClick={() => setCheckFilter('all')}
           >
             <X className="w-3.5 h-3.5" />
             נקה סינון
@@ -1597,8 +1519,7 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, checksApi }: Reco
                 <span
                   className="text-sm font-bold"
                   style={{
-                    color: !comparableRow(stmt) ? '#9CA3AF'
-                      : stmt.diff > 0 ? '#DC2626' : stmt.diff < 0 ? '#1E40AF' : '#166534',
+                    color: !comparableRow(stmt) ? '#9CA3AF' : '#374151',
                   }}
                 >
                   {comparableRow(stmt) ? formatILS(stmt.diff) : '—'}

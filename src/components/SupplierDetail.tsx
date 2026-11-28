@@ -238,8 +238,8 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
   const orders     = openForSupplier(supplier.id)
   const returns    = allReturns.filter((r) => r.supplierId === supplier.id).sort(newestFirst)
   const statements = allStatements.filter((s) => s.supplier_id === supplier.id).sort(newestFirst)
-  // Statements needing attention drive the warning badge on the card.
-  const statementAlerts = statements.filter((s) => s.status === 'mismatch' || s.status === 'needs_review').length
+  // No automatic verdict drives a badge here any more (28.11.2026): the check is manual.
+  const statementAlerts = 0
 
   // Tell the notes panel who this screen is about.
   useNotesTarget(supplier.id, supplier.name)

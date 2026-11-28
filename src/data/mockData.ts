@@ -457,15 +457,6 @@ export const mockAlerts: Alert[] = [
     relatedId: 'INV-2026-001',
   },
   {
-    id: 'ALT-002',
-    type: 'statement_mismatch',
-    date: '12/05/2026',
-    description: 'הפרש של ₪3,200 בין כרטסת ספק למסמכי ספק — יש לבדוק ולפתור לפני סגירת החודש',
-    status: 'new',
-    supplier: 'אסם השקעות',
-    relatedId: 'REC-044',
-  },
-  {
     id: 'ALT-003',
     type: 'delivery_note',
     date: '12/05/2026',
@@ -484,15 +475,6 @@ export const mockAlerts: Alert[] = [
     relatedId: 'INV-2026-007',
   },
   {
-    id: 'ALT-005',
-    type: 'statement_mismatch',
-    date: '10/05/2026',
-    description: 'הפרש של ₪850 בין כרטסת ספק לנתוני המערכת — טרם טופל',
-    status: 'read',
-    supplier: 'שטראוס גרופ',
-    relatedId: 'REC-041',
-  },
-  {
     id: 'ALT-006',
     type: 'delivery_note',
     date: '09/05/2026',
@@ -509,14 +491,5 @@ export const mockAlerts: Alert[] = [
     status: 'resolved',
     supplier: 'מקורות מים',
     relatedId: 'INV-2026-002',
-  },
-  {
-    id: 'ALT-008',
-    type: 'statement_mismatch',
-    date: '05/05/2026',
-    description: 'אי-התאמה בכרטסת ספק נסטלה ישראל טופלה — עודכנה רשומת התשלום ואושרה',
-    status: 'resolved',
-    supplier: 'נסטלה ישראל',
-    relatedId: 'REC-038',
   },
 ]

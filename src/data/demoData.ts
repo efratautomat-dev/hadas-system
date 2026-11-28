@@ -249,7 +249,6 @@ const ALERT_DATE: Record<string, string> = {
   al_03: '2026-06-10',
   al_04: '2026-06-09',
   al_05: '2026-06-08',
-  al_06: '2026-07-02',
 }
 const ALERT_STATUS: Record<string, string> = {
   al_01: 'unread',
@@ -257,7 +256,6 @@ const ALERT_STATUS: Record<string, string> = {
   al_03: 'unread',
   al_04: 'read',
   al_05: 'unread',
-  al_06: 'unread',
 }
 function alertPayload(a: (typeof seed.alerts)[number]): Row {
   switch (a.type) {
@@ -274,10 +272,6 @@ function alertPayload(a: (typeof seed.alerts)[number]): Row {
       return { typedSupplierName: 'מכבסת היוקרה', supplierName: 'מכבסת היוקרה', supplierId: 'sup_09' }
     case 'invoice_old_date':
       return { existingInvoiceId: a.entity_id ?? '', invoiceId: a.entity_id ?? '' }
-    // statementId is the routing key the alerts screen uses to deep-link into
-    // ONE statement's reconciliation page (Alerts.routeAlert).
-    case 'statement_mismatch':
-      return { statementId: a.entity_id ?? '', typedSupplierName: 'הדפסות רימון', supplierId: 'sup_03' }
     default:
       return {}
   }

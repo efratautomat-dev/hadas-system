@@ -71,7 +71,6 @@ const ALERT_TYPE_CONFIG: Record<string, AlertTypeConf> = {
   return_amount_mismatch:      b('פער בהחזר',               AlertCircle,   'urgent'),
   // Raised for real by the statement reconciliation on ingest — no longer a
   // mock-only type, so it gets a bucket and appears in the type filter.
-  statement_mismatch:          b('אי-התאמת כרטסת',          Scale,         'urgent'),
   // The כרטסת twin of invoice_ingest_failed: extraction returned nothing usable,
   // so the row was saved with no supplier and no balance and is inert until a
   // human reads the document and fills both in. Broken ingest → urgent, not a
@@ -547,7 +546,7 @@ export function resolveAlertDestination(
   // job. The card's own "פתח מייל מקורי" button still covers the email whenever
   // payload.messageLink is present.
   if (
-    t === 'statement_save_failed' || t === 'statement_mismatch' ||
+    t === 'statement_save_failed' ||
     t === 'statement_extract_failed'
   ) {
     if (statementId && handlers.onOpenStatement) { handlers.onOpenStatement(statementId); return }

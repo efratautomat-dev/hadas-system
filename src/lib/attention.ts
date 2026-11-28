@@ -91,7 +91,6 @@ const W = {
 const COVERED_ALERT_TYPES = new Set([
   'invoice_approval_required',
   'invoice_duplicate', 'duplicate_invoice',
-  'statement_mismatch',
 ])
 
 export interface AttentionInput {
@@ -225,22 +224,17 @@ export function buildAttention(input: AttentionInput): {
   }
 
   // ── Statements ─────────────────────────────────────────────────────────────
+  // Only a statement nobody could assign. There is no automatic "פער בכרטסת"
+  // chip any more (owner, 28.11.2026): the check is hers, by hand, and a statement
+  // with new movements since her check is the home tile's "כרטסות עם תנועות חדשות".
   if (scope.statements) {
     for (const s of statements) {
-      if (s.status !== 'mismatch' && s.status !== 'needs_review') continue
-      if (!s.supplier_id) {
-        unassigned.push({
-          key: `stmt:${s.id}`,
-          title: 'כרטסת שהגיעה בלי ספק',
-          meta: `נקלטה ${shortDate(s.uploaded_at)} · לא זוהה ספק על המסמך`,
-          action: 'שייכי ←',
-          target: { kind: 'statement', id: s.id },
-        })
-        continue
-      }
-      add(s.supplier_id, s.supplier_name, {
-        key: `stmt:${s.id}`, tone: 'red', weight: W.mismatch,
-        label: s.diff ? `פער בכרטסת · ${ils(s.diff)}` : 'כרטסת לא תואמת',
+      if (s.supplier_id) continue
+      unassigned.push({
+        key: `stmt:${s.id}`,
+        title: 'כרטסת שהגיעה בלי ספק',
+        meta: `נקלטה ${shortDate(s.uploaded_at)} · לא זוהה ספק על המסמך`,
+        action: 'שייכי ←',
         target: { kind: 'statement', id: s.id },
       })
     }

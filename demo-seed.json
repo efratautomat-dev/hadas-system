@@ -729,14 +729,6 @@
       "detail": "ספק קיים שחסרים לו פרטים",
       "entity_id": null,
       "severity": "medium"
-    },
-    {
-      "id": "al_06",
-      "type": "statement_mismatch",
-      "title": "אי-התאמת כרטסת",
-      "detail": "כרטסת יוני 2026 מ\"הדפסות רימון\" — הפרש 43,560 ₪ מול הכרטסת שלנו",
-      "entity_id": "stmt_02",
-      "severity": "high"
     }
   ]
 }
