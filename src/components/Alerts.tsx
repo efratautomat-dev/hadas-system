@@ -454,7 +454,7 @@ export function resolveAlertDestination(
     t === 'invoice_low_confidence' || t === 'invoice_ingest_failed' ||
     t === 'invoice_link_failed'    || t === 'invoice_old_date'      ||
     t === 'needs_review'           || t === 'invoice_unclassified'  ||
-    t === 'extraction_failed'
+    t === 'extraction_failed'      || t === 'invoice_amount_unreadable'
   ) {
     if (invoiceId       && handlers.onOpenInvoice)                { handlers.onOpenInvoice(invoiceId);                 return }
     if (gmailMessageId  && handlers.onOpenInvoiceByGmailMessageId){ handlers.onOpenInvoiceByGmailMessageId(gmailMessageId, openSourceEmail); return }
@@ -475,7 +475,8 @@ export function resolveAlertDestination(
     t === 'invoice_no_attachment'  || t === 'invoice_no_valid_attachment' ||
     t === 'statement_no_file'      || t === 'delivery_note_no_file'       ||
     t === 'return_no_file'         || t === 'delivery_note_ingest_failed' ||
-    t === 'statement_ingest_failed'|| t === 'return_ingest_failed'
+    t === 'statement_ingest_failed'|| t === 'return_ingest_failed' ||
+    t === 'receipt_skipped'
   ) {
     openSourceEmail()
     return
@@ -502,6 +503,14 @@ export function resolveAlertDestination(
   // supplier's page so the details can be completed/verified.
   if (t === 'supplier_incomplete' || t === 'supplier_details_review') {
     if (supplierId && handlers.onOpenSupplier) { handlers.onOpenSupplier(supplierId); return }
+    // No supplier id: ingest failed to create the card (the alert is raised with
+    // the name it read). Open the new-supplier form prefilled with that name —
+    // the form's own duplicate check catches a supplier that does exist under it.
+    const typedName = (p.typedSupplierName as string | undefined)?.trim()
+    if (t === 'supplier_incomplete' && typedName && handlers.onCreateSupplierFromAlert) {
+      handlers.onCreateSupplierFromAlert(alert)
+      return
+    }
     handlers.onPageChange?.('suppliers')
     return
   }
@@ -545,11 +554,13 @@ export function resolveAlertDestination(
   }
 
   if (t === 'delivery_note')      { handlers.onPageChange?.('deliveries');     return }
+  // The weekly backup lives in Settings (its "גיבוי" tab); there is no row to open.
+  if (t === 'backup_failed' || t === 'backup_table_unlisted') { handlers.onPageChange?.('settings'); return }
   // Unknown type — leave the user on the alerts page (no-op).
 }
 
 export default function Alerts({
-  alerts, onMarkRead, onMarkResolved, onDelete,
+  alerts, onMarkRead, onMarkResolved, onDelete, onCreateSupplierFromAlert,
   onOpenInvoice, onOpenInvoiceDuplicate, onOpenInvoiceByGmailMessageId,
   onOpenSupplier, onOpenSupplierByName, onOpenReturn, onOpenStatement, onOpenDeliveryNote, onPageChange,
   savedScrollY, onScrollSave,
@@ -675,6 +686,7 @@ export default function Alerts({
                   onOpenDeliveryNote,
                   onOpenStatement,
                   onPageChange,
+                  onCreateSupplierFromAlert,
                 })
               }}
             />
