@@ -184,11 +184,11 @@ const payments: Row[] = seed.payments.map((p) => ({
 // תוויות פלוס would turn its `תואם` statement into a gap nobody made.
 const pendingPayments: Row[] = [
   { id: 'pay_p1', supplier_id: 'sup_07', amount: 3110, payment_type: 'צ׳ק', payment_date: '2026-06-01', value_date: '2026-06-17',
-    reference: 'CHK-30411', notes: '', status: 'pending', bizbox_exported_at: null, created_at: '2026-06-01T08:00:00' },
+    reference: 'CHK-30411', notes: '', status: 'paid', bizbox_exported_at: null, created_at: '2026-06-01T08:00:00' },
   { id: 'pay_p2', supplier_id: 'sup_04', amount: 8240, payment_type: 'צ׳ק', payment_date: '2026-06-02', value_date: '2026-06-18',
-    reference: '', notes: '', status: 'pending', bizbox_exported_at: null, created_at: '2026-06-02T08:00:00' },
+    reference: '', notes: '', status: 'paid', bizbox_exported_at: null, created_at: '2026-06-02T08:00:00' },
   { id: 'pay_p3', supplier_id: 'sup_06', amount: 12400, payment_type: 'העברה בנקאית', payment_date: '2026-06-10', value_date: '2026-06-22',
-    reference: 'TRF-88213', notes: '', status: 'pending', bizbox_exported_at: null, created_at: '2026-06-10T08:00:00' },
+    reference: 'TRF-88213', notes: '', status: 'paid', bizbox_exported_at: null, created_at: '2026-06-10T08:00:00' },
 ]
 
 const RETURN_STATUS: Record<string, string> = {

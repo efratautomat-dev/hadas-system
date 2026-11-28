@@ -211,7 +211,9 @@ export function buildAttention(input: AttentionInput): {
   // ── Payments due this week (today and tomorrow have their own block) ────────
   if (scope.payments) {
     for (const p of payments) {
-      if (p.status !== 'pending' || !p.valueDate) continue
+      // No payment status but "בוטל" (28.11.2026) — the value date alone says
+      // when the money leaves.
+      if (p.status === 'cancelled' || !p.valueDate) continue
       const d = daysBetween(today, p.valueDate)
       if (d === null || d < 2 || d > 7) continue
       add(p.supplier_id, p.supplier, {
@@ -279,18 +281,20 @@ export function buildAttention(input: AttentionInput): {
 
 export interface DueLine {
   payment: Payment
-  /** Negative = past its value date and still pending. */
+  /** 0 = today, 1 = tomorrow. */
   days: number
 }
 
-/** Pending payments whose money leaves today or tomorrow — or already should
- *  have. Overdue ones are the most urgent of all, so they are not filtered out. */
+/** Payments whose money leaves today or tomorrow. A payment has no "pending"
+ *  state (owner, 28.11.2026: paid = the order was given), so a value date that
+ *  has passed is simply money that left — not an overdue line. Email payments
+ *  used to sit `pending` forever and showed here as overdue for ever. */
 export function dueSoon(payments: Payment[], today: string): DueLine[] {
   const out: DueLine[] = []
   for (const p of payments) {
-    if (p.status !== 'pending' || !p.valueDate) continue
+    if (p.status === 'cancelled' || !p.valueDate) continue
     const d = daysBetween(today, p.valueDate)
-    if (d === null || d > 1) continue
+    if (d === null || d < 0 || d > 1) continue
     out.push({ payment: p, days: d })
   }
   return out.sort((a, b) => a.days - b.days)

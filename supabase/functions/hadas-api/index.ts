@@ -546,7 +546,9 @@ function paymentToRow(body: Record<string, unknown>, supplierId: string | null):
   if (body.ref        !== undefined) row.reference    = body.ref;
   if (body.valueDate  !== undefined) row.value_date   = body.valueDate || null;
   if (body.notes      !== undefined) row.notes        = body.notes;
-  if (body.status     !== undefined) row.status       = body.status;
+  // A payment has no status but "בוטל" (owner, 28.11.2026): paid = the order was
+  // given, even before the value date. Anything but "cancelled" is stored "paid".
+  if (body.status     !== undefined) row.status       = body.status === "cancelled" ? "cancelled" : "paid";
   return row;
 }
 
@@ -575,7 +577,8 @@ async function findTwinPayment(
   const { data } = await supabase.from("payments")
     .select("id, amount, payment_date, value_date, payment_type, reference, status")
     .eq("supplier_id", supplierId)
-    .neq("status", "cancelled");
+    // `.neq` alone drops rows whose status is NULL (SQL three-valued logic).
+    .or("status.is.null,status.neq.cancelled");
   const target = Math.abs(amount);
   return (data ?? []).find(p => {
     const theirs = String(p.value_date ?? p.payment_date ?? "");
@@ -3188,7 +3191,7 @@ async function createPaymentFromAlert(req: Request, supabase: SupabaseClient): P
     value_date:        payload.valueDate ?? null,
     reference:         payload.reference ?? "",
     notes:             payload.notes ?? "",
-    status:            "pending",
+    status:            "paid",
     source:            "email",
     email_received_at: payload.emailReceivedAt ?? null,
     source_message_id: payload.gmailMessageId ?? null,
