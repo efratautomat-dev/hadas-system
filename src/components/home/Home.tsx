@@ -427,13 +427,13 @@ export default function Home(props: HomeProps) {
                     <span className="text-sm font-extrabold">{o.customerName}</span>
                     <span className="mr-auto rounded-full text-[11px] font-bold px-2 py-0.5"
                       style={state === 'arrived' ? { background: STATUS.green.bg, color: STATUS.green.fg } : { background: STATUS.orange.bg, color: STATUS.orange.fg }}>
-                      {state === 'arrived' ? 'הגיע לחנות' : 'טרם הגיע'}
+                      {state === 'arrived' ? 'הגיעה לחנות' : 'טרם הגיעה'}
                     </span>
                   </div>
                   <div className="text-[13px]" style={{ color: '#3F4147' }}>{o.supplierName} · {o.description}</div>
                   <div className="text-[11.5px] text-gray-400">
                     {state === 'arrived'
-                      ? <>הגיע {shortDate(o.arrivedAt)} · <b style={{ color: STATUS.orange.fg }}>{days === 0 ? 'היום, עוד לא נמסרה הודעה' : `${days} ימים בלי שנמסרה הודעה`}</b></>
+                      ? <>הגיעה {shortDate(o.arrivedAt)} · <b style={{ color: STATUS.orange.fg }}>{days === 0 ? 'היום, עוד לא נמסרה הודעה' : `${days} ימים בלי שנמסרה הודעה`}</b></>
                       : <>הוזמן {shortDate(o.isoDate)} · <b style={{ color: STATUS.orange.fg }}>{days} ימים</b></>}
                   </div>
                 </div>
