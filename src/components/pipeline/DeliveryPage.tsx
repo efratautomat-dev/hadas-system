@@ -11,7 +11,7 @@ import { CopyButton } from '../ui/CopyButton'
 import LineItemsEditor from './LineItemsEditor'
 import { newLine, linesToText as linesToStored, type Line } from '../../lib/lineItems'
 import { ReceiptSettle } from './ReceiptSettle'
-import { parseLines, parsedTotal, type ParsedLine } from '../../lib/lineItemsFormat'
+import { parseLines, parsedTotal, stripPrices, type ParsedLine } from '../../lib/lineItemsFormat'
 import { useHidePrices } from '../../lib/viewerRole'
 import { PdfPreviewButton, PdfPreviewModal, DocumentBody } from '../PdfPreviewModal'
 import { supabase } from '../../lib/supabase'
@@ -325,7 +325,7 @@ export default function DeliveryPage({
   // before the extractor asked for the columns comes back as an item with no
   // figures, which is exactly what it is — the panel degrades to the list it used
   // to be instead of going blank.
-  const parsedLines = useMemo(() => parseLines(note.lineItems), [note.lineItems])
+  const parsedLines = useMemo(() => parseLines(hidePrices ? stripPrices(note.lineItems ?? '') : note.lineItems), [note.lineItems, hidePrices])
 
   const noteDoc    = note.driveFileLink || note.storageUrl || ''
   const invoiceDoc = invoice?.driveFileLink || ''
