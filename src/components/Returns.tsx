@@ -796,8 +796,9 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
                 <span className="text-sm font-bold" style={{ color: r.supplierCreditNoteAmount != null ? '#166534' : '#D1D5DB' }}>
                   {r.supplierCreditNoteAmount != null ? fmtILS(r.supplierCreditNoteAmount) : '—'}
                 </span>
-                <span className="text-xs font-semibold" style={{ color: r.state === 'credited' ? '#166534' : r.state === 'rejected' ? '#6B7280' : '#1E40AF' }}>
-                  {RETURN_STATE_LABEL[r.state]}{closedHow(r) ? ` · ${closedHow(r)}` : ''}
+                <span className="text-xs font-semibold flex flex-col" style={{ color: r.state === 'credited' ? '#166534' : r.state === 'rejected' ? '#6B7280' : '#1E40AF' }}>
+                  <span>{RETURN_STATE_LABEL[r.state]}</span>
+                  {closedHow(r) && <span className="font-medium" style={{ color: '#6B7280' }}>{closedHow(r)}</span>}
                 </span>
                 {!isTablet && <span className="text-sm text-gray-500">{r.createdBy}</span>}
                 {!isTablet && (
