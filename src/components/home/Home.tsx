@@ -90,6 +90,8 @@ export interface HomeProps {
   onOpenStatement:                (id: string) => void
   onOpenDeliveryNote:             (id: string) => void
   onOpenPayment:                  (id: string) => void
+  /** The approval popup of one alert (alerts screen, popup open). */
+  onOpenApproval?:                (alertId: string) => void
   onCreateSupplierFromAlert?:     (alert: Alert) => void
   /** A note's or a task's way back to its record. */
   onNavigate:                     (intent: NoteOpenIntent) => void
@@ -214,7 +216,14 @@ export default function Home(props: HomeProps) {
       case 'delivery':  return onOpenDeliveryNote(t.id)
       case 'payment':   return onOpenPayment(t.id)
       case 'statement': return onOpenStatement(t.id)
-      case 'approvals': return onPageChange('alerts')
+      case 'approvals': {
+        // The invoice's own approval alert -> its popup. No open alert (already
+        // decided elsewhere, or an older invoice) -> the invoice itself.
+        const a = alerts.find(x => x.type === 'invoice_approval_required' && x.status !== 'resolved' &&
+          [x.payload?.invoiceId, x.payload?.existingInvoiceId, x.relatedId].includes(t.invoiceId))
+        if (a && props.onOpenApproval) return props.onOpenApproval(a.id)
+        return onOpenInvoice(t.invoiceId)
+      }
       case 'alert':
         if (t.alert.status === 'new') onMarkRead?.(t.alert.id)
         return resolveAlertDestination(t.alert, { ...props, onOpenDeliveryNote, onOpenStatement })

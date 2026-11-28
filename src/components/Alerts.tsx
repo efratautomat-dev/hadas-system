@@ -361,6 +361,10 @@ interface AlertsProps {
   onOpenStatement?:                (statementId: string)  => void
   onOpenDeliveryNote?:             (deliveryNoteId: string) => void
   onPageChange?:                   (page: string)         => void
+  /** Open the approval popup for this alert on arrival (from home, or from an
+   *  approval alert clicked anywhere), and what to do once it closes. */
+  initialApprovalAlertId?:         string | null
+  onApprovalDone?:                 () => void
   // Scroll restoration: parent remembers the list position across navigation.
   // onScrollSave is called right before we navigate away (alert click);
   // savedScrollY is reapplied when this page re-mounts.
@@ -386,6 +390,8 @@ export function resolveAlertDestination(
     onOpenDeliveryNote?:            (id: string)   => void
     onPageChange?:                  (page: string) => void
     onCreateSupplierFromAlert?:     (alert: Alert) => void
+    /** The approval popup for this alert (Layout: alerts page, popup open). */
+    onOpenApproval?:                (alertId: string) => void
   },
 ): void {
   const t = alert.type as string
@@ -423,6 +429,7 @@ export function resolveAlertDestination(
   // rejecting needs the document and the figures side by side, and rejection
   // DELETES the invoice, so it must not be one stray click away in a list.
   if (t === 'invoice_approval_required') {
+    if (handlers.onOpenApproval) { handlers.onOpenApproval(alert.id); return }
     handlers.onPageChange?.('alerts')
     return
   }
@@ -557,13 +564,24 @@ export default function Alerts({
   alerts, onMarkRead, onMarkResolved, onDelete,
   onOpenInvoice, onOpenInvoiceDuplicate, onOpenInvoiceByGmailMessageId,
   onOpenSupplier, onOpenSupplierByName, onOpenReturn, onOpenStatement, onOpenDeliveryNote, onPageChange,
-  savedScrollY, onScrollSave,
+  savedScrollY, onScrollSave, initialApprovalAlertId = null, onApprovalDone,
 }: AlertsProps) {
   const [typeFilter,   setTypeFilter]   = useState<TypeFilter>('all')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   // document_misclassified opens an in-page re-classify popup (not a page nav).
   const [reclassifyAlert, setReclassifyAlert] = useState<Alert | null>(null)
-  const [approvalAlert, setApprovalAlert]     = useState<Alert | null>(null)
+  const [approvalAlertRaw, setApprovalAlert]  = useState<Alert | null>(null)
+  // Arriving with an approval to decide: the popup is open straight away, and
+  // closing it (or deciding) goes back to where she came from.
+  const [arrivalDone, setArrivalDone] = useState(false)
+  const arrivalAlert = !arrivalDone && initialApprovalAlertId
+    ? alerts.find(a => a.id === initialApprovalAlertId && a.status !== 'resolved') ?? null
+    : null
+  const approvalAlert = approvalAlertRaw ?? arrivalAlert
+  const closeApproval = () => {
+    setApprovalAlert(null)
+    if (arrivalAlert && !approvalAlertRaw) { setArrivalDone(true); onApprovalDone?.() }
+  }
   const [creditPickAlert, setCreditPickAlert] = useState<Alert | null>(null)
   // Alerts whose decision / re-filing is in flight. A ref, not state: it must
   // stop a second click in the SAME tick, before any re-render. Without it the
@@ -699,7 +717,7 @@ export default function Alerts({
       {approvalAlert && (
         <ApprovalModal
           alert={approvalAlert}
-          onClose={() => setApprovalAlert(null)}
+          onClose={closeApproval}
           onDecide={async (decision) => {
             const a  = approvalAlert
             if (inFlight.current.has(a.id)) return
@@ -708,7 +726,7 @@ export default function Alerts({
               const id = await approvalInvoiceId(a)
               if (!id) {
                 console.error('[approval] no invoice could be identified for this alert — resolving alert only')
-                setApprovalAlert(null)
+                closeApproval()
                 onMarkResolved(a.id)
                 return
               }
@@ -726,11 +744,11 @@ export default function Alerts({
                 // Do NOT resolve the alert on a failure: leaving it in the queue is
                 // how the owner finds out the decision did not take.
                 console.error('[approval] decision failed — alert left open:', e)
-                setApprovalAlert(null)
+                closeApproval()
                 window.alert('הפעולה נכשלה. ההתראה נשארה פתוחה — אפשר לנסות שוב.')
                 return
               }
-              setApprovalAlert(null)
+              closeApproval()
               onMarkResolved(a.id)
             } finally {
               inFlight.current.delete(a.id)

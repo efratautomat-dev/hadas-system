@@ -40,10 +40,10 @@ export type AttentionTarget =
   | { kind: 'payment';   id: string }
   | { kind: 'statement'; id: string }
   | { kind: 'alert';     alert: Alert }
-  /** The approval queue. Deliberately the alerts screen, not the invoice: a
-   *  rejection there deletes the invoice and its copies, so it is decided where
-   *  the second confirmation lives. */
-  | { kind: 'approvals' }
+  /** The approval decision for ONE invoice: its popup (document + figures,
+   *  rejection behind a second confirmation). It used to be the whole alerts
+   *  list, and the owner landed nowhere near the invoice (28.11 DOC-03). */
+  | { kind: 'approvals'; invoiceId: string }
 
 export interface AttentionChip {
   key:    string
@@ -143,7 +143,7 @@ export function buildAttention(input: AttentionInput): {
       add(inv.supplierId, inv.supplier, {
         key: `approve:${inv.id}`, tone: 'red', weight: W.approval,
         label: `נדרש אישור · ${ils(inv.amount)}`,
-        target: { kind: 'approvals' },
+        target: { kind: 'approvals', invoiceId: inv.id },
       })
     }
     if (inv.isDuplicate) {

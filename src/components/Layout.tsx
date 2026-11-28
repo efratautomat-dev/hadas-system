@@ -119,6 +119,8 @@ interface NavEntry {
    *  there returns to the same tab and list (17.11). */
   settingsTab?: string
   matchingTab?: string
+  /** Land on the alerts screen with THIS approval alert's popup open (DOC-03). */
+  approvalAlertId?: string
 }
 
 interface AlertPrefillState {
@@ -382,6 +384,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
       onOpenStatement={(id)              => pushNav({ page: 'reconciliation', statementViewId: id })}
       onOpenDeliveryNote={(id)           => pushNav({ page: 'delivery-notes', deliverySelectedId: id })}
       onOpenPayment={(id)                => pushNav({ page: 'payments',  paymentOpenId:      id   })}
+      onOpenApproval={(alertId)          => pushNav({ page: 'alerts',    approvalAlertId:    alertId })}
       onCreateSupplierFromAlert={handleCreateSupplierFromAlert}
       onNavigate={handleOpenNoteRecord}
     />
@@ -400,7 +403,10 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     if (activePage === 'alerts' && countOnly) return <AlertsCountOnly count={newAlertsCount} />
     if (activePage === 'alerts')         return (
       <Alerts
+        key={currentNav.approvalAlertId ?? 'alerts'}
         alerts={alerts}
+        initialApprovalAlertId={currentNav.approvalAlertId ?? null}
+        onApprovalDone={goBack}
         onMarkRead={handleMarkRead}
         onMarkResolved={handleMarkResolved}
         onDelete={handleDeleteAlert}
