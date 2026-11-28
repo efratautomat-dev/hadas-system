@@ -257,7 +257,7 @@ function invoiceToRow(body: Record<string, unknown>): Record<string, unknown> {
     "message_link", "received_at", "execution_log_url", "ai_confidence",
     "is_duplicate", "has_error", "status", "category",
     "invoice_type", "external_link", "error_reason", "html_content",
-    "ai_missing_fields", "transferred_at", "notes", "partial_return",
+    "ai_missing_fields", "notes", "partial_return",
   ];
   for (const col of SNAKE) {
     if (body[col] !== undefined) row[col] = body[col];
@@ -292,10 +292,8 @@ function invoiceToRow(body: Record<string, unknown>): Record<string, unknown> {
     if (body[fe] !== undefined) row[db] = body[fe];
   }
 
-  // sentToAccountant boolean → transferred_at timestamp
-  if (body.sentToAccountant !== undefined) {
-    row.transferred_at = body.sentToAccountant ? new Date().toISOString() : null;
-  }
+  // `transferred_at` ("הועבר לרו״ח") is no longer written: the owner dropped the
+  // mark on 28.11.2026. The column stays for the history it holds; nothing reads it.
 
   return row;
 }
@@ -315,16 +313,6 @@ async function updateInvoice(req: Request, supabase: SupabaseClient, id: string)
   const body = await req.json();
   const row = invoiceToRow(body);
   if (Object.keys(row).length === 0) return json({ error: "No fields to update" }, 400);
-
-  // "הועבר לרו״ח" is a moment, not a flag. The edit form carries
-  // sentToAccountant:true on EVERY save of a transferred invoice, which re-stamped
-  // transferred_at to now() each time and lost when it actually went. Stamp only on
-  // the transition from not-transferred; clearing (false → null) still applies.
-  if (body.sentToAccountant && row.transferred_at) {
-    const { data: cur } = await supabase.from("invoices")
-      .select("transferred_at").eq("id", id).maybeSingle();
-    if (cur?.transferred_at) delete row.transferred_at;
-  }
 
   // When the invoice DATE changes, re-file the Drive copy into the correct
   // year/month folder using the SAME rules as ingest (../_shared/drive-filing),

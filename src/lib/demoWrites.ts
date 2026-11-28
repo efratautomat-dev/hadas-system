@@ -1198,13 +1198,12 @@ const INVOICE_CAMEL: Record<string, string> = {
   emailReceivedAt: 'received_at', decodeQuality: 'ai_confidence', status: 'status',
   isDuplicate: 'is_duplicate', hasError: 'has_error', isPartialReturn: 'partial_return',
 }
-const INVOICE_SNAKE = new Set(Object.values(INVOICE_CAMEL).concat(['invoice_type', 'external_link', 'transferred_at']))
+const INVOICE_SNAKE = new Set(Object.values(INVOICE_CAMEL).concat(['invoice_type', 'external_link']))
 
 function invoiceToRow(b: Row): Row {
   const row: Row = {}
   for (const [k, v] of Object.entries(b)) if (INVOICE_SNAKE.has(k) && v !== undefined) row[k] = v
   for (const [fe, col] of Object.entries(INVOICE_CAMEL)) if (b[fe] !== undefined) row[col] = b[fe]
-  if (b.sentToAccountant !== undefined) row.transferred_at = b.sentToAccountant ? nowIso() : null
   if (row.supplier_id && !row.supplier_name) row.supplier_name = find('suppliers', String(row.supplier_id))?.name ?? ''
   return row
 }

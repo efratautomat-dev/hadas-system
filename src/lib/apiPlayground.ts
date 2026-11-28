@@ -3,6 +3,7 @@ import { demoTables } from '../data/demoData'
 import { nowIso, todayIso } from './clock'
 import { persistDemoTables } from './demoPersist'
 import type { ApiEndpoint, ExampleCtx } from './apiCatalog'
+import { paidState, type InvoicePaymentLink } from './matching'
 
 // ── "נסו עכשיו" — the documented API, run against the demo's data ──────────
 //
@@ -103,14 +104,27 @@ function log(ep: ApiEndpoint, path: string) {
 
 // ── Reads: the public shape, from the demo's tables ──────────────────────────
 function read(ep: ApiEndpoint, q: URLSearchParams): PlayResult {
+  // A filter the route does not know is an error, never a silent full list
+  // (owner, 28.11 NEW-02: "ניסיתי לחפש ספק והוא החזיר את כל רשימת הספקים").
+  const known = new Set((ep.query ?? []).map(f => f.name))
+  const unknown = [...q.keys()].filter(k => !known.has(k))
+  if (unknown.length) return { status: 400, body: {
+    error: `פרמטר לא מוכר: ${unknown.join(', ')}`, allowed: [...known],
+  } }
   const sup = q.get('supplierId')
   const from = q.get('from'); const to = q.get('to')
   const inRange = (d: unknown) => (!from || s(d) >= from) && (!to || s(d).slice(0, 10) <= to)
   switch (ep.id) {
     case 'suppliers.list': {
-      const term = (q.get('q') ?? '').trim(); const hp = q.get('hp')
+      const term = (q.get('q') ?? '').trim().toLowerCase()
+      const digits = (v: unknown) => s(v).replace(/\D/g, '')
+      const hp = digits(q.get('hp'))
+      // `q` matches part of the name, of a second name, or of the ח.פ.
+      const hit = (r: Row) => s(r.name).toLowerCase().includes(term)
+        || (Array.isArray(r.alt_names) && r.alt_names.some(a => s(a).toLowerCase().includes(term)))
+        || (digits(term) !== '' && digits(term) === term.replace(/[\s-]/g, '') && digits(r.hp).includes(digits(term)))
       return { status: 200, body: table('suppliers')
-        .filter(r => (!hp || s(r.hp) === hp) && (!term || s(r.name).includes(term) || (Array.isArray(r.alt_names) && r.alt_names.some(a => s(a).includes(term)))))
+        .filter(r => (!hp || digits(r.hp) === hp) && (!term || hit(r)))
         .map(r => ({ id: r.id, name: r.name, hp: r.hp ?? null, category: r.category ?? null, contact: r.contact ?? null, phone: r.phone ?? null, email: r.email ?? null, active: r.active !== false })) }
     }
     case 'orders.list': {
@@ -127,15 +141,19 @@ function read(ep: ApiEndpoint, q: URLSearchParams): PlayResult {
         .filter(p => (!sup || s(p.supplier_id) === sup) && inRange(p.payment_date))
         .map(p => ({ id: p.id, supplierId: p.supplier_id, amount: p.amount, date: p.payment_date, valueDate: p.value_date ?? p.payment_date,
           type: p.payment_type ?? null, reference: p.reference ?? null, notes: p.notes ?? null, cancelled: p.status === 'cancelled' })) }
-    case 'invoices.list':
+    case 'invoices.list': {
+      // Paid comes from the paid mark (invoice_payments), the same rule as the
+      // שולם column — never from transferred_at, which was "הועבר לרו״ח".
+      const links = table('invoice_payments') as unknown as InvoicePaymentLink[]
       return { status: 200, body: table('invoices')
         .filter(i => (!sup || s(i.supplier_id) === sup) && inRange(i.invoice_date))
         .map(i => {
           const total = Number(i.total_amount ?? 0)
           return { id: i.id, supplierId: i.supplier_id, invoiceNumber: i.invoice_number, invoiceDate: i.invoice_date,
             amount: Math.abs(total), amountBeforeVat: i.amount_before_vat == null ? null : Math.abs(Number(i.amount_before_vat)),
-            vat: i.vat_amount == null ? null : Math.abs(Number(i.vat_amount)), type: total < 0 ? 'credit' : 'invoice', paid: !!i.transferred_at }
+            vat: i.vat_amount == null ? null : Math.abs(Number(i.vat_amount)), type: total < 0 ? 'credit' : 'invoice', paid: paidState(i, links, null).kind === 'paid' }
         }) }
+    }
   }
   return { status: 404, body: { error: 'Not Found' } }
 }
@@ -145,7 +163,11 @@ const CUSTOMER = ['waiting', 'ordered', 'arrived', 'notified', 'delivered']
 export async function runPlayground(ep: ApiEndpoint, id: string, query: string, body: Row): Promise<PlayResult> {
   try {
     if (ep.method === 'DELETE') return { status: 405, body: { error: 'מחיקה אינה אפשרית דרך ה-API' } }
-    if (ep.method === 'GET') return read(ep, new URLSearchParams(query))
+    // Forgiving about the box: a leading "?" is dropped, and a bare word with no
+    // "=" is the search itself (q=...) on the one route that has a search.
+    const qs = query.replace(/^\?/, '')
+    if (ep.method === 'GET') return read(ep, new URLSearchParams(
+      qs && !qs.includes('=') && ep.query?.some(f => f.name === 'q') ? `q=${encodeURIComponent(qs)}` : qs))
 
     const invalid = validate(ep, body)
     if (invalid) return invalid

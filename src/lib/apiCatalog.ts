@@ -121,10 +121,10 @@ export const API_GROUPS: ApiGroup[] = [
         id: 'suppliers.list', method: 'GET', path: '/v1/suppliers', title: 'חיפוש ספקים',
         explain: 'מחזיר את רשימת הספקים, או רק את אלה שמתאימים לחיפוש. משתמשים בזה כדי למצוא את המזהה (id) של ספק לפני הוספת הזמנה או תשלום.',
         query: [
-          { name: 'q', type: 'טקסט', desc: 'חלק משם הספק או משם נוסף שלו.' },
-          { name: 'hp', type: 'טקסט', desc: 'ח.פ מדויק.' },
+          { name: 'q', type: 'טקסט', desc: 'חיפוש: חלק משם הספק, משם נוסף שלו או מהח.פ. לדוגמה q=חוטי. בלי q מוחזרים כל הספקים.' },
+          { name: 'hp', type: 'טקסט', desc: 'ח.פ מדויק (מקפים ורווחים לא משנים).' },
         ],
-        exampleQuery: c => `q=${encodeURIComponent(c.supplierName.split(' ')[0])}`,
+        exampleQuery: c => `q=${c.supplierName.split(' ')[0]}`,
         response: '200 — רשימה: id, name, hp, category, contact, phone, email, active',
       },
       {
@@ -271,7 +271,7 @@ export const API_GROUPS: ApiGroup[] = [
           { name: 'to', type: 'תאריך', desc: 'עד תאריך חשבונית.' },
         ],
         exampleQuery: c => `supplierId=${c.supplierId}`,
-        response: '200 — רשימה: id, supplierId, invoiceNumber, invoiceDate, amount, amountBeforeVat, vat, type, paid',
+        response: '200 — רשימה: id, supplierId, invoiceNumber, invoiceDate, amount, amountBeforeVat, vat, type, paid (true = סומנה "שולם" או משויכת לתשלום)',
       },
       {
         id: 'invoices.create', method: 'POST', path: '/v1/invoices', title: 'הוספת חשבונית',

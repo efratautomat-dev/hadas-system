@@ -457,7 +457,6 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
       <Invoices
         key="invoices"
         initialPayFilter={currentNav.listFilter === 'unpaid' ? 'unpaid' : null}
-        alerts={alerts}
         controlledSelectedId={currentNav.invoiceSelectedId ?? null}
         initialDuplicateInvoiceId={currentNav.invoiceDuplicateId ?? null}
         onOpenInvoice={(id) => pushNav({ page: 'invoices', invoiceSelectedId: id })}
@@ -472,7 +471,6 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
       <Invoices
         key="invoices-dup"
         initialFilter="כפילויות"
-        alerts={alerts}
         controlledSelectedId={currentNav.invoiceSelectedId ?? null}
         onOpenInvoice={(id) => pushNav({ page: 'invoices-duplicates', invoiceSelectedId: id })}
         onCloseInvoice={goBack}
