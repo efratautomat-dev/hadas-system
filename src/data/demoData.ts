@@ -701,15 +701,15 @@ export const demoTables: Record<string, Row[]> = {
     { id: 'note_01', supplier_id: 'sup_01', tag: 'statements',
       body: 'הכרטסת ליוני לא תואמת — חשבונית 7961 מסומנת אצלנו ככפילות. ממתין לתשובה מהספק.',
       author_email: demoMeta.email,
-      created_at: '2026-08-18T09:20:00', updated_at: '2026-08-18T09:20:00' },
+      created_at: '2026-06-16T09:20:00', updated_at: '2026-06-16T09:20:00' },
     { id: 'note_02', supplier_id: 'sup_01', tag: 'payments',
       body: 'סוכם בטלפון: מעבר לשוטף+45 מהחודש הבא.',
       author_email: demoMeta.email,
-      created_at: '2026-08-12T14:05:00', updated_at: '2026-08-12T14:05:00' },
+      created_at: '2026-06-11T14:05:00', updated_at: '2026-06-11T14:05:00' },
     { id: 'note_03', supplier_id: 'sup_01', tag: 'suppliers',
       body: 'איש קשר חדש — יוסי, אחראי הזמנות.',
       author_email: demoMeta.email,
-      created_at: '2026-07-30T11:40:00', updated_at: '2026-07-30T11:40:00' },
+      created_at: '2026-06-04T11:40:00', updated_at: '2026-06-04T11:40:00' },
     // Notes on the suppliers the home screen's story is about, so its noticeboard
     // shows several voices rather than one supplier's history.
     { id: 'note_04', supplier_id: 'sup_07', tag: 'suppliers',
