@@ -41,8 +41,8 @@ Path base: `/functions/v1/hadas-api` (stripped before routing). `verify_jwt: fal
 | DELETE | `/invoices/:id` | — | `{success:true, drive, alerts}` |
 
 DELETE order: ① trash Drive file (abort all on failure → 500), ② best-effort delete related
-alerts, ③ best-effort remove Storage copy, ④ delete DB row. `sentToAccountant: bool` →
-`transferred_at`.
+alerts, ③ best-effort remove Storage copy, ④ delete DB row. (`sentToAccountant` /
+`transferred_at` is no longer written — "הועבר לרו״ח" was dropped 28.11.2026.)
 
 ### Payments
 | Method | Path | Body | Returns |

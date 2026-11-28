@@ -39,7 +39,7 @@ npm run preview    # preview the production build
 npx playwright test                              # run the demo-walkthrough E2E (boots dev server, demo mode)
 npx playwright test e2e/demo-walkthrough.spec.ts # run a single spec
 
-node scripts/statement-drift-report.mjs          # READ-ONLY: which `תואם` statements no longer reconcile
+node scripts/statement-drift-report.mjs          # READ-ONLY: legacy — reads the automatic `matched` verdict, which is no longer written (28.11.2026)
 ```
 
 There is **no unit-test runner**. The only tests are Playwright E2E under `e2e/`
@@ -117,12 +117,13 @@ way. When the guard ran first it was hard-coded to `invoice_*` alerts, so a כר
 couldn't be fetched was reported as a failed *invoice* and never reached `vendor_statements`
 (`spec/09-IDEAS.md §10`).
 
-**Statements** (`כרטסת`) are reconciled at ingest: Sonnet extracts only the supplier's
-**closing balance** (plus `hp` and the period — never the rows), the supplier is resolved by
-hp → `suppliers.email` → name → `invoices.email_sender` → orphan, with the route recorded in
-`match_method`, and the balance is compared against `buildLedger` with **no tolerance band**,
-raising `statement_mismatch` on a gap. A statement never creates a supplier card. See
-`spec/01-PRD.md §7`.
+**Statements** (`כרטסת`) are filed at ingest and **checked by hand only** (decided
+28.11.2026): Sonnet extracts only the supplier's **closing balance** (plus `hp` and the
+period — never the rows), the supplier is resolved by hp → `suppliers.email` → name →
+`invoices.email_sender` → orphan, with the route recorded in `match_method`, and the row is
+filed `needs_review` (shown as `חדש`). There is **no automatic comparison** — no verdict,
+no `statement_mismatch` alert; the owner marks "בדקתי · תואם / לא תואם" (`statement_checks`).
+A statement never creates a supplier card. See `spec/01-PRD.md §7`.
 
 ## Conventions that will bite you
 
@@ -132,10 +133,12 @@ raising `statement_mismatch` on a gap. A statement never creates a supplier card
 - **Hebrew-in-source hazard.** Raw Hebrew string literals can scramble a source file's visual
   order. The overflow folder name is built via `String.fromCharCode(...)` for exactly this reason
   (`docs/04` §E3). Be cautious adding Hebrew literals near LTR code/JSX.
-- **Derived, not stored, status.** Invoice status badges are **computed live** in
-  `Invoices.tsx` (transferred → under-review-if-alert → waiting); the stored `status` column is
-  considered unreliable and ignored for display. Same pattern for supplier balances (computed in
-  `useSuppliers.ts`).
+- **No invoice or payment status (28.11.2026).** An invoice shows marks, not a state: paid
+  comes from `invoice_payments` (`PaidMark`), plus awaiting-approval / duplicate / error /
+  arrangement / `נבדק`. The stored invoice `status` column is ignored for display (it only
+  carries the `נבדק` marker); `transferred_at` ("הועבר לרו״ח") is no longer written. A payment
+  is `paid` unless `cancelled` (`בוטל`) — never "pending", even before its value date.
+  Supplier balances are still computed live (`useSuppliers.ts`).
 - **VAT rate is keyed on the invoice date**, not on "today" — Israeli VAT is **18% since
   1.1.2025** and **17%** before it. Never reintroduce a bare `0.17` / `0.18`; use
   `vatRateFor(date)`. Amounts are computed to the **agora** (`round₂`), never to whole shekels,

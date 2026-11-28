@@ -47,10 +47,10 @@ Unknown types fall back to a **neutral gray badge showing the raw type string** 
 | `supplier_details_review` | ספק – לבדיקת פרטים | orange | open the supplier to review AI-suggested detail changes |
 | `return_amount_mismatch` | פער בהחזר | red/urgent | open the return to reconcile the amount against the arrived credit note |
 
-> `statement_mismatch` (אי-התאמת כרטסת, red) is **now raised for real** by statement
-> reconciliation on ingest (PRD §7), not only by mock data. It routes to the SPECIFIC
-> statement via `payload.statementId`, and as of 2026-08-02 carries an `urgent` bucket so it
-> appears in the type filter.
+> `statement_mismatch` (אי-התאמת כרטסת) was **removed on 28.11.2026**: the owner checks
+> statements by hand, so ingest and `hadas-api` no longer compare a statement against the
+> ledger or raise this alert, and the type is gone from the alert maps, tiers and settings.
+> The draft migration `20261128010000_statement_manual_check_only.sql` resolves open ones.
 
 ---
 
