@@ -301,7 +301,9 @@ export interface DeliveryNote {
   date: string        // DD/MM/YYYY
   isoDate: string     // YYYY-MM-DD
   amount: number
-  status: 'pending' | 'archived'
+  /** The legacy `status` column. NOT read for display (owner, 28.11) — the
+   *  stage and the link table say where a note stands. Kept only for old mocks. */
+  status?: 'pending' | 'archived'
   linkedInvoiceId?: string
   /**
    * A remark about THIS delivery — what was short, what was damaged, what the

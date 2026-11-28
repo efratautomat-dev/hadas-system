@@ -49,7 +49,6 @@ export function useDeliveryNotes() {
           isDuplicate:     r.is_duplicate ?? false,
           duplicateOf:     r.duplicate_of ?? null,
           amount:          Number(r.amount ?? 0),
-          status:          r.status       ?? 'pending',
           driveFileLink:   r.drive_file_link ?? '',
           // Two-view split: what the SUPPLIER sent vs what was recorded here. Read
           // off the door the row came through, and only guessed from the message
