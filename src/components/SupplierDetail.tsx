@@ -177,7 +177,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
   // horizontal scrolling, especially on tablet.
   const {
     data: allOrders, openForSupplier, create: createOrder, markArrived,
-    setCustomerStatus, cancel: cancelOrder, uncancel: uncancelOrder, update: updateOrder,
+    setCustomerStatus, cancel: cancelOrder, uncancel: uncancelOrder, update: updateOrder, unarrive,
   } = useOrders()
   const [newOrder, setNewOrder] = useState(false)
   const [newCustomerOrder, setNewCustomerOrder] = useState(false)
@@ -523,6 +523,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
         invoiceExtra={inv => <PaidCell invoice={inv} marks={paidMarks} compact />}
         onOpenDelivery={onOpenDelivery}
         onArriveOrder={id => { void arrival.arrive(id) }}
+        onUnarriveOrder={unarrive}
         onOpenDoc={(link, path) => { void openDoc(link, path) }}
         onIntake={() => setIntake(true)}
         onNewOrder={() => setNewOrder(true)}

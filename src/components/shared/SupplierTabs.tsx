@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { ChevronDown, Eye, Plus, Search, Users } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Ban, ChevronDown, Eye, Pencil, Plus, Search, Undo2, Users } from 'lucide-react'
 import CustomerOrdersBook from '../pipeline/CustomerOrdersBook'
 import { RecordNotesThread } from './RecordNotesThread'
 import { useDeliveryLinks } from '../../hooks/useDeliveryLinks'
@@ -50,10 +50,15 @@ function amt(show: boolean, n: number | null | undefined): string | false {
 const RECORD_TABS: RecordTab[] = ['invoices', 'deliveries', 'supplierOrders', 'customerOrders', 'returns']
 function isRecordTab(t: string): t is RecordTab { return (RECORD_TABS as string[]).includes(t) }
 
-/** "2026-06-14…" → "14/06". */
-function shortIso(iso: string): string {
+/** "2026-06-14…" → "14/06/2026" — the exact day the goods came (owner, 28.11). */
+function dayIso(iso: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso)
-  return m ? `${m[3]}/${m[2]}` : iso
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : iso
+}
+/** DD/MM/YYYY → YYYY-MM-DD ('' when absent). */
+function displayToIso(d: string): string {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(d || '')
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : ''
 }
 
 /** A credit note — by its sub-type, by the view's sign flag (the only signal an
@@ -85,12 +90,15 @@ export interface SupplierTabsProps {
   onOpenInvoice: (inv: Invoice) => void
   onOpenDelivery?: (deliveryNoteId: string) => void
   onArriveOrder?: (orderId: string) => void
+  /** "ביטול הגעה" — both roles, no confirmation (owner, 28.11). */
+  onUnarriveOrder?: (orderId: string) => Promise<void>
   onOpenDoc: (driveLink?: string, storagePath?: string) => void
   onIntake: () => void
   onNewCustomerOrder: () => void
   onAddReturn: () => void
   onSetCustomerStatus: (orderId: string, next: CustomerStatus) => Promise<void>
-  onCancelOrder: (orderId: string, reason: string) => Promise<void>
+  /** A customer order passes its reason; a supplier order passes none (28.11). */
+  onCancelOrder: (orderId: string, reason?: string) => Promise<void>
   onUncancelOrder: (orderId: string) => Promise<void>
   onUpdateOrder: (orderId: string, body: { description: string; customerName: string; customerPhone: string; expectedDate: string }) => Promise<void>
   /** Inline forms (intake / customer order) rendered above the tab's list. */
@@ -442,18 +450,27 @@ export default function SupplierTabs(p: SupplierTabsProps) {
                 onToggle={() => toggle(k)}
                 title={o.description || 'הזמנה'}
                 sub={[
-                  `הוזמן ${o.date}`, o.expectedDate && `צפי ${o.expectedDate}`,
+                  `הוזמן ${o.date}`, !hasArrived(o) && o.expectedDate && `צפי ${o.expectedDate}`,
+                  hasArrived(o) && o.arrivedAt && `תאריך הגעה ${dayIso(o.arrivedAt)}`,
                   riders.length > 0 && `עבור ${riders.map(c => c.customerName).join(', ')}`,
                 ].filter(Boolean).join(' · ')}
                 badge={isOnTheWay(o) && p.onArriveOrder
                   ? <LikeButton onClick={() => p.onArriveOrder!(o.id)} />
-                  : o.arrivedAt ? <span style={{ fontSize: '12px', color: '#6B7280' }}>הגיעה {shortIso(o.arrivedAt)}</span> : undefined}
+                  : o.arrivedAt ? <span className="font-bold" style={{ fontSize: '12.5px', color: '#166534' }}>הגיעה {dayIso(o.arrivedAt)}</span> : undefined}
               >
-                <div className="flex gap-2 flex-wrap">
-                  {hasGoods && <ActionButton onClick={() => p.onOpenDelivery?.(note!.id)}>תעודת משלוח ←</ActionButton>}
-                  {riders.length > 0 && <ActionButton onClick={() => onTab('customerOrders')}>להזמנות הלקוחות ←</ActionButton>}
-                </div>
-                <Notes supplierId={supplier.id} recordType="order" recordId={o.id} />
+                <SupplierOrderBody
+                  order={o}
+                  supplierId={supplier.id}
+                  arrived={hasArrived(o)}
+                  hasGoods={hasGoods}
+                  riders={riders.length}
+                  focus={p.initialOpenKey === k}
+                  onOpenDelivery={note && p.onOpenDelivery ? () => p.onOpenDelivery!(note.id) : undefined}
+                  onCustomers={() => onTab('customerOrders')}
+                  onUnarrive={p.onUnarriveOrder ? async () => { await p.onUnarriveOrder!(o.id); setOrderView('open'); setOpenKey(k) } : undefined}
+                  onCancel={() => p.onCancelOrder(o.id)}
+                  onUpdate={body => p.onUpdateOrder(o.id, body)}
+                />
               </Row>
             )
           })}
@@ -524,5 +541,117 @@ export default function SupplierTabs(p: SupplierTabsProps) {
         </div>
       )}
     </div>
+  )
+}
+
+// ── A supplier order, opened in place: edit · cancel · "ביטול הגעה" · notes ──
+//
+// The owner (28.11): an order can be edited (what was ordered, expected date)
+// and cancelled — cancel is a plain "בטוח?" popup, no reason. After 👍 the row
+// offers "ביטול הגעה" to everyone, with no question, and it can be marked
+// arrived again. On an arrived order the note box comes FIRST and says what it
+// is for ("מה חסר / הערה"): she could not find where to write what was missing
+// (IN-02).
+function SupplierOrderBody({ order: o, supplierId, arrived, hasGoods, riders, focus, onOpenDelivery, onCustomers, onUnarrive, onCancel, onUpdate }: {
+  order: Order
+  supplierId: string
+  arrived: boolean
+  hasGoods: boolean
+  riders: number
+  /** Opened by a 👍 just now — bring the note box into view. */
+  focus: boolean
+  onOpenDelivery?: () => void
+  onCustomers: () => void
+  onUnarrive?: () => Promise<void>
+  onCancel: () => Promise<void>
+  onUpdate: (body: { description: string; customerName: string; customerPhone: string; expectedDate: string }) => Promise<void>
+}) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const [editing, setEditing] = useState(false)
+  const [confirmCancel, setConfirmCancel] = useState(false)
+  const [desc, setDesc] = useState(o.description)
+  const [expected, setExpected] = useState(displayToIso(o.expectedDate))
+  const noteRef = useRef<HTMLDivElement | null>(null)
+  const formRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (focus && arrived) noteRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [focus, arrived])
+  useEffect(() => {
+    if (editing) formRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [editing])
+
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true); setErr(null)
+    try { await fn() } catch (e) { setErr(e instanceof Error ? e.message : String(e)) } finally { setBusy(false) }
+  }
+  const input: React.CSSProperties = {
+    width: '100%', minHeight: MIN, border: '1px solid #DEDFE5', borderRadius: '10px',
+    padding: '8px 12px', fontSize: '14px', fontFamily: 'inherit', background: 'white', marginTop: 4,
+  }
+
+  const note = (
+    <div ref={noteRef} className="rounded-xl" style={arrived
+      ? { border: '2px solid var(--brand-primary)', background: 'var(--brand-active-bg)', padding: '10px 12px' }
+      : undefined}>
+      <div className="font-bold" style={{ color: arrived ? 'var(--brand-primary)' : '#6B6E73', marginBottom: 6, fontSize: arrived ? '14px' : '12px' }}>
+        {arrived ? 'מה חסר / הערה' : 'הערות'}
+      </div>
+      <RecordNotesThread supplierId={supplierId} recordType="order" recordId={o.id}
+        addLabel={arrived ? 'מה חסר, מה הגיע פגום, כל הערה על ההזמנה' : undefined} />
+    </div>
+  )
+
+  return (
+    <>
+      {arrived && note}
+      <div className="flex gap-2 flex-wrap">
+        {hasGoods && onOpenDelivery && <ActionButton onClick={onOpenDelivery}>תעודת משלוח ←</ActionButton>}
+        {riders > 0 && <ActionButton onClick={onCustomers}>להזמנות הלקוחות ←</ActionButton>}
+        {arrived && onUnarrive && (
+          <ActionButton onClick={() => { if (!busy) void run(onUnarrive) }}><Undo2 className="w-4 h-4" />ביטול הגעה</ActionButton>
+        )}
+        {!editing && (
+          <ActionButton onClick={() => { setDesc(o.description); setExpected(displayToIso(o.expectedDate)); setEditing(true) }}>
+            <Pencil className="w-4 h-4" />עריכה
+          </ActionButton>
+        )}
+        {!arrived && (
+          <ActionButton onClick={() => setConfirmCancel(true)}><Ban className="w-4 h-4" />ביטול הזמנה</ActionButton>
+        )}
+      </div>
+      {editing && (
+        <div ref={formRef} className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
+          <label className="text-xs font-bold" style={{ color: '#6B6E73', gridColumn: '1 / -1' }}>מה הוזמן
+            <textarea rows={2} value={desc} onChange={e => setDesc(e.target.value)} style={{ ...input, resize: 'vertical' }} />
+          </label>
+          <label className="text-xs font-bold" style={{ color: '#6B6E73' }}>צפי הגעה
+            <input type="date" value={expected} onChange={e => setExpected(e.target.value)} style={input} />
+          </label>
+          <div className="flex items-end gap-2">
+            <ActionButton primary onClick={() => { if (!busy) void run(async () => {
+              await onUpdate({ description: desc.trim(), customerName: o.customerName ?? '', customerPhone: o.customerPhone ?? '', expectedDate: expected })
+              setEditing(false)
+            }) }}>{busy ? 'שומרת…' : 'שמירה'}</ActionButton>
+            <ActionButton onClick={() => setEditing(false)}>ביטול</ActionButton>
+          </div>
+        </div>
+      )}
+      {err && <p style={{ margin: 0, fontSize: '12.5px', color: '#DC2626' }}>{err}</p>}
+      {!arrived && note}
+      {confirmCancel && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.45)' }}
+          onClick={e => { if (e.target === e.currentTarget) setConfirmCancel(false) }}>
+          <div role="dialog" aria-modal="true" className="bg-white rounded-2xl shadow-2xl w-full text-right p-5 grid gap-4" style={{ maxWidth: 380 }} dir="rtl">
+            <p className="font-bold text-gray-800" style={{ fontSize: '16px', margin: 0 }}>בטוח לבטל את ההזמנה?</p>
+            <p style={{ fontSize: '13.5px', color: '#6B7280', margin: 0 }}>{o.description || 'הזמנה'} · הוזמן {o.date}</p>
+            <div className="flex gap-2">
+              <ActionButton primary onClick={() => { if (!busy) void run(async () => { await onCancel(); setConfirmCancel(false) }) }}>כן, לבטל</ActionButton>
+              <ActionButton onClick={() => setConfirmCancel(false)}>לא</ActionButton>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   )
 }

@@ -27,8 +27,10 @@ export function RecordNotesThread(props: {
   legacy?: string | null
   notes?: RecordNote[]
   canAdd?: boolean
+  /** The add box's label — "הערה נוספת" unless the caller says what it is for. */
+  addLabel?: string
 }) {
-  const { supplierId, recordType, recordId, legacy, canAdd = true } = props
+  const { supplierId, recordType, recordId, legacy, canAdd = true, addLabel } = props
   const own = useRecordNotes(props.notes ? { recordId: '__none__' } : { recordType, recordId })
   const thread = props.notes ?? own.byRecord.get(noteKey(recordType, recordId)) ?? []
   const [draft, setDraft] = useState('')
@@ -70,7 +72,7 @@ export function RecordNotesThread(props: {
       {canAdd && (
         <div className="flex flex-col gap-2">
           <label className="text-xs font-bold" style={{ color: '#6B6E73' }}>
-            הערה נוספת
+            {addLabel ?? 'הערה נוספת'}
             <textarea
               value={draft}
               maxLength={RECORD_NOTE_MAX}

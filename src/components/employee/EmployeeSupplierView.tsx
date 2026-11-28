@@ -195,7 +195,7 @@ export default function EmployeeSupplierView({ supplier, tab, onTab, openKey, or
   const { data: suppliers }        = useSuppliers()
   const {
     data: allOrders, openForSupplier, create: createOrder,
-    setCustomerStatus, cancel: cancelOrder, uncancel: uncancelOrder, update: updateOrder,
+    setCustomerStatus, cancel: cancelOrder, uncancel: uncancelOrder, update: updateOrder, unarrive,
   } = useOrders()
 
 
@@ -382,6 +382,7 @@ export default function EmployeeSupplierView({ supplier, tab, onTab, openKey, or
         onOpenInvoice={inv => onOpenInvoice(inv.id)}
         onOpenDelivery={onOpenPipeline}
         onArriveOrder={onArriveOrder}
+        onUnarriveOrder={unarrive}
         onOpenDoc={(link, path) => { void openDoc(link, path) }}
         onIntake={() => { setIntake(true); setNewOrder(false) }}
         onNewCustomerOrder={() => { setNewOrder(true); setIntake(false) }}
