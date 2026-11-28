@@ -2230,7 +2230,7 @@ async function withCandidateExtras<T extends { id: string; stage?: string | null
 }
 
 async function markOrderArrived(
-  req: Request, supabase: SupabaseClient, id: string, actor?: string,
+  req: Request, supabase: SupabaseClient, id: string, _actor?: string,
 ): Promise<Response> {
   // No partial arrival (owner, 28.11): an order arrived or it did not, and what
   // was missing is written on the order's note. A `partial` in the body is ignored.

@@ -25,7 +25,7 @@ import { AlertsCountOnly } from '../ui/AlertsCountOnly'
 import { STATUS } from '../../theme/status'
 import { todayIso, shortDate } from '../../lib/clock'
 import {
-  buildAttention, dueSoon, customersWaiting, flowCounts,
+  buildAttention, dueSoon, customersWaiting,
   type AttentionTarget, type ChipTone,
 } from '../../lib/attention'
 
@@ -173,7 +173,6 @@ export default function Home(props: HomeProps) {
   const customers = scope.deliveries ? customersWaiting(orders, today) : []
   const openCustomer = (o: { id: string; supplierId: string }) =>
     props.onOpenCustomerOrder ? props.onOpenCustomerOrder(o) : onOpenSupplier(o.supplierId)
-  const flow      = scope.deliveries ? flowCounts(deliveries) : []
   // A note whose record sits on a screen outside the tier cannot be opened, so it
   // is not offered — the same rule as every other pointer on this screen.
   // A note whose record this viewer cannot open (`open` null) has no place on a
@@ -348,29 +347,6 @@ export default function Home(props: HomeProps) {
             </Block>
           )}
 
-          {/* NOT a pie: the stages are a sequence, and one bar in the pipeline's
-              own order says it in the system's own words. */}
-          {flow.length > 0 && (
-            <Block title="הסחורה שבדרך" count={`${flow.reduce((s, f) => s + f.count, 0)} שורות פתוחות`}>
-              <div className="px-4 py-3">
-                <button type="button" onClick={() => onPageChange('deliveries')}
-                  className="flex w-full overflow-hidden rounded-md" style={{ height: '26px' }} title="פתיחת מעקב הסחורה">
-                  {flow.map(f => (
-                    <span key={f.stage} className="grid place-items-center text-[11.5px] font-extrabold text-white"
-                      style={{ flex: f.count, background: f.color }}>{f.count}</span>
-                  ))}
-                </button>
-                <div className="flex flex-wrap gap-3 mt-2 text-xs" style={{ color: '#6B6E73' }}>
-                  {flow.map(f => (
-                    <span key={f.stage} className="inline-flex items-center gap-1.5">
-                      <i className="inline-block rounded-sm" style={{ width: 9, height: 9, background: f.color }} />
-                      {f.label} · {f.count}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            </Block>
-          )}
         </div>
 
         {/* ── The side: what she decided, what was said, who is waiting ─────── */}

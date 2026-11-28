@@ -3,8 +3,8 @@ import { Ban, ChevronDown, Eye, Pencil, Plus, Search, Undo2, Users } from 'lucid
 import CustomerOrdersBook from '../pipeline/CustomerOrdersBook'
 import { RecordNotesThread } from './RecordNotesThread'
 import { useDeliveryLinks } from '../../hooks/useDeliveryLinks'
-import { useDnSettings } from '../../hooks/useDnSettings'
-import { dnHidden, DN_APPROVAL_LABEL } from '../../lib/matching'
+import { useDnSeen } from '../../lib/dnSeen'
+import { NewDot } from '../ui/NewDot'
 import { intakeShort } from '../../lib/intakeSource'
 import { stripPrices } from '../../lib/lineItemsFormat'
 import { newestFirst, enteredAt } from '../../lib/recency'
@@ -222,12 +222,8 @@ function Chips<K extends string>({ value, onChange, items }: { value: K; onChang
 export default function SupplierTabs(p: SupplierTabsProps) {
   const { supplier, tab, onTab } = p
   const show = !!p.showAmounts
-  const { invoicesFor, deliveriesFor, approvalOf } = useDeliveryLinks()
-  const { hidePending } = useDnSettings()
-  // "ארכיון" (owner, 05.11 §38): off by default; on, it shows what the lists
-  // hide — delivery notes closed and approved (and the pending ones, when the
-  // setting hides those too). Nothing is deleted; it is only out of the way.
-  const [archive, setArchive] = useState(false)
+  const { data: links, loading: linksLoading, invoicesFor, deliveriesFor } = useDeliveryLinks()
+  const seen = useDnSeen(links, !linksLoading)
   const [openKey, setOpenKey] = useState<string | null>(p.initialOpenKey ?? null)
   const [q, setQ] = useState('')
   const [orderView, setOrderView] = useState<'open' | 'arrived'>(p.initialOrderView ?? 'open')
@@ -247,13 +243,17 @@ export default function SupplierTabs(p: SupplierTabsProps) {
   // A credit note already matched to a return shows ON that return, not twice.
   const matchedCredits = new Set(p.returns.map(r => r.creditInvoiceId).filter(Boolean) as string[])
   const credits = p.invoices.filter(i => isCredit(i) && !matchedCredits.has(i.id))
-  const allDeliveries = p.deliveries
+  // Newest first — and "new" includes a note linked just now (owner, 28.11):
+  // no approvals, so the link itself is what she should notice. No archive.
+  const linkedAt = (id: string) => links.filter(l => l.deliveryNoteId === id).map(l => l.createdAt ?? '').sort().pop() ?? ''
+  const recency = (n: DeliveryNote) => {
+    const e = enteredAt(n)
+    const l = linkedAt(n.id)
+    return l > e ? l : e
+  }
+  const deliveries = p.deliveries
     .filter(n => n.stage !== 'awaiting_goods' && !n.isDuplicate)
-    .sort(newestFirst)
-  const approvalOfNote = (n: DeliveryNote) => approvalOf(n.id, n.linkedInvoiceId)
-  const archived = allDeliveries.filter(n => dnHidden(approvalOfNote(n), hidePending))
-  const listed = allDeliveries.filter(n => !dnHidden(approvalOfNote(n), hidePending))
-  const deliveries = archive ? archived : listed
+    .sort((a, b) => recency(b).localeCompare(recency(a)))
   const noteById = new Map(p.deliveries.map(n => [n.id, n]))
   const invById = new Map(p.invoices.map(i => [i.id, i]))
   const live = p.orders.filter(o => !o.cancelledAt)
@@ -281,7 +281,7 @@ export default function SupplierTabs(p: SupplierTabsProps) {
 
   const tabs: [RecordTab, string, number][] = [
     ['invoices', 'חשבוניות', invoices.length],
-    ['deliveries', 'תעודות משלוח', listed.length],
+    ['deliveries', 'תעודות משלוח', deliveries.length],
     ['supplierOrders', 'הזמנות מספקים', openOrders.length],
     ['customerOrders', 'הזמנות לקוחות', waitingCustomers],
     ['returns', 'זיכויים וחזרות', returnsAndCredits.length],
@@ -373,24 +373,7 @@ export default function SupplierTabs(p: SupplierTabsProps) {
 
       {tab === 'deliveries' && (
         <div className="bg-white rounded-2xl border overflow-hidden" style={{ borderColor: HAIR }}>
-          <div className="flex gap-2 flex-wrap items-center" style={{ padding: '10px 14px', borderBottom: `1px solid ${HAIR}` }}>
-            <button
-              type="button"
-              aria-pressed={archive}
-              onClick={() => { setArchive(!archive); setOpenKey(null) }}
-              className="rounded-full font-bold"
-              style={{
-                minHeight: MIN, padding: '0 16px', fontSize: '13.5px', cursor: 'pointer', fontFamily: 'inherit',
-                border: `1px solid ${archive ? 'var(--brand-primary)' : '#E2E4E9'}`,
-                background: archive ? 'var(--brand-primary)' : 'white',
-                color: archive ? 'white' : '#4B5563',
-              }}
-            >ארכיון · {archived.length}</button>
-            <span style={{ fontSize: '12.5px', color: '#6B7280' }}>
-              {archive ? 'תעודות שנסגרו ואושרו — מוסתרות מהרשימה, לא נמחקו' : 'תעודות שנסגרו ואושרו מוסתרות'}
-            </span>
-          </div>
-          {deliveries.length === 0 && <Empty text={archive ? 'אין תעודות בארכיון' : 'אין תעודות משלוח פתוחות עבור ספק זה'} />}
+          {deliveries.length === 0 && <Empty text="אין תעודות משלוח עבור ספק זה" />}
           {deliveries.map(n => {
             const k = `dn:${n.id}`
             const o = orderOfNote(n.id)
@@ -402,14 +385,13 @@ export default function SupplierTabs(p: SupplierTabsProps) {
                 key={k}
                 open={openKey === k}
                 onToggle={() => toggle(k)}
-                title={n.noteNumber ? `תעודה ${n.noteNumber}` : 'תעודה ללא מספר'}
+                title={<>{seen.isNew(n.id) && <NewDot />}{n.noteNumber ? `תעודה ${n.noteNumber}` : 'תעודה ללא מספר'}</>}
                 sub={[
                   n.date, amt(show, n.amount), intakeShort(n.intakeSource),
                   o ? `הזמנה: ${o.description || o.date}` : 'בלי הזמנה',
                   linked.length > 0 ? `חשבונית ${linked.map(i => i.invoiceNumber || '—').join(', ')}` : null,
-                  // The matching state the owner asked for (05.11 §35) — not a
-                  // status label: it says whether the pair is still hers to approve.
-                  DN_APPROVAL_LABEL[approvalOfNote(n)],
+                  // Open or closed — a link is final (owner, 28.11).
+                  linked.length > 0 || n.linkedInvoiceId ? 'סגורה' : 'פתוחה',
                 ].filter(Boolean).join(' · ')}
               >
                 <div className="rounded-xl p-3 text-sm" style={{ background: '#F9FAFB', border: `1px solid ${HAIR}` }}>

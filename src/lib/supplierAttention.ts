@@ -49,11 +49,10 @@ export function supplierAttention(
    */
   pendingPairs = 0,
 ): SupplierAttention {
-  let toApprove = 0
+  const toApprove = 0
   let waiting = 0
   for (const s of stages) {
-    if (s === 'awaiting_approval') toApprove++
-    else if (s === 'awaiting_invoice' || s === 'awaiting_goods') waiting++
+    if (s === 'awaiting_invoice' || s === 'awaiting_goods') waiting++
   }
   if (pendingPairs > 0) {
     return {
@@ -61,12 +60,6 @@ export function supplierAttention(
       label: pendingPairs === 1
         ? 'הגיעה תעודה — לבדוק כפילות'
         : `${pendingPairs} תעודות — לבדוק כפילות`,
-    }
-  }
-  if (toApprove > 0) {
-    return {
-      level: 'red', toApprove, waiting,
-      label: toApprove === 1 ? 'ממתינה לאישור' : `${toApprove} ממתינות לאישור`,
     }
   }
   if (waiting > 0) {

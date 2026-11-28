@@ -25,23 +25,6 @@ const STATUS_MAP: Record<string, StatusStyle> = {
   matched:     badge('תואם', SEMANTIC.matched),
   closed:      badge('נסגר', SEMANTIC.closed),
 
-  // ── The goods pipeline (spec ch. 6–7) ─────────────────────────────────────
-  // Registered HERE rather than given a badge of their own. The generic four
-  // above would have worked mechanically — a delivery waiting for its invoice is
-  // "new" — but they throw away the only words that say WHAT it is waiting for,
-  // and those words were already settled in the spec. So: the spec's vocabulary,
-  // this component's fixed functional colours, one badge in the app.
-  //
-  // The colour still carries the same meaning it does everywhere else: blue =
-  // waiting its turn, orange = a person has to act, green = done, red = something
-  // is wrong. A reader who has never seen these screens still reads the row.
-  awaiting_invoice:  badge('ממתין לחשבונית',   SEMANTIC.new),
-  awaiting_approval: badge('ממתין לאישור',      SEMANTIC.in_progress),
-  in_ledger:         badge('בכרטסת',            SEMANTIC.done),
-  // Red, not orange: an invoice with no goods behind it is not a queue position,
-  // it is a discrepancy — the same reading `mismatch` has on a statement.
-  awaiting_goods:    badge('חשבונית ללא סחורה', SEMANTIC.mismatch),
-
   // ── An invoice's three states, in the invoice's own words ─────────────────
   // These used to be mapped onto the generic trio above, so a row read `חדש` /
   // `בטיפול` / `טופל` while the filter tabs and the counters over the very same

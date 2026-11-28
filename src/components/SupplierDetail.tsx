@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect } from 'react'
 import { ledgerRowProps, type OpenLedgerRow } from '../lib/ledgerOpen'
 import { SupplierInfoStrip } from './shared/SupplierInfoStrip'
 import SupplierTabs, { type RecordTab } from './shared/SupplierTabs'
@@ -257,16 +257,8 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
   // ledger screen and the suppliers list read the same hook and the same engine,
   // which is the only reason all three can agree about a reset supplier.
   const { asEngineInput: resets, create: createReset, remove: removeReset } = useLedgerResets()
-  // Which invoices are actually in a goods chain. The "טרם אושרה לכרטסת" mark is
-  // about a PAIR waiting for a person, so an invoice with no delivery attached
-  // must not carry it — otherwise every invoice ingested since the pipeline
-  // shipped raises a banner nobody can act on.
-  const pipelineInvoiceIds = useMemo(
-    () => new Set(deliveryLinks.map(l => l.invoiceId)),
-    [deliveryLinks],
-  )
   const ledgerResult = buildLedger(supplier.id, invoices, payments, openingBalance,
-    { paymentArrangement, resets, pipelineInvoiceIds })
+    { paymentArrangement, resets })
   const currentBalance = ledgerResult.closingBalance
 
   // Σ invoices for the KPI card excludes flagged rows for the same reason — a
@@ -297,17 +289,6 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
         <div className="text-right" style={{ padding: '10px 20px', background: '#FFEDD5', color: '#9A3412', fontSize: '13px', fontWeight: 600 }}>
           קיימות תנועות שממתינות לאישור — {ledgerResult.pendingApprovalCount} חשבוניות בסך {formatILS(ledgerResult.pendingApprovalTotal)}.
           הן נספרות ביתרה למעלה. ההכרעה נמצאת במסך ההתראות.
-        </div>
-      )}
-      {/* The goods pipeline's own gate (§6.e) — a DIFFERENT question from the
-          threshold line above, resolved on a different screen, so it gets its own
-          line and its own words rather than a second "ממתינה לאישור" the reader
-          would have to disambiguate. Same counting rule: the movements are in the
-          balance and this is the mark, never a second figure. */}
-      {ledgerResult.awaitingLedgerCount > 0 && (
-        <div className="text-right" style={{ padding: '10px 20px', background: '#EDE9FE', color: '#5B21B6', fontSize: '13px', fontWeight: 600 }}>
-          קיימות תנועות שטרם אושרו לכרטסת — {ledgerResult.awaitingLedgerCount} חשבוניות בסך {formatILS(ledgerResult.awaitingLedgerTotal)}.
-          הן נספרות ביתרה למעלה. האישור נעשה במסך מעקב הזמנות וסחורה.
         </div>
       )}
     </>

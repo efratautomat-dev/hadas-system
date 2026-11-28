@@ -20,7 +20,6 @@ import VatControlPanel from '../components/VatControlPanel'
 import { LIVE_FEATURES } from '../lib/features'
 import NotActiveYet from '../components/ui/NotActiveYet'
 import { todayIso } from '../lib/clock'
-import { useDnSettings } from '../hooks/useDnSettings'
 import { useMatchingStart } from '../hooks/useMatchingStart'
 import { useInvoices } from '../hooks/useInvoices'
 import { api } from '../lib/api'
@@ -483,43 +482,6 @@ function MatchingStartPanel() {
       </p>
       {state === 'saved' && <p className="text-sm mt-1" style={{ color: '#166534' }}>התאריך נשמר</p>}
       {state === 'error' && <p className="text-sm mt-1" style={{ color: '#B91C1C' }}>{err}</p>}
-    </SectionCard>
-  )
-}
-
-// ── התאמת תעודות משלוח (05.11.2026 §35+37) ─────────────────────────────────
-// How an automatic delivery-note ↔ invoice match closes, and what the lists hide.
-function DnMatchPanel() {
-  const { mode, hidePending, saveMode, saveHidePending } = useDnSettings()
-  const [err, setErr] = useState('')
-  const wrap = (fn: () => Promise<void>) => { setErr(''); fn().catch(e => setErr(errMessage(e, 'השמירה נכשלה'))) }
-  const opt = (m: 'pending' | 'auto', title: string, sub: string) => (
-    <label key={m} className="flex items-start gap-3 rounded-xl border p-3 cursor-pointer"
-      style={{ borderColor: mode === m ? 'var(--brand-primary)' : '#E2E4E9', minHeight: 44 }}>
-      <input type="radio" name="dn_match_mode" checked={mode === m} onChange={() => wrap(() => saveMode(m))}
-        style={{ width: 20, height: 20, marginTop: 2, accentColor: 'var(--brand-primary)' }} />
-      <span>
-        <span className="block text-sm font-bold text-gray-800">{title}</span>
-        <span className="block text-xs text-gray-500 mt-0.5">{sub}</span>
-      </span>
-    </label>
-  )
-  return (
-    <SectionCard title="התאמת תעודות משלוח">
-      <p className="text-sm text-gray-500 mb-3" style={{ lineHeight: 1.6 }}>
-        תעודה היא <b>פתוחה</b> כל עוד אין לה חשבונית, <b>סגורה · ממתינה לאישור</b> אחרי התאמה, ו<b>סגורה · מאושרת</b> אחרי שאישרת.
-        תעודה מאושרת יורדת מהרשימות (נשמרת במערכת — הצ׳יפ "ארכיון" מציג אותה).
-      </p>
-      <div className="grid gap-2">
-        {opt('pending', 'התאמה ממתינה לאישור', 'התאמה אוטומטית נסגרת וממתינה שתאשרי אותה.')}
-        {opt('auto', 'התאמה אוטומטית מוחלטת', 'כל התאמה נסגרת כמאושרת ויורדת מהרשימה מיד.')}
-      </div>
-      <div className="mt-3">
-        <Toggle value={hidePending} onChange={v => wrap(() => saveHidePending(v))}
-          label="להסתיר גם תעודות שממתינות לאישור"
-          sub="הן עדיין נספרות במונה “ממתינות לאישור” ומופיעות בארכיון" />
-      </div>
-      {err && <p className="text-sm mt-2" style={{ color: '#B91C1C' }}>{err}</p>}
     </SectionCard>
   )
 }
@@ -1417,7 +1379,6 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
       <div className="space-y-5">
         <MatchingStartPanel />
         <MatchingCenter onNavigate={onNavigate} initialTab={matchingTab} onTabChange={onMatchingTab} />
-        <DnMatchPanel />
       </div>
     ),
 

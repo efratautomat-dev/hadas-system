@@ -3,7 +3,7 @@ import { todayIso, nowIso } from './clock'
 import { getDemoRole } from './demoGate'
 import { restoreStoredPrices } from './lineItemsFormat'
 import { upsertSetting } from './demoSettings'
-import { matchDeliveries, autoMatchPayments, returnForCredit, ambiguousCreditAlert, AMBIGUOUS_CREDIT_ALERT, RETURN_CREDITED_STATUS, MATCHING_START_KEY, DN_MATCH_MODE_KEY, PAY_AUTO_KEY, MATCHING_LAST_RUN_KEY, type DnLink, type InvoicePaymentLink, type PaymentReject } from './matching'
+import { matchDeliveries, autoMatchPayments, returnForCredit, ambiguousCreditAlert, AMBIGUOUS_CREDIT_ALERT, RETURN_CREDITED_STATUS, MATCHING_START_KEY, PAY_AUTO_KEY, MATCHING_LAST_RUN_KEY, type DnLink, type InvoicePaymentLink, type PaymentReject } from './matching'
 
 /**
  * The few writes demo mode actually APPLIES, against its in-memory tables.
@@ -110,11 +110,9 @@ export function applyDemoWrite(method: string, path: string, body?: unknown): Ro
 // The goods pipeline, in demo.
 //
 // The stage rules here are a deliberate MIRROR of hadas-api's, not a second
-// invention: link → in_ledger if the invoice is already approved, else
-// awaiting_approval; unlink → back to awaiting_invoice; approve → every note
-// attached to that invoice moves at once, which is what makes a consolidated
-// invoice one decision instead of five. If those rules ever diverge, the demo
-// teaches a pipeline the system does not have.
+// invention: link → in_ledger (a link is final — owner, 28.11; a row still
+// waiting for goods keeps waiting); unlink → back to awaiting_invoice. If those
+// rules ever diverge, the demo teaches a pipeline the system does not have.
 // ─────────────────────────────────────────────────────────────────────────────
 
 
@@ -499,9 +497,8 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
     if (note.stage !== 'awaiting_goods') return { success: false } as unknown as Row
     const hasInvoice = links.some(l => String(l.delivery_note_id) === String(note.id)) || !!note.invoice_id
     if (!hasInvoice) return { success: false } as unknown as Row
-    note.stage = 'awaiting_approval'
-    note.status = 'linked'
-    return { success: true, stage: 'awaiting_approval' }
+    note.stage = 'in_ledger'
+    return { success: true, stage: 'in_ledger' }
   }
 
   // ── DELETE /delivery-notes/:id/dismantle ─────────────────────────────────
@@ -524,7 +521,7 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
       const i = notes.findIndex(n => String(n.id) === String(note.id))
       if (i >= 0) notes.splice(i, 1)
     } else {
-      note.invoice_id = null; note.status = 'pending_match'; note.stage = 'awaiting_invoice'
+      note.invoice_id = null; note.stage = 'awaiting_invoice'
     }
     return { success: true, removedShell: shell }
   }
@@ -573,9 +570,8 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
       // The door stays the door the ROW came through — joining an emailed note at
       // the counter does not make it a typed receipt. Mirrors the server.
       if (!target.intake_source) target.intake_source = b.intake_source ?? 'manual'
-      // Goods have now been seen — but a shell an ORDER opened still has no
-      // invoice, and sending it to "ממתין לאישור" asks for an approval against a
-      // document nobody has. Mirrors the server: the link table decides.
+      // Goods have now been seen; the link table decides the rest — linked is
+      // final, unlinked waits for its invoice. Mirrors the server.
       if (target.stage === 'awaiting_goods') {
         // The goods were recorded INTO an order's row: that order has arrived.
         // Before, it stayed "בדרך" with a 👍 beside goods already in the system.
@@ -586,7 +582,7 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
         }
         const hasInvoice = links.some(l => String(l.delivery_note_id) === String(target.id))
           || !!target.invoice_id
-        target.stage = hasInvoice ? 'awaiting_approval' : 'awaiting_invoice'
+        target.stage = hasInvoice ? 'in_ledger' : 'awaiting_invoice'
       }
       return { id: target.id, adopted: true }
     }
@@ -755,25 +751,12 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
       return { success: false, error: 'INVOICE_BEFORE_ORDER' } as unknown as Row
     }
     if (!links.some(l => l.delivery_note_id === note.id && l.invoice_id === invoiceId)) {
-      // A person chose this pair — approved at once, in both modes (05.11 §35).
-      links.push({ delivery_note_id: note.id, invoice_id: invoiceId, created_at: nowIso(), matched_by: 'manual', approved_at: nowIso(), approved_by: demoAuthor().email })
+      links.push({ delivery_note_id: note.id, invoice_id: invoiceId, created_at: nowIso(), matched_by: 'manual' })
     }
     note.invoice_id = invoiceId
-    note.status = 'linked'
-    note.stage = invoice.ledger_approved_at ? 'in_ledger' : 'awaiting_approval'
+    // Final at once (owner, 28.11) — a row still waiting for goods keeps waiting.
+    if (note.stage !== 'awaiting_goods') note.stage = 'in_ledger'
     return { success: true, stage: note.stage }
-  }
-
-  // ── PUT /delivery-notes/:id/approve | unapprove (05.11 §35) ──────────────
-  // "אשר התאמה": every link row of the note gets her stamp; the note closes as
-  // approved and leaves the lists (it stays in the table, under "ארכיון").
-  const appr = path.match(/^\/delivery-notes\/([^/]+)\/(approve|unapprove)$/)
-  if (method === 'PUT' && appr) {
-    const mine = links.filter(l => String(l.delivery_note_id) === appr[1])
-    if (!mine.length) return null
-    const on = appr[2] === 'approve'
-    for (const l of mine) { l.approved_at = on ? nowIso() : null; l.approved_by = on ? demoAuthor().email : null }
-    return { success: true, approved: on }
   }
 
   // ── PUT /delivery-notes/:id/unlink ───────────────────────────────────────
@@ -785,45 +768,8 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
       if (links[i].delivery_note_id === note.id) links.splice(i, 1)
     }
     note.invoice_id = null
-    note.status = 'pending_match'
-    note.stage = 'awaiting_invoice'
+    if (note.stage !== 'awaiting_goods') note.stage = 'awaiting_invoice'
     return { success: true }
-  }
-
-  // ── PUT /invoices/:id/ledger-approve ─────────────────────────────────────
-  const approve = path.match(/^\/invoices\/([^/]+)\/ledger-(approve|unapprove)$/)
-  if (method === 'PUT' && approve) {
-    const invoice = find('invoices', approve[1])
-    if (!invoice) return null
-    const on = approve[2] === 'approve'
-    invoice.ledger_approved_at = on ? nowIso() : null
-    invoice.ledger_approved_by = on ? demoUser.email : null
-    // ONE approval moves every delivery hanging off this invoice — the
-    // consolidated-invoice case, and the reason the count is worth returning.
-    let moved = 0
-    for (const l of links) {
-      if (l.invoice_id !== invoice.id) continue
-      const n = find('delivery_notes', String(l.delivery_note_id))
-      if (!n) continue
-      // A row still waiting for GOODS is not moved by an invoice decision —
-      // approving does not make a delivery happen. Mirrors the server.
-      if (on && n.stage === 'awaiting_goods') continue
-      // And a row carrying several invoices only closes when they ALL are:
-      // "בכרטסת" while an unapproved bill still hangs on it says the money is
-      // settled when part of it is not.
-      if (on) {
-        const mine = links.filter(x => String(x.delivery_note_id) === String(n.id))
-        const allApproved = mine.every(x => {
-          if (String(x.invoice_id) === String(invoice.id)) return true
-          const other = find('invoices', String(x.invoice_id))
-          return !!other?.ledger_approved_at
-        })
-        if (!allApproved) continue
-      }
-      n.stage = on ? 'in_ledger' : 'awaiting_approval'
-      moved++
-    }
-    return { success: true, notesMoved: moved }
   }
 
   // ── PUT /delivery-notes/:id — number, date, remark (the API's update) ────
@@ -1117,12 +1063,14 @@ function applyMatchingWrite(method: string, path: string, b: Row): Row | null {
     for (const l of pay) ipl.push(l as unknown as Row)
     const dnl = demoTables.delivery_note_invoices ?? []
     const dn = matchDeliveries({ notes: demoTables.delivery_notes ?? [], invoices, links: dnl as unknown as DnLink[], startDate: start, now })
-    // "התאמה אוטומטית מוחלטת" approves at link time; the default waits for her.
-    const absolute = (demoTables.app_settings ?? []).find(r => r.key === DN_MATCH_MODE_KEY)?.value === 'auto'
+    // A link is final, automatic or not (owner, 28.11).
     for (const l of dn.add) {
-      dnl.push({ ...l, approved_at: absolute ? now : null, approved_by: absolute ? 'אוטומטי' : null } as Row)
+      dnl.push({ ...l } as Row)
       const note = find('delivery_notes', l.delivery_note_id)
-      if (note) note.invoice_id = l.invoice_id
+      if (note) {
+        note.invoice_id = l.invoice_id
+        if (note.stage !== 'awaiting_goods') note.stage = 'in_ledger'
+      }
     }
     let credits = 0
     const returns = demoTables.returns ?? []

@@ -97,19 +97,6 @@ const DEMO_AWAITING_APPROVAL = new Set(['inv_018'])
 // feature is missing. A dataset that under-represents a state teaches that the
 // state does not exist.
 //
-// ⚠️ DELIVERIES_AWAITING is not decoration — it is the half that kept getting
-// forgotten. A delivery sitting at `awaiting_approval` and an invoice stamped
-// `ledger_approved_at` are two descriptions of ONE fact, and here they were two
-// hand-kept lists: הדפסות רימון showed goods waiting for approval while its
-// ledger showed nothing pending, because dn_04's invoice was not in this set.
-// The API keeps the two in step in production; the seed has to do it on purpose.
-// Listed by delivery so adding a waiting delivery cannot silently skip its invoice.
-const DELIVERIES_AWAITING_APPROVAL = ['inv_025'] as const
-const DEMO_AWAITING_LEDGER = new Set<string>([
-  'inv_001', 'inv_006', 'inv_012', 'inv_018',
-  ...DELIVERIES_AWAITING_APPROVAL,
-])
-
 // A remark on ONE invoice. Same supplier as the notes/gate demos, so a single
 // supplier screen shows every feature at once — and so the collected feed has an
 // invoice row in it alongside the payment, return, statement and card notes.
@@ -136,8 +123,8 @@ const invoices: Row[] = seed.invoices.map((inv) => {
     is_duplicate: isDup,
     has_error: false,
     awaiting_approval: DEMO_AWAITING_APPROVAL.has(inv.id),
-    // A TIMESTAMP, not a flag — absence is the pending state (see isAwaitingLedgerApproval).
-    ledger_approved_at: DEMO_AWAITING_LEDGER.has(inv.id) ? null : `${inv.date}T10:00:00`,
+    // The goods pipeline's ledger approval is gone (owner, 28.11): a link is final.
+    ledger_approved_at: `${inv.date}T10:00:00`,
     notes: DEMO_INVOICE_NOTES[inv.id] ?? '',
     // Paid invoices are treated as already forwarded to the accountant so the
     // derived-status badges show a realistic mix (green "הועבר לרו״ח").
@@ -347,7 +334,7 @@ const delivery_notes: Row[] = [
   { id: 'dn_01', supplier_id: 'sup_02', supplier_name: 'אריזות שקד',       date: '2026-06-03', amount: 7700,  status: 'pending',       invoice_id: null,      drive_file_link: DOC_URL },
   { id: 'dn_02', supplier_id: 'sup_07', supplier_name: 'חוטי זוהר',        date: '2026-06-06', amount: 21400, status: 'pending',       invoice_id: null,      drive_file_link: DOC_URL },
   { id: 'dn_03', supplier_id: 'sup_04', supplier_name: 'סיטונאות אופיר',   date: '2026-06-02', amount: 5850,  status: 'archived',      invoice_id: 'inv_033', drive_file_link: DOC_URL, stage: 'in_ledger' },
-  { id: 'dn_04', supplier_id: 'sup_03', supplier_name: 'הדפסות רימון',     date: '2026-06-11', amount: 7190,  status: 'archived',      invoice_id: 'inv_025', drive_file_link: DOC_URL, stage: 'awaiting_approval' },
+  { id: 'dn_04', supplier_id: 'sup_03', supplier_name: 'הדפסות רימון',     date: '2026-06-11', amount: 7190,  status: 'archived',      invoice_id: 'inv_025', drive_file_link: DOC_URL, stage: 'in_ledger' },
   { id: 'dn_05', supplier_id: 'sup_02', supplier_name: 'אריזות שקד',       date: '2026-06-09', amount: 4310,  status: 'pending_match', invoice_id: null,      drive_file_link: null, storage_url: DOC_URL, note_number: '84120', gmail_message_id: 'demo-msg-dn-05', source_email: 'orders@shaked-demo.co.il' },
   { id: 'dn_06', supplier_id: 'sup_07', supplier_name: 'חוטי זוהר',        date: '2026-06-12', amount: 9640,  status: 'pending_match', invoice_id: null,      drive_file_link: null, storage_url: DOC_URL, note_number: '2260114', gmail_message_id: 'demo-msg-dn-06', source_email: 'mail@zohar-demo.co.il' },
   // The inverse case (§6.4) — an invoice arrived and the goods never did. Without
@@ -430,11 +417,10 @@ const delivery_note_invoices: Row[] = [
   // The consolidated case, seeded: ONE invoice covering TWO deliveries, which is
   // what the owner described when a supplier combines a week onto one bill. Also
   // the case where a single approval must move both rows and the money once.
-  // Linked by hand before approvals existed — approved (05.11 §35). dn_04 is left
-  // waiting, so the "ממתינות לאישור" counter has a manual case too.
-  { delivery_note_id: 'dn_03', invoice_id: 'inv_033', created_at: '2026-06-02T10:00:00', matched_by: 'manual', approved_at: '2026-06-02T10:05:00', approved_by: 'demo@example.com' },
-  { delivery_note_id: 'dn_04', invoice_id: 'inv_025', created_at: '2026-06-11T10:00:00', matched_by: 'manual', approved_at: null, approved_by: null },
-  { delivery_note_id: 'dn_i1', invoice_id: 'inv_027', created_at: '2026-06-05T10:00:00', matched_by: 'manual', approved_at: '2026-06-05T10:05:00', approved_by: 'demo@example.com' },
+  // Linked by hand. A link is final — no approval step (owner, 28.11).
+  { delivery_note_id: 'dn_03', invoice_id: 'inv_033', created_at: '2026-06-02T10:00:00', matched_by: 'manual' },
+  { delivery_note_id: 'dn_04', invoice_id: 'inv_025', created_at: '2026-06-11T10:00:00', matched_by: 'manual' },
+  { delivery_note_id: 'dn_i1', invoice_id: 'inv_027', created_at: '2026-06-05T10:00:00', matched_by: 'manual' },
 ]
 
 // ── employees ────────────────────────────────────────────────────────────────
@@ -592,13 +578,12 @@ for (const l of matchDeliveries({
   links: delivery_note_invoices as never,
   startDate: DEMO_MATCHING_START, now: '2026-06-14T06:00:00',
 }).add) {
-  // Automatic links start waiting for her approval (the default mode).
-  delivery_note_invoices.push({ ...l, approved_at: null, approved_by: null } as Row)
+  // A link is final, automatic or not (owner, 28.11).
+  delivery_note_invoices.push({ ...l } as Row)
   const dn = delivery_notes.find(n => n.id === l.delivery_note_id)
-  const inv = invoices.find(i => i.id === l.invoice_id)
   if (dn) {
     dn.invoice_id = l.invoice_id
-    dn.stage = inv?.ledger_approved_at ? 'in_ledger' : 'awaiting_approval'
+    if (dn.stage !== 'awaiting_goods') dn.stage = 'in_ledger'
   }
 }
 

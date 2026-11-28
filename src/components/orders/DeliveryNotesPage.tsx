@@ -7,6 +7,8 @@ import { useNoteMatching } from './useNoteMatching'
 import { useNarrow } from '../useNarrow'
 import { daysBetween, todayIso } from '../../lib/clock'
 import { useBackToClose } from '../../hooks/useBackToClose'
+import { useDnSeen } from '../../lib/dnSeen'
+import { NewDot } from '../ui/NewDot'
 
 // ── תעודות משלוח — its own page, like invoices (DEMO ONLY, 26.10.2026) ──────
 //
@@ -14,11 +16,11 @@ import { useBackToClose } from '../../hooks/useBackToClose'
 // invoice it points at — locked, or suggested with the reasons — and the same
 // pair shows from the invoice's side ("תעודת משלוח קשורה" on the invoices page).
 
-// 05.11 §35+37: the owner's three states. A note closed AND approved leaves the
-// list (kept in the database — "ארכיון" shows it again); one still waiting for
-// approval leaves it too when the setting says so. "צריך לבחור" stays: several
-// invoices fit and the system will not choose for her.
-type Filter = 'all' | 'open' | 'pending' | 'ambiguous' | 'archive'
+// 28.11: no approvals — a note is open (no invoice) or closed (linked, final).
+// Every note stays on the list; the one linked most recently is on top, with a
+// dot until she opens it. "צריך לבחור" stays: several invoices fit and the
+// system will not choose for her.
+type Filter = 'all' | 'open' | 'ambiguous'
 const HAIRLINE = '#E2E4E9'
 
 export default function DeliveryNotesPage({ initialNoteId = null, onOpenInvoice, onCloseInitial, initialFilter = 'all' }: {
@@ -44,44 +46,39 @@ export default function DeliveryNotesPage({ initialNoteId = null, onOpenInvoice,
 
   // A row exists once goods came in or a note was filed — an order's own
   // placeholder (still waiting for goods) is not a delivery note yet.
+  const { recency } = m
   const all = useMemo(() => m.notes
     .filter(n => n.stage !== 'awaiting_goods' && !n.isDuplicate)
-    .sort((a, b) => (b.isoDate || '').localeCompare(a.isoDate || '')), [m.notes])
+    .sort((a, b) => recency(b).localeCompare(recency(a))), [m.notes, recency])
+  const seen = useDnSeen(m.links, !m.linksLoading)
   const stateOf = (n: typeof all[number]) => m.matchState(n)
   const isOpenKind = (k: string) => k === 'open' || k === 'unique' || k === 'ambiguous'
-  const visible = all.filter(n => !m.isHidden(n))
-  const archived = all.filter(n => m.isHidden(n))
-  const pendingNotes = all.filter(n => m.approval(n) === 'closed_pending')
-  const shown = (filter === 'archive' ? archived : visible)
+  const shown = all
     .filter(n => {
       const k = stateOf(n).kind
-      return filter === 'all' || filter === 'archive' ? true
+      return filter === 'all' ? true
         : filter === 'open' ? isOpenKind(k)
-        : filter === 'pending' ? m.approval(n) === 'closed_pending'
         : k === 'ambiguous'
     })
     .filter(n => !q.trim() || `${n.supplierName} ${n.noteNumber ?? ''}`.includes(q.trim()))
   const orderOf = (noteId: string) => orders.find(o => o.deliveryNoteId === noteId)
 
-  // ── The three counters: total · waiting for approval · open (05.11 §37) ──
+  // ── The counters: total · open ──
   const today = todayIso()
   const openNotes = all.filter(n => isOpenKind(stateOf(n).kind))
   const oldest = openNotes.reduce<string>((o, n) => (!o || (n.isoDate && n.isoDate < o) ? n.isoDate || o : o), '')
   const oldestAge = oldest ? daysBetween(oldest, today) : null
   const ambiguousCount = all.filter(n => stateOf(n).kind === 'ambiguous').length
 
+  const fresh = all.filter(n => seen.isNew(n.id)).length
   const chips: [Filter, string, number][] = [
-    ['all', 'הכול', visible.length],
+    ['all', 'הכול', all.length],
     ['open', 'פתוחות', openNotes.length],
-    ['pending', 'ממתינות לאישור', pendingNotes.length],
     ...(ambiguousCount ? [['ambiguous', 'צריך לבחור', ambiguousCount] as [Filter, string, number]] : []),
-    ['archive', 'ארכיון', archived.length],
   ]
   const tiles: { key: Filter; label: string; value: string; sub: string; tone: string }[] = [
-    { key: 'all', label: 'סה״כ ברשימה', value: String(visible.length),
-      sub: archived.length ? `ועוד ${archived.length} בארכיון` : 'אין בארכיון', tone: '#374151' },
-    { key: 'pending', label: 'ממתינות לאישור', value: String(pendingNotes.length),
-      sub: m.dnSettings.mode === 'auto' ? 'התאמה אוטומטית מוחלטת' : pendingNotes.length ? 'לחצי לאישור' : 'אין כרגע', tone: '#A16207' },
+    { key: 'all', label: 'סה״כ תעודות', value: String(all.length),
+      sub: fresh ? `${fresh} קושרו לאחרונה — מסומנות בנקודה` : 'החדשות למעלה', tone: '#374151' },
     { key: 'open', label: 'פתוחות, עוד אין חשבונית', value: String(openNotes.length),
       sub: oldestAge != null ? `הוותיקה מחכה ${oldestAge} ימים` : 'אין פתוחות', tone: '#C2410C' },
   ]
@@ -128,7 +125,7 @@ export default function DeliveryNotesPage({ initialNoteId = null, onOpenInvoice,
                 onClick={() => setOpenId(n.id)}>
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="font-bold">{n.supplierName}</div>
+                    <div className="font-bold">{seen.isNew(n.id) && <NewDot />}{n.supplierName}</div>
                     <div className="text-xs text-gray-500 mt-0.5">{n.date} · {intakeShort(n.intakeSource)}</div>
                   </div>
                   <span className="font-bold underline text-sm whitespace-nowrap" style={{ color: 'var(--brand-primary)' }}>
@@ -162,7 +159,7 @@ export default function DeliveryNotesPage({ initialNoteId = null, onOpenInvoice,
               const o = orderOf(n.id)
               return (
                 <tr key={n.id} className="cursor-pointer hover:bg-gray-50 align-top" onClick={() => setOpenId(n.id)}>
-                  <td className="px-3 py-3 font-bold" style={{ borderBottom: '1px solid #EEF0F3' }}>{n.supplierName}</td>
+                  <td className="px-3 py-3 font-bold" style={{ borderBottom: '1px solid #EEF0F3' }}>{seen.isNew(n.id) && <NewDot />}{n.supplierName}</td>
                   <td className="px-3 py-3" style={{ borderBottom: '1px solid #EEF0F3' }}>
                     <span className="font-bold underline" style={{ color: 'var(--brand-primary)' }}>{n.noteNumber || 'ללא מספר'}</span>
                   </td>

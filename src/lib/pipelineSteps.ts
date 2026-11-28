@@ -71,7 +71,7 @@ export function stepsForStage(
   // `awaiting_goods` IS the invoice-first case — the invoice is what arrived, and
   // it is the goods that are missing. Leaving it out here drew the invoice step as
   // "not yet", which is the exact opposite of what that stage means.
-  const invoiceIn = stage === 'awaiting_approval' || stage === 'in_ledger' ||
+  const invoiceIn = stage === 'in_ledger' ||
     (stage === 'awaiting_goods' && (hasInvoice ?? true))
   const approved  = stage === 'in_ledger'
 
@@ -93,11 +93,8 @@ export function stepsForStage(
     {
       key: 'approval',
       label: 'אישור',
-      // `current` ONLY when a pair actually exists and is waiting on a person.
-      // Keyed on the stage itself rather than on "the invoice is in", because in
-      // `awaiting_goods` the invoice IS in and approving is still not the next
-      // move — finding the goods is.
-      state: approved ? 'done' : stage === 'awaiting_approval' ? 'current' : 'todo',
+      // No approval step any more (owner, 28.11) — a link is final.
+      state: approved ? 'done' : 'todo',
     },
     { key: 'ledger', label: 'בכרטסת', state: approved ? 'done' : 'todo' },
   ]

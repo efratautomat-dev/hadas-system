@@ -65,7 +65,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
   // passed, not which component renders: no onDismantle here, and the amounts are
   // already NULL because the masking view decided that long before this screen.
   const { data: allNotes, link, unlink, candidates, reassignSupplier, resolvePair, create: createDelivery, goodsWithInvoice, saveNotes: saveNoteText, saveLineItems, reload: reloadNotes } = useDeliveryNotes()
-  const { data: allInv, ledgerApprove } = useInvoices()
+  const { data: allInv } = useInvoices()
   // ── Where she is — ONE state, and every step of it in the browser history ──
   // (owner, 05.11 §40). Before, only a "section" was in history: the supplier,
   // the tab, the open invoice and the open delivery were not, so Back from an
@@ -215,7 +215,6 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
             onLoadCandidates={candidates}
             onLink={async (id, invoiceId) => { await link(id, invoiceId); await reloadNotes() }}
             onUnlink={async (id, invoiceId) => { await unlink(id, invoiceId); await reloadNotes() }}
-            onApprove={async invoiceId => { const n = await ledgerApprove(invoiceId); await reloadNotes(); return n }}
             onChangeSupplier={() => setReassign(openNote.id)}
             pendingPair={pendingPairFor(openNote, allNotes)}
             onResolvePair={async (arrivedId, action) => { await resolvePair(openNote.id, arrivedId, action) }}

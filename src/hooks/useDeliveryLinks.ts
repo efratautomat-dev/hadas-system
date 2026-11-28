@@ -1,8 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../lib/supabase'
-import { subscribe, notify } from '../lib/dataBus'
-import { api } from '../lib/api'
-import { dnApproval, type DnApproval } from '../lib/matching'
+import { subscribe } from '../lib/dataBus'
 
 // ── Which invoices belong to which delivery ──────────────────────────────────
 //
@@ -28,16 +26,16 @@ export interface DeliveryLink {
    *  sides). DEMO ONLY for now — production's table has no such column yet, so
    *  it is not selected there and stays null. */
   matchedBy?: string | null
+  /** When the link was made — a newly linked note rises to the top of the lists
+   *  and carries a dot until she has seen it (owner, 28.11). */
   createdAt?: string | null
-  /** Null = closed but waiting for her approval (05.11 §35). */
-  approvedAt?: string | null
-  approvedBy?: string | null
 }
 
-// ⚠️ `matched_by`, `approved_at`, `approved_by` arrive with the 05.11 migration. Selecting a column the live
-// table does not have fails the whole read and every link on every screen goes
-// blank — so this ships ONLY together with that migration (db push first).
-const COLUMNS = 'delivery_note_id, invoice_id, matched_by, created_at, approved_at, approved_by'
+// ⚠️ `matched_by` arrives with the 05.11 migration (20261125030000). Selecting a
+// column the live table does not have fails the whole read and every link on
+// every screen goes blank — so this ships ONLY together with that migration.
+// No approval columns (owner, 28.11: a link is final).
+const COLUMNS = 'delivery_note_id, invoice_id, matched_by, created_at'
 
 export function useDeliveryLinks() {
   const [data, setData] = useState<DeliveryLink[]>([])
@@ -52,8 +50,6 @@ export function useDeliveryLinks() {
       invoiceId:      String(r.invoice_id),
       matchedBy:      r.matched_by == null ? null : String(r.matched_by),
       createdAt:      r.created_at == null ? null : String(r.created_at),
-      approvedAt:     r.approved_at == null ? null : String(r.approved_at),
-      approvedBy:     r.approved_by == null ? null : String(r.approved_by),
     })))
     setLoading(false)
   }, [])
@@ -78,29 +74,5 @@ export function useDeliveryLinks() {
     (invoiceId: string) => data.filter(l => l.invoiceId === invoiceId).map(l => l.deliveryNoteId),
     [data])
 
-  /**
-   * open / closed_pending / closed_approved. A note linked only through the old
-   * `invoice_id` column (no link rows) was linked by a person before approvals
-   * existed — it counts as approved.
-   */
-  const approvalOf = useCallback(
-    (noteId: string, legacyInvoiceId?: string | null): DnApproval => {
-      const mine = data.filter(l => l.deliveryNoteId === noteId)
-      if (!mine.length) return legacyInvoiceId ? 'closed_approved' : 'open'
-      return dnApproval(mine)
-    }, [data])
-
-  /** Manager: approve every link of one note ("אשר התאמה"). */
-  const approve = useCallback(async (noteId: string) => {
-    await api.put(`/delivery-notes/${noteId}/approve`, {})
-    await load()
-    notify(['delivery_notes'])
-  }, [load])
-  const unapprove = useCallback(async (noteId: string) => {
-    await api.put(`/delivery-notes/${noteId}/unapprove`, {})
-    await load()
-    notify(['delivery_notes'])
-  }, [load])
-
-  return { data, loading, invoicesFor, deliveriesFor, linkFor, approvalOf, approve, unapprove, reload: load }
+  return { data, loading, invoicesFor, deliveriesFor, linkFor, reload: load }
 }

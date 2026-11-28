@@ -5,7 +5,6 @@ import type { Order } from '../hooks/useOrders'
 import { pendingPairFor } from './deliveryPairs'
 import { enteredAt } from './recency'
 import { daysBetween, shortDate } from './clock'
-import { SEMANTIC } from '../theme/status'
 
 // ── What is waiting for a person, and on whom ────────────────────────────────
 //
@@ -78,7 +77,6 @@ const W = {
   duplicate: 20,
   mismatch:  25,
   pairCheck: 28,
-  goodsApprove: 30,
   unread:    35,
   payment:   40,
   stuck:     50,
@@ -173,13 +171,6 @@ export function buildAttention(input: AttentionInput): {
     for (const n of deliveries) {
       const age = daysBetween(enteredAt({ isoDate: n.isoDate, createdAt: n.createdAt }), today)
       const label = n.noteNumber ? `תעודה ${n.noteNumber}` : 'סחורה'
-      if (n.stage === 'awaiting_approval') {
-        add(n.supplierId, n.supplierName, {
-          key: `approve-goods:${n.id}`, tone: 'yellow', weight: W.goodsApprove,
-          label: 'סחורה ממתינה לאישורך',
-          target: { kind: 'delivery', id: n.id },
-        })
-      }
       if (pendingPairFor(n, deliveries)) {
         add(n.supplierId, n.supplierName, {
           key: `pair:${n.id}`, tone: 'red', weight: W.pairCheck,
@@ -322,25 +313,3 @@ export function customersWaiting(orders: Order[], today: string): CustomerWait[]
   return out.sort((a, b) => (a.state === b.state ? b.days - a.days : a.state === 'arrived' ? -1 : 1))
 }
 
-// ── The pipeline at a glance ─────────────────────────────────────────────────
-
-// One segment per thing she would do about it. `awaiting_goods` holds TWO kinds
-// of row: an order's own row (goods on their way — nothing wrong) and the shell
-// an invoice opened before any goods came (that one IS "חשבונית ללא סחורה").
-// Counting both under the invoice's words called every ordinary order a missing
-// delivery (05.11), so they are split by the door the row came through.
-export const FLOW_STAGES = [
-  { stage: 'awaiting_goods:order', label: 'הזמנה בדרך',        color: SEMANTIC.neutral.fg },
-  { stage: 'awaiting_goods',       label: 'חשבונית ללא סחורה', color: SEMANTIC.mismatch.fg },
-  { stage: 'awaiting_invoice',     label: 'ממתין לחשבונית',    color: SEMANTIC.new.fg },
-  { stage: 'awaiting_approval',    label: 'ממתין לאישור',      color: SEMANTIC.in_progress.fg },
-] as const
-
-const flowKey = (d: DeliveryNote) =>
-  d.stage === 'awaiting_goods' && d.intakeSource === 'order' ? 'awaiting_goods:order' : d.stage
-
-export function flowCounts(deliveries: DeliveryNote[]): { stage: string; label: string; color: string; count: number }[] {
-  return FLOW_STAGES
-    .map(s => ({ ...s, count: deliveries.filter(d => flowKey(d) === s.stage).length }))
-    .filter(s => s.count > 0)
-}

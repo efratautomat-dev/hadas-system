@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
-  ChevronRight, ChevronDown, Check, Link2, Unlink, UserCog, Scissors, FileText,
+  ChevronRight, ChevronDown, Link2, Unlink, UserCog, Scissors, FileText,
   Truck, Eye, ExternalLink, PackageCheck, StickyNote, Pencil,
 } from 'lucide-react'
 import { WorkMode, WorkModeButton } from '../shared/WorkMode'
@@ -139,7 +139,7 @@ function LineItemsTable({ lines, isoDate }: { lines: ParsedLine[]; isoDate?: str
 
 export default function DeliveryPage({
   note, stage, linked, invoices, isWide,
-  onBack, onLoadCandidates, onLink, onUnlink, onApprove,
+  onBack, onLoadCandidates, onLink, onUnlink,
   onChangeSupplier, onDismantle, onOpenInvoice, customerOrders = [],
   onSetCustomerStatus, pendingPair, onResolvePair, onSettleByReceipt, onUndoReceipt,
   onRecordGoods, onGoodsWithInvoice, onSaveNotes, onSaveLineItems, onOpenInvoiceDetail,
@@ -166,7 +166,6 @@ export default function DeliveryPage({
   onLink: (noteId: string, invoiceId: string) => Promise<void>
   /** Detach ONE invoice — a row may carry several. */
   onUnlink: (noteId: string, invoiceId?: string) => Promise<void>
-  onApprove: (invoiceId: string) => Promise<number>
   onChangeSupplier?: () => void
   /** Manager only. Absent = the control is not rendered at all. */
   onDismantle?: () => Promise<void>
@@ -256,7 +255,7 @@ export default function DeliveryPage({
   const hidePrices = useHidePrices()
   const [candidates, setCandidates] = useState<InvoiceCandidate[] | null>(null)
   const [busy, setBusy] = useState(false)
-  const [confirm, setConfirm] = useState<'approve' | 'dismantle' | 'goodsWithInvoice' | null>(null)
+  const [confirm, setConfirm] = useState<'dismantle' | 'goodsWithInvoice' | null>(null)
   const [docView, setDocView] = useState<{ url: string; previewSrc?: string } | null>(null)
   // Shut until asked for. The block is the widest thing on the page and most
   // visits to a row are to READ it — what arrived, what it was billed against —
@@ -372,7 +371,6 @@ export default function DeliveryPage({
     return () => { cancelled = true }
   }, [paneStoragePath, paneDriveLink])
 
-  const siblings = useMemo(() => (invoice ? 1 : 0), [invoice])
 
   // The document pane's content — a function so "מצב עבודה" (demo) can show the
   // very same pane over the whole screen without a second copy of its markup.
@@ -835,13 +833,12 @@ export default function DeliveryPage({
                   and not a rule: the system cannot know whether the goods came
                   with the invoice or are still on the way. A person can, and one
                   click is cheaper than typing out a document already attached
-                  here. What follows is unchanged — the approval is still its own
-                  deliberate act. */}
+                  here. */}
               {stage === 'awaiting_goods' && linked.length > 0 && onGoodsWithInvoice && (
                 confirm === 'goodsWithInvoice' ? (
                   <>
                     <p style={{ fontSize: '12px', color: '#4B5563', margin: 0 }}>
-                      החשבונית תיחשב כתיעוד של מה שהגיע, והשורה תעבור לאישור.
+                      החשבונית תיחשב כתיעוד של מה שהגיע.
                     </p>
                     <button
                       disabled={busy}
@@ -853,26 +850,6 @@ export default function DeliveryPage({
                 ) : (
                   <button onClick={() => setConfirm('goodsWithInvoice')} style={BTN_PRIMARY}>
                     <PackageCheck className="w-4 h-4" />הסחורה הגיעה עם החשבונית
-                  </button>
-                )
-              )}
-
-              {stage === 'awaiting_approval' && invoice && (
-                confirm === 'approve' ? (
-                  <>
-                    <p style={{ fontSize: '12px', color: '#4B5563', margin: 0 }}>
-                      הסכום ייכנס ליתרת הספק{siblings > 1 ? `, וכל ${siblings} המשלוחים ייסגרו יחד` : ''}.
-                    </p>
-                    <button
-                      disabled={busy}
-                      onClick={() => act(async () => { await onApprove(invoice.id); onBack() })}
-                      style={BTN_PRIMARY}
-                    ><Check className="w-4 h-4" />כן, הכנס לכרטסת</button>
-                    <button onClick={() => setConfirm(null)} style={BTN_QUIET}>ביטול</button>
-                  </>
-                ) : (
-                  <button onClick={() => setConfirm('approve')} style={BTN_PRIMARY}>
-                    <Check className="w-4 h-4" />אישור — הכנס לכרטסת
                   </button>
                 )
               )}

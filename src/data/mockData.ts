@@ -384,7 +384,8 @@ export interface DeliveryNote {
 }
 
 /** The four pipeline states. Mirrors delivery_notes_stage_check in the DB. */
-export type PipelineStage = 'awaiting_goods' | 'awaiting_invoice' | 'awaiting_approval' | 'in_ledger'
+// No `awaiting_approval` (owner, 28.11): a linked note is final.
+export type PipelineStage = 'awaiting_goods' | 'awaiting_invoice' | 'in_ledger'
 
 /**
  * An invoice the system SUGGESTS for a delivery note. Returned ranked by

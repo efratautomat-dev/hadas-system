@@ -178,34 +178,6 @@ export function useInvoices() {
     }
   }
 
-  const ledgerApprove = async (id: string): Promise<number> => {
-    try {
-      const res = await api.put(`/invoices/${id}/ledger-approve`, {})
-      await load()
-      return (res as { notesMoved?: number }).notesMoved ?? 0
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      console.error('[useInvoices] ledgerApprove error:', msg)
-      setError(`שגיאה באישור לכרטסת: ${msg}`)
-      throw err
-    }
-  }
-
-  // Reversible on purpose (§6.14): an approval given by mistake is a mistake about a
-  // pair, not about a document, and taking it back destroys nothing.
-  const ledgerUnapprove = async (id: string): Promise<number> => {
-    try {
-      const res = await api.put(`/invoices/${id}/ledger-unapprove`, {})
-      await load()
-      return (res as { notesMoved?: number }).notesMoved ?? 0
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      console.error('[useInvoices] ledgerUnapprove error:', msg)
-      setError(`שגיאה בביטול האישור: ${msg}`)
-      throw err
-    }
-  }
-
   const remove = async (id: string) => {
     console.log('[useInvoices] delete id:', id)
     try {
@@ -220,5 +192,5 @@ export function useInvoices() {
     }
   }
 
-  return { data, loading, error, create, update, updateStatus, remove, ledgerApprove, ledgerUnapprove, openPipeline, saveNotes, saveLineItems }
+  return { data, loading, error, create, update, updateStatus, remove, openPipeline, saveNotes, saveLineItems }
 }

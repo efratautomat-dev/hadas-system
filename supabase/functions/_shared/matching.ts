@@ -188,40 +188,12 @@ export function unmatchedPayments(payments: Row[], invoices: Row[], links: Invoi
 
 export type DnLink = {
   delivery_note_id: string; invoice_id: string; created_at?: string; matched_by?: string | null
-  /** Null = closed but still waiting for her approval (05.11 §35). */
-  approved_at?: string | null; approved_by?: string | null
 }
 
-// ── Delivery-note states (owner, 05.11 §35+37) ──────────────────────────────
-//   open             — no invoice linked
-//   closed_pending   — linked, and some link is not approved yet
-//   closed_approved  — linked, every link approved; hidden from the lists
-//                      (kept in the database, shown under "ארכיון")
-// The mode decides what a NEW automatic link starts as: 'pending' (default,
-// "התאמה ממתינה לאישור") or 'auto' ("התאמה אוטומטית מוחלטת" — approved at
-// link time, so it closes and hides at once). A person's own lock is a decision
-// already, so it is approved in both modes.
-export const DN_MATCH_MODE_KEY = 'dn_match_mode'
-export const DN_HIDE_PENDING_KEY = 'dn_hide_pending'
-export type DnMatchMode = 'pending' | 'auto'
-export type DnApproval = 'open' | 'closed_pending' | 'closed_approved'
-
-export const DN_APPROVAL_LABEL: Record<DnApproval, string> = {
-  open: 'פתוחה',
-  closed_pending: 'סגורה · ממתינה לאישור',
-  closed_approved: 'סגורה · מאושרת',
-}
-
-/** The note's state from its own link rows (empty = open). */
-export function dnApproval(noteLinks: { approved_at?: string | null; approvedAt?: string | null }[]): DnApproval {
-  if (!noteLinks.length) return 'open'
-  return noteLinks.every(l => (l.approved_at ?? l.approvedAt)) ? 'closed_approved' : 'closed_pending'
-}
-
-/** Whether a note leaves the lists (and waits under "ארכיון"). */
-export function dnHidden(state: DnApproval, hidePending: boolean): boolean {
-  return state === 'closed_approved' || (hidePending && state === 'closed_pending')
-}
+// ── Delivery-note states (owner, 28.11 — no approvals) ──────────────────────
+//   open    — no invoice linked
+//   closed  — linked. A link is FINAL, whoever made it (a person or the
+//             matching rule); a mistake is undone with "ביטול קישור".
 
 /** A delivery note that carries goods (not an order placeholder or an invoice shell). */
 export function isRealDelivery(dn: Row): boolean {

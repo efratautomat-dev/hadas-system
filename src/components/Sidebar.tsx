@@ -44,13 +44,6 @@ interface SidebarProps {
   newAlertsCount?: number
   /** The app: no alerts screen — the header carries the count (05.11 §28). */
   hideAlerts?: boolean
-  /**
-   * Rows sitting at "ממתין לאישור" — goods and an invoice attached, waiting for a
-   * person to confirm they match. It is the only pipeline state that is a TASK, so
-   * it earns the same mark alerts already carry: work you have not done should be
-   * visible from wherever you are, not only once you open the screen.
-   */
-  pendingApprovalCount?: number
 }
 
 const navItems = [
@@ -82,7 +75,6 @@ export default function Sidebar({
   mobileStyle,
   newAlertsCount = 0,
   hideAlerts = false,
-  pendingApprovalCount = 0,
 }: SidebarProps) {
   const isTablet = useIsTablet()
   const collapsed = isCollapsed
@@ -221,8 +213,7 @@ export default function Sidebar({
                     {label}
                   </span>
                   {(() => {
-                    const n = id === 'alerts' ? newAlertsCount
-                      : id === 'deliveries' ? pendingApprovalCount : 0
+                    const n = id === 'alerts' ? newAlertsCount : 0
                     return n > 0 ? (
                     <span
                       style={{
