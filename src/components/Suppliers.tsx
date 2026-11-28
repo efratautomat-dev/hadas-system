@@ -168,6 +168,19 @@ const emptyForm: EditFormState = {
 //
 // The caller renders it on its OWN page (see SupplierFormPage) so the column is
 // genuinely centred rather than wedged between supplier cards.
+// The same amber dashed frame the supplier card puts on a missing detail
+// (SupplierInfoStrip), carried into the form that fills it — so the field she
+// came to complete is the one that stands out. Goes away as she types.
+function MissingFrame({ value, children }: { value: string; children: React.ReactNode }) {
+  if (value.trim()) return <>{children}</>
+  return (
+    <div style={{ border: `1.5px dashed ${STATUS.orange.fg}`, borderRadius: '14px', padding: '3px' }}>
+      {children}
+      <p style={{ color: STATUS.orange.fg, fontSize: '11.5px', fontWeight: 700, margin: '3px 6px 1px' }}>חסר</p>
+    </div>
+  )
+}
+
 function SupplierFormCard({
   title, form, onChange, onSave, onCancel,
 }: {
@@ -216,10 +229,10 @@ function SupplierFormCard({
           </Field>
           <FieldRow>
             <Field label="ח.פ / ע.מ">
-              <TextInput value={form.hp} onChange={upd('hp')} placeholder="000000000" dir="ltr" />
+              <MissingFrame value={form.hp}><TextInput value={form.hp} onChange={upd('hp')} placeholder="000000000" dir="ltr" /></MissingFrame>
             </Field>
             <Field label="קטגוריה">
-              <Select value={form.category} onChange={upd('category')} options={catOptions} />
+              <MissingFrame value={form.category}><Select value={form.category} onChange={upd('category')} options={catOptions} /></MissingFrame>
             </Field>
           </FieldRow>
         </div>
@@ -228,14 +241,14 @@ function SupplierFormCard({
       <SectionCard title="פרטי קשר">
         <div className="space-y-4">
           <Field label="שם איש קשר">
-            <TextInput value={form.contact} onChange={upd('contact')} placeholder="שם מלא" />
+            <MissingFrame value={form.contact}><TextInput value={form.contact} onChange={upd('contact')} placeholder="שם מלא" /></MissingFrame>
           </Field>
           <FieldRow>
             <Field label="מייל">
-              <TextInput type="email" value={form.email} onChange={upd('email')} placeholder="name@company.co.il" dir="ltr" />
+              <MissingFrame value={form.email}><TextInput type="email" value={form.email} onChange={upd('email')} placeholder="name@company.co.il" dir="ltr" /></MissingFrame>
             </Field>
             <Field label="טלפון">
-              <TextInput value={form.phone} onChange={upd('phone')} placeholder="0X-XXXXXXX" dir="ltr" />
+              <MissingFrame value={form.phone}><TextInput value={form.phone} onChange={upd('phone')} placeholder="0X-XXXXXXX" dir="ltr" /></MissingFrame>
             </Field>
           </FieldRow>
         </div>
