@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useOrders } from '../../hooks/useOrders'
 import { intakeShort } from '../../lib/intakeSource'
 import NoteInvoiceCell from './NoteInvoiceCell'
@@ -51,6 +51,8 @@ export default function DeliveryNotesPage({ initialNoteId = null, onOpenInvoice,
     .filter(n => n.stage !== 'awaiting_goods' && !n.isDuplicate)
     .sort((a, b) => recency(b).localeCompare(recency(a))), [m.notes, recency])
   const seen = useDnSeen(m.links, !m.linksLoading)
+  const { markSeen } = seen
+  useEffect(() => { if (openId) markSeen(openId) }, [openId, markSeen])
   const stateOf = (n: typeof all[number]) => m.matchState(n)
   const isOpenKind = (k: string) => k === 'open' || k === 'unique' || k === 'ambiguous'
   const shown = all

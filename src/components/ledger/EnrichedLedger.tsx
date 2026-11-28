@@ -9,6 +9,8 @@ import type { Payment } from '../../hooks/usePayments'
 import type { ReturnEntry } from '../../hooks/useReturns'
 import type { Order } from '../../hooks/useOrders'
 import type { VendorStatement } from '../../hooks/useStatements'
+import { useDnSeen } from '../../lib/dnSeen'
+import { NewDot } from '../ui/NewDot'
 import { useInvoicePayments } from '../../hooks/useInvoicePayments'
 import { useMatchingStart } from '../../hooks/useMatchingStart'
 import { useRecordNotes, noteKey } from '../../hooks/useRecordNotes'
@@ -121,6 +123,14 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [expanded, setExpanded] = useState<string | null>(null)
+  // A delivery note linked since she last opened it carries a dot here too
+  // (owner, 28.11). `false`: this screen never seeds the seen-store — the
+  // supplier's tabs and the notes page do, once the link table is read.
+  const dnSeen = useDnSeen(deliveryLinks, false)
+  const toggleRow = (r: { key: string; kind: string; recordId: string }, isOpen: boolean) => {
+    if (r.kind === 'delivery') dnSeen.markSeen(r.recordId)
+    setExpanded(isOpen ? null : r.key)
+  }
   const [workMode, setWorkMode] = useState(false)
   // Table or cards (her request 09.11). The choice is per viewer and remembered;
   // until she picks, a phone gets cards and anything wider the table.
@@ -337,8 +347,8 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
               style={{ borderColor: isOpen ? 'var(--brand-primary)' : '#E2E4E9', background: m ? 'white' : '#FCFCFD', gridColumn: isOpen ? '1 / -1' : undefined }}>
               <div
                 role="button" tabIndex={0} aria-expanded={isOpen}
-                onClick={() => setExpanded(isOpen ? null : r.key)}
-                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpanded(isOpen ? null : r.key) } }}
+                onClick={() => toggleRow(r, isOpen)}
+                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleRow(r, isOpen) } }}
                 className="flex gap-2"
                 style={{ padding: '10px 12px', cursor: 'pointer', minHeight: '56px' }}
               >
@@ -350,7 +360,7 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
                     <span className="text-gray-500" style={{ fontSize: '12.5px' }}>{r.kind === 'opening' && !r.executedAt ? '' : dmy(r.executedAt)}</span>
                   </div>
                   <p className="text-gray-800 font-semibold" style={{ fontSize: '14.5px', marginTop: '6px' }}>
-                    {r.title || '—'}{rowTags(r)}
+                    {r.kind === 'delivery' && dnSeen.isNew(r.recordId) && <NewDot />}{r.title || '—'}{rowTags(r)}
                   </p>
                   {(r.extra.length > 0 || r.source) && (
                     <p className="text-gray-400" style={{ fontSize: '12px', marginTop: '2px' }}>{[...r.extra, r.source].filter(Boolean).join(' · ')}</p>
@@ -498,8 +508,8 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
             <Fragment key={r.key}>
               <div
                 role="button" tabIndex={0} aria-expanded={isOpen}
-                onClick={() => setExpanded(isOpen ? null : r.key)}
-                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setExpanded(isOpen ? null : r.key) } }}
+                onClick={() => toggleRow(r, isOpen)}
+                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleRow(r, isOpen) } }}
                 className="grid items-center"
                 style={{
                   gridTemplateColumns: cols, minWidth, minHeight: '56px', padding: '6px 12px', columnGap: '8px',
@@ -520,7 +530,7 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
                   </span>
                 </span>
                 <span className="text-right min-w-0" style={{ fontSize: '13.5px' }}>
-                  <span className="text-gray-700">{r.title || '—'}</span>
+                  {r.kind === 'delivery' && dnSeen.isNew(r.recordId) && <NewDot />}<span className="text-gray-700">{r.title || '—'}</span>
                   {rowTags(r)}
                   {(r.extra.length > 0 || r.source) && (
                     <span className="block text-gray-400 truncate" style={{ fontSize: '12px', marginTop: '1px' }}>

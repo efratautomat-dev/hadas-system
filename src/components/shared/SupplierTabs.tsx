@@ -384,7 +384,7 @@ export default function SupplierTabs(p: SupplierTabsProps) {
               <Row
                 key={k}
                 open={openKey === k}
-                onToggle={() => toggle(k)}
+                onToggle={() => { toggle(k); seen.markSeen(n.id) }}
                 title={<>{seen.isNew(n.id) && <NewDot />}{n.noteNumber ? `תעודה ${n.noteNumber}` : 'תעודה ללא מספר'}</>}
                 sub={[
                   n.date, amt(show, n.amount), intakeShort(n.intakeSource),
