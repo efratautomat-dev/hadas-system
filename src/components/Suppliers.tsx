@@ -76,8 +76,10 @@ function formatILS(n: number | null | undefined) {
 }
 
 // ── Shared bits (used by both card and table views) ─────────────────────────
+// Only "לא פעיל" is ever shown (owner, 28.11.2026): "פעיל" on every row was noise.
 function StatusPill({ status }: { status: string }) {
-  const sw = activePill(status === 'פעיל')
+  if (!status || status === 'פעיל') return null
+  const sw = activePill(false)
   return (
     <span
       className="inline-flex items-center gap-1.5 rounded-full font-semibold whitespace-nowrap"
