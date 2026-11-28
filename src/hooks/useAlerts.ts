@@ -32,6 +32,10 @@ export function useAlerts() {
       // screen, every counter and the badge at once; a type with no switch
       // stays visible (alertPrefs.ts).
       const shown = (type: string) => tierAllowsAlert(type) && !disabled.has(type)
+      // Handled (טופל) alerts are hidden everywhere (owner, 28.11.2026): the
+      // screen, its counters, the bell, the dashboard feed. Dropped here, at the
+      // one source, for the same reason the tier filter is.
+      const live = (status: unknown) => status !== 'resolved'
 
       if (!error && rows && rows.length > 0) {
         setData(
@@ -39,7 +43,7 @@ export function useAlerts() {
           // the dashboard feed, the alerts screen, its status counters and the
           // sidebar badge. Filtering at each call site would let one of them
           // drift and quietly surface a feature the viewer's tier excludes.
-          rows.filter((r) => shown(r.type as string)).map((r) => {
+          rows.filter((r) => shown(r.type as string) && live(r.status)).map((r) => {
             const payload = (r.payload ?? r.details) as Record<string, unknown> | null
             return {
               id:          String(r.id),
@@ -61,11 +65,11 @@ export function useAlerts() {
           '[useAlerts] falling back to mockAlerts — supabase returned no rows or an error:',
           error ?? '(no rows)',
         )
-        setData(mockAlerts.filter((a) => shown(a.type)))
+        setData(mockAlerts.filter((a) => shown(a.type) && live(a.status)))
       }
     } catch (e) {
       console.warn('[useAlerts] falling back to mockAlerts — exception thrown:', e)
-      setData(mockAlerts)
+      setData(mockAlerts.filter((a) => a.status !== 'resolved'))
     } finally {
       setLoading(false)
     }
@@ -100,7 +104,8 @@ export function useAlerts() {
   }
 
   const markResolved = async (id: string) => {
-    setData((prev) => prev.map((a) => a.id === id ? { ...a, status: 'resolved' as AlertStatus } : a))
+    // Handled = gone from every list at once (see load).
+    setData((prev) => prev.filter((a) => a.id !== id))
     // status and resolved_at move together. No `resolved` boolean: the live table
     // dropped that early-migration column (docs/02-DATA-MODEL.md, alerts drift
     // note), and writing an unknown column fails the whole update.

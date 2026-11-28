@@ -24,6 +24,8 @@ const STATUS_MAP: Record<string, StatusStyle> = {
   mismatch:    badge('אי-התאמה', SEMANTIC.mismatch),
   matched:     badge('תואם', SEMANTIC.matched),
   closed:      badge('נסגר', SEMANTIC.closed),
+  // An alert that was opened but not yet handled (Alerts.tsx).
+  alert_read:  badge('נקראה', SEMANTIC.neutral),
 
   // ── The goods pipeline (spec ch. 6–7) ─────────────────────────────────────
   // Registered HERE rather than given a badge of their own. The generic four

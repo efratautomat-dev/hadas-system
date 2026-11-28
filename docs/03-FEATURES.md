@@ -104,9 +104,9 @@
   via `POST /statements`, `PUT /statements/:id/resolve`.
 
 ## Alerts (`Alerts.tsx`)
-- **Sees:** filterable alerts (by status new/read/resolved, by 4 type buckets), each card with
-  type badge, status, date, description, actions.
-- **Does:** mark read / resolved / delete; click to navigate to the related record; create a
+- **Sees:** filterable alerts (by status `חדש`/`נקראה`, by 4 type buckets), each card with
+  type badge, status, date, description, actions. Handled (`טופל`) alerts are hidden.
+- **Does:** opening an alert marks it `נקראה`; mark handled (`סמן כטופל`) / delete; click to navigate to the related record; create a
   supplier from a `supplier_incomplete` alert (then `POST /payments/from-alert` + resolve).
 - **Data:** `useAlerts` (anon client — subject to RLS, J/RLS). `ALERT_TYPE_CONFIG` maps 15+ types
   to buckets; `resolveAlertDestination` routes each type to its screen with prefill.

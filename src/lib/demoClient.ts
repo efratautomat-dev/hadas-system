@@ -12,7 +12,7 @@
 import { demoTables, demoUser } from '../data/demoData'
 import { getDemoRole } from './demoGate'
 import { demoHandledRows } from './demoWrites'
-import { hydrateDemoTables } from './demoPersist'
+import { hydrateDemoTables, persistDemoTables } from './demoPersist'
 import {
   deleteSettings,
   fileToDataUrl,
@@ -55,11 +55,26 @@ function query(rows: Row[], table = '') {
   // awaited, after the .eq() filters have narrowed the rows. Doing it any earlier
   // would delete the whole table on the first call.
   let pendingDelete = false
+  // An alert's status IS a real write in the demo (28.11.2026): opening an alert
+  // makes it נקראה and "סמן כטופל" hides it, and both must survive the next
+  // reload of the feed — otherwise the bell count she is testing jumps back.
+  // Applied when awaited, after .eq() has narrowed the rows, like delete().
+  let pendingUpdate: Row | null = null
 
   const thenable = () => {
     if (pendingDelete) {
       pendingDelete = false
       if (table === 'app_settings') deleteSettings(filtered)
+    }
+    if (pendingUpdate) {
+      const patch = pendingUpdate
+      pendingUpdate = null
+      // `read` never downgrades a handled alert (the hook's .neq, a no-op here).
+      for (const r of filtered) {
+        if (patch.status === 'read' && r.status === 'resolved') continue
+        Object.assign(r, patch)
+      }
+      persistDemoTables()
     }
     return Promise.resolve({ data: filtered, error: null })
   }
@@ -84,7 +99,7 @@ function query(rows: Row[], table = '') {
     single: () => Promise.resolve({ data: filtered[0] ?? null, error: null }),
     maybeSingle: () => Promise.resolve({ data: filtered[0] ?? null, error: null }),
     insert: () => Promise.resolve({ data: filtered[0] ?? null, error: null }),
-    update: () => builder,
+    update: (patch: Row) => { if (table === 'alerts') pendingUpdate = patch; return builder },
     // app_settings is the one table whose writes are real in demo mode — the logo
     // upload lands here, and a demo that claims to have saved a logo it discarded
     // is worse than one without the button. See src/lib/demoSettings.ts.

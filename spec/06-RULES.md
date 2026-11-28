@@ -46,7 +46,7 @@ a **Hebrew label**, and a **color**.
 | `vendor_statements` | mismatch | `mismatch` |
 | `vendor_statements` | investigating / needs_review | `in_progress` |
 | `alerts` | unread | `new` |
-| `alerts` | read | `in_progress` |
+| `alerts` | read | `alert_read` (`נקראה`, 28.11.2026 — not `בטיפול`) |
 | `alerts` | resolved | `done` |
 
 ### RULE — StatusBadge fallback (mandatory)
@@ -255,11 +255,11 @@ Verified: across ~342,000 derived values at both rates, every result is exactly 
 
 These govern alert lifecycle regardless of type (full catalog in `07-ALERTS.md`):
 
-- **Opened → read:** opening an alert marks it `read` (`in_progress`).
+- **Opened → read:** opening an alert marks it `read`, shown `נקראה`. The bell counts `new` only.
 - **Deleted duplicate → resolve both:** when a duplicate is deleted, the duplicate alert **and**
   the originating alert are both **resolved**.
-- **Resolved → hidden:** resolved (`done`) alerts are hidden from the main alert view (still
-  queryable / auditable, just not in the active queue).
+- **Resolved → hidden:** `טופל` is a manual button; a resolved alert is hidden everywhere
+  (`useAlerts` drops it — no `טופל` filter), still in the table for audit.
 
 ---
 
