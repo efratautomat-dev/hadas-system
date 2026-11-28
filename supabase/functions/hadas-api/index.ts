@@ -2392,13 +2392,6 @@ async function markOrderArrived(
   return json({ success: true, deliveryNoteId: note.id });
 }
 
-/** §7.j — what arrived differs from what was ordered. DOCUMENTATION ONLY. */
-async function markOrderDiffers(supabase: SupabaseClient, id: string): Promise<Response> {
-  const { error } = await supabase.from("orders").update({ arrived_differs: true }).eq("id", id);
-  if (error) return json({ error: error.message }, 500);
-  return json({ success: true });
-}
-
 /**
  * ביטול הזמנה — the line through the notebook entry.
  *
@@ -4135,7 +4128,6 @@ const EMPLOYEE_PIPELINE_WRITES: RegExp[] = [
   // it says goods are expected, and carries no figure. Dismantling is NOT here —
   // taking a chain apart is the owner's call even during the learning period.
   /^\/invoices\/[^/]+\/open-pipeline$/,
-  /^\/orders\/[^/]+\/differs$/,
   /^\/delivery-notes\/[^/]+\/link$/,
   // Correcting a misread supplier is squarely the employee's job — she is the one
   // holding the goods and reading the header. It carries no figure, which is why
@@ -4457,9 +4449,6 @@ Deno.serve(async (req: Request) => {
     const orderUncancel = path.match(/^\/orders\/([^/]+)\/uncancel$/);
     if (orderUncancel && req.method === "PUT")
       return await uncancelOrder(supabase, orderUncancel[1]);
-    const orderDiffers = path.match(/^\/orders\/([^/]+)\/differs$/);
-    if (orderDiffers && req.method === "PUT")
-      return await markOrderDiffers(supabase, orderDiffers[1]);
 
     // ── Returns ───────────────────────────────────────────────────────────────
     if (path === "/returns") {
