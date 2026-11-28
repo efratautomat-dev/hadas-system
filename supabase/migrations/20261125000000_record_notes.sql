@@ -19,10 +19,11 @@
 --
 -- Who reads what:
 --   manager  — every thread.
---   employee — threads on the records she can open herself: invoice, delivery
---              note, order, return. Threads under a PAYMENT or a STATEMENT stay
---              the manager's; those records are manager-only to begin with, and a
---              line written there may well quote the figure.
+--   employee — every thread too, on every record type (owner, 25.11): payments
+--              and statements included. The THREAD is words; what stays hidden
+--              is the record's amounts, which are not in this table. The UI names
+--              a payment/statement record to her by label only (no link, no figure
+--              — `noteSources` refFor / openFor).
 -- ════════════════════════════════════════════════════════════════════════════════
 begin;
 
@@ -60,12 +61,10 @@ create policy "managers read record notes" on public.record_notes
   using (public.current_user_role() = 'manager');
 
 drop policy if exists "employees read record notes on their records" on public.record_notes;
-create policy "employees read record notes on their records" on public.record_notes
+drop policy if exists "employees read record notes" on public.record_notes;
+create policy "employees read record notes" on public.record_notes
   for select to authenticated
-  using (
-    public.current_user_role() = 'employee'
-    and record_type in ('invoice', 'delivery_note', 'order', 'return')
-  );
+  using (public.current_user_role() = 'employee');
 
 grant select on public.record_notes to authenticated;
 

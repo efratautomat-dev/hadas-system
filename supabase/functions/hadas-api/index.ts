@@ -1711,6 +1711,9 @@ async function setDeliveryNotes(
   return json({ success: true });
 }
 
+/** noteSources keys whose rows an employee cannot read (see setNoteHandled). */
+const EMPLOYEE_HANDLED_CLOSED = new Set(["manual", "payments", "statements"]);
+
 /**
  * "טופל" — a person is done with a note.
  *
@@ -1724,7 +1727,7 @@ async function setDeliveryNotes(
  * working one list.
  */
 async function setNoteHandled(
-  req: Request, supabase: SupabaseClient, actor?: string,
+  req: Request, supabase: SupabaseClient, actor?: string, role?: string,
 ): Promise<Response> {
   const body = await req.json().catch(() => ({}));
   const sourceKey  = String(body?.sourceKey ?? "").trim();
@@ -1732,6 +1735,13 @@ async function setNoteHandled(
   const supplierId = String(body?.supplierId ?? "").trim();
   const handled    = body?.handled !== false;
   if (!sourceKey || !recordId) return json({ error: "sourceKey and recordId are required" }, 400);
+  // An employee marks only notes she can READ. Every thread line qualifies (the
+  // owner, 25.11: threads on all record types are hers, payments and statements
+  // included). The panel's own notes (`manual`, supplier_notes) and the note
+  // columns on payments and statements do not — those tables are manager-only
+  // under RLS, so a mark there would be a judgement on a note she never saw.
+  if (role === "employee" && EMPLOYEE_HANDLED_CLOSED.has(sourceKey))
+    return json({ error: "Forbidden — manager role required", role: "employee" }, 403);
 
   if (!handled) {
     const { error } = await supabase.from("note_handled").delete()
@@ -3682,14 +3692,12 @@ const RECORD_TABLE: Record<string, string> = {
   invoice: "invoices", delivery_note: "delivery_notes", payment: "payments",
   return: "returns", order: "orders", statement: "vendor_statements",
 };
-/** What an employee may write a thread line on: the records she can open. Payments
- *  and statements are manager-only, and RLS hides their threads from her too. */
-const EMPLOYEE_NOTE_TYPES = new Set(["invoice", "delivery_note", "order", "return"]);
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * POST /record-notes — one line in a record's thread. Employee and manager.
+ * POST /record-notes — one line in a record's thread. Employee and manager, on
+ * every record type (owner, 25.11: payments and statements too).
  *
  * `supplier_id` is read off the record itself, so a line can never be filed under
  * a supplier the record does not belong to (the body's `supplierId` is ignored).
@@ -3704,8 +3712,10 @@ async function createRecordNote(req: Request, supabase: SupabaseClient, auth: Au
     return json({ error: "body, recordType and recordId are required" }, 400);
   const table = RECORD_TABLE[recordType];
   if (!table) return json({ error: `unknown recordType: ${recordType}` }, 400);
-  if (auth.role !== "manager" && !EMPLOYEE_NOTE_TYPES.has(recordType))
-    return json({ error: "Forbidden — manager role required", role: "employee" }, 403);
+  // Every record type is open to an employee (owner, 25.11) — payments and
+  // statements included. What keeps the figure from her is that this route reads
+  // ONLY `supplier_id` off the record and answers ONLY the note row: no amount
+  // column is selected, so none can leak, whichever table `table` is.
 
   // Only `supplier_id` is read — nothing from the base row reaches the answer.
   const { data: rec, error: recErr } = await supabase.from(table)
@@ -3719,7 +3729,13 @@ async function createRecordNote(req: Request, supabase: SupabaseClient, auth: Au
     record_id:    recordId,
     body:         text,
     author_email: auth.email ?? null,
-    author_name:  auth.name ?? auth.email ?? null,
+    // NOT user_metadata: any user can set her own metadata (auth.updateUser),
+    // so a name from there would let an employee post lines that read as the
+    // owner's. The verified email is the only server-controlled identity — no
+    // table maps an email to a display name (allowed_users is email+role,
+    // employees has no email) — so the name is its local part, the same
+    // `authorLabel` the notes panel uses.
+    author_name:  auth.email ? auth.email.split("@")[0] : null,
   }).select("id, supplier_id, record_type, record_id, body, author_email, author_name, created_at").single();
   if (error || !data) return json({ error: "Failed to save note", details: error?.message }, 500);
   return json(data, 201);
@@ -4063,9 +4079,8 @@ interface AuthResult {
    *  to stamp authorship server-side so a client cannot claim to be someone else.
    *  Absent on x-hadas-key calls, which have no human behind them. */
   email?: string;
-  /** Display name from the verified user's metadata, for authorship lines a person
-   *  reads (record_notes.author_name). Falls back to the email where unset. */
-  name?: string;
+  // No `name`: the only display name on a session is user_metadata, which the
+  // user sets herself — never an authorship source (see createRecordNote).
 }
 
 // Two valid auth paths:
@@ -4094,9 +4109,7 @@ async function authenticate(req: Request, supabase: SupabaseClient): Promise<Aut
     // Mirrors src/hooks/useAuth.ts: 'employee' is the only restricted role;
     // anything else (incl. 'manager' / null) is treated as manager.
     const role = (data.role as string) === "employee" ? "employee" : "manager";
-    const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
-    const name = [meta.name, meta.full_name].find(v => typeof v === "string" && v.trim()) as string | undefined;
-    return { ok: true, role, email: user.email ?? undefined, name: name?.trim() };
+    return { ok: true, role, email: user.email ?? undefined };
   }
 
   return { ok: false };
@@ -4172,8 +4185,8 @@ const EMPLOYEE_PIPELINE_WRITES: RegExp[] = [
 function employeeMayAccess(method: string, path: string): boolean {
   if (method === "POST" && (path === "/returns" || path === "/delivery-notes" || path === "/orders")) return true;
   // A line in a record's thread (05.11 §6) — the employee writes it, the owner
-  // answers under it. The handler limits her to the record types she can open and
-  // returns only the note itself. No figure.
+  // answers under it. Any record type (owner, 25.11). The handler reads only the
+  // record's supplier_id and returns only the note itself. No figure.
   if (method === "POST" && path === "/record-notes") return true;
   // The words on a customer order — name, phone, description, expected date. She
   // is the one on the phone. Orders hold no money; stage moves by its own routes.
@@ -4409,7 +4422,7 @@ Deno.serve(async (req: Request) => {
       return await resolveDeliveryPair(req, supabase, pair[1]);
 
     if (path === "/note-handled" && req.method === "PUT")
-      return await setNoteHandled(req, supabase, auth.email);
+      return await setNoteHandled(req, supabase, auth.email, auth.role);
     const dnLines = path.match(/^\/delivery-notes\/([^/]+)\/line-items$/);
     if (dnLines && req.method === "PUT")
       return await setLineItems(req, supabase, "delivery_notes", dnLines[1], auth.role);

@@ -176,7 +176,10 @@ export default function Home(props: HomeProps) {
   const flow      = scope.deliveries ? flowCounts(deliveries) : []
   // A note whose record sits on a screen outside the tier cannot be opened, so it
   // is not offered — the same rule as every other pointer on this screen.
-  const boardNotes = notes.filter(n => tierAllows(n.open.page))
+  // A note whose record this viewer cannot open (`open` null) has no place on a
+  // board whose every line is a way in. The board is the manager's; this is the
+  // type's honesty, not a rule that fires today.
+  const boardNotes = notes.flatMap(n => n.open && tierAllows(n.open.page) ? [{ ...n, open: n.open }] : [])
 
   // ── Three counts, each a door to its screen (owner, 31.10) ────────────────
   // Counted from the matching start date — before it nothing asks for work.

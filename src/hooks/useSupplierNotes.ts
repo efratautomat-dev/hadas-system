@@ -2,7 +2,8 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
 import { subscribe } from '../lib/dataBus'
-import { NOTE_SOURCES, enrichRows, type NoteOpenIntent, type DerivedNoteRef, type SourceRow } from '../lib/noteSources'
+import { NOTE_SOURCES, enrichRows, refFor, openFor, type NoteOpenIntent, type DerivedNoteRef, type SourceRow } from '../lib/noteSources'
+import { useViewerRole } from '../lib/viewerRole'
 
 /** Which screen a note was written on. DERIVED there, never picked by hand. */
 export type NoteTag = 'suppliers' | 'payments' | 'statements'
@@ -90,6 +91,9 @@ function byDateDesc(a: FeedNote, b: FeedNote): number {
  */
 export function useSupplierNotes(supplierId: string | null) {
   const [own, setOwn]         = useState<SupplierNote[]>([])
+  // Decides, per collected note, whether its footer may link into the record
+  // (an employee gets a payment/statement thread by label only — noteSources).
+  const viewer = useViewerRole()
   const [derived, setDerived] = useState<FeedNote[]>([])
   const [handled, setHandledSet] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(false)
@@ -161,8 +165,9 @@ export function useSupplierNotes(supplierId: string | null) {
             body,
             date:      src.date(raw) ?? '',
             editable:  false,
-            ref:       src.ref(raw),
-            open:      src.open(raw),
+            ref:       refFor(src, raw, viewer),
+            // null → the viewer cannot open this record: label only, no link.
+            open:      openFor(src, raw, viewer) ?? undefined,
             handled:   false,            // filled below, from one query
             recordId:  String(raw.id ?? ''),
           })
@@ -175,7 +180,7 @@ export function useSupplierNotes(supplierId: string | null) {
     }))
     if (stale(supplierId)) return
     setDerived(perSource.flat())
-  }, [supplierId])
+  }, [supplierId, viewer])
 
   /**
    * Which of this supplier's notes someone has already dealt with.
