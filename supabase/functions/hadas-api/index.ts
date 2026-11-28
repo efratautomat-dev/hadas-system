@@ -2415,16 +2415,18 @@ async function cancelOrder(
 ): Promise<Response> {
   const body = await req.json().catch(() => ({}));
   const reason = String(body?.reason ?? "").trim();
-  if (!reason) return json({ error: "חובה לרשום סיבה לביטול" }, 400);
 
   const { data: order } = await supabase.from("orders")
-    .select("id, delivery_note_id, cancelled_at").eq("id", id).maybeSingle();
+    .select("id, delivery_note_id, cancelled_at, customer_name").eq("id", id).maybeSingle();
   if (!order) return json({ error: "Order not found" }, 404);
+  // The reason is required on a CUSTOMER order only. A supplier order is
+  // cancelled with a plain "בטוח?" and no reason (owner, 28.11).
+  if (!reason && order.customer_name) return json({ error: "חובה לרשום סיבה לביטול" }, 400);
   if (order.cancelled_at) return json({ success: true, alreadyCancelled: true });
 
   const { error } = await supabase.from("orders").update({
     cancelled_at:  new Date().toISOString(),
-    cancel_reason: reason,
+    cancel_reason: reason || null,
     cancelled_by:  actor ?? null,
   }).eq("id", id);
   if (error) return json({ error: error.message }, 500);
@@ -2468,6 +2470,48 @@ async function uncancelOrder(supabase: SupabaseClient, id: string): Promise<Resp
     .update({ cancelled_at: null, cancel_reason: null, cancelled_by: null })
     .eq("id", id);
   if (error) return json({ error: error.message }, 500);
+  return json({ success: true });
+}
+
+/**
+ * PUT /orders/:id/unarrive — "ביטול הגעה" (owner, 28.11). A 👍 pressed by
+ * mistake: manager AND employee, no confirmation, and the order can be marked
+ * arrived again. Back to `order_waiting`; the customer orders riding on it go
+ * back with it; a customer the system moved to `customer_arrived` steps back to
+ * `customer_ordered` (only that automatic step — what a person set is kept).
+ * The order's own row returns to "waiting for goods" only while it is still the
+ * bare row the order opened (no document, no number, no invoice). Carries no
+ * figure, so it is open to employees. Mirrors `unarriveOrd` in demoWrites.
+ */
+async function unarriveOrder(supabase: SupabaseClient, id: string): Promise<Response> {
+  const { data: order, error: readErr } = await supabase.from("orders")
+    .select("id, status, delivery_note_id").eq("id", id).maybeSingle();
+  if (readErr) return json({ error: readErr.message }, 500);
+  if (!order) return json({ error: "Order not found" }, 404);
+  if (order.status !== "order_arrived") return json({ success: true, alreadyWaiting: true });
+
+  const { data: riders } = await supabase.from("orders")
+    .select("id").eq("carried_by", id).eq("status", "order_arrived");
+  const ids = [id, ...((riders ?? []) as Array<{ id: string }>).map(r => String(r.id))];
+  const { error: backErr } = await supabase.from("orders")
+    .update({ status: "order_waiting", arrived_at: null }).in("id", ids);
+  if (backErr) return json({ error: backErr.message }, 500);
+  const { error: custErr } = await supabase.from("orders")
+    .update({ customer_status: "customer_ordered" })
+    .in("id", ids).eq("customer_status", "customer_arrived");
+  if (custErr) return json({ error: custErr.message }, 500);
+
+  const noteId = order.delivery_note_id ? String(order.delivery_note_id) : null;
+  if (noteId) {
+    const { data: note } = await supabase.from("delivery_notes")
+      .select("id, intake_source, note_number, storage_url").eq("id", noteId).maybeSingle();
+    const links = await linkedInvoiceIds(supabase, noteId);
+    if (note && note.intake_source === "order" && !note.note_number && !note.storage_url && links.length === 0) {
+      const { error } = await supabase.from("delivery_notes")
+        .update({ stage: "awaiting_goods" satisfies PipelineStage, status: "pending" }).eq("id", noteId);
+      if (error) return json({ error: error.message }, 500);
+    }
+  }
   return json({ success: true });
 }
 
@@ -4141,6 +4185,7 @@ const EMPLOYEE_PIPELINE_WRITES: RegExp[] = [
   // and crossing the line out carries no figure — only the reason she was given.
   /^\/orders\/[^/]+\/cancel$/,
   /^\/orders\/[^/]+\/uncancel$/,
+  /^\/orders\/[^/]+\/unarrive$/,
   // The customer line is hers to move — she is the one who phones.
   /^\/orders\/[^/]+\/customer-status$/,
   // A remark on an invoice. She took the delivery and saw what was short; a note
@@ -4449,6 +4494,9 @@ Deno.serve(async (req: Request) => {
     const orderUncancel = path.match(/^\/orders\/([^/]+)\/uncancel$/);
     if (orderUncancel && req.method === "PUT")
       return await uncancelOrder(supabase, orderUncancel[1]);
+    const orderUnarrive = path.match(/^\/orders\/([^/]+)\/unarrive$/);
+    if (orderUnarrive && req.method === "PUT")
+      return await unarriveOrder(supabase, orderUnarrive[1]);
 
     // ── Returns ───────────────────────────────────────────────────────────────
     if (path === "/returns") {

@@ -625,17 +625,18 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
   }
 
   // ── PUT /orders/:id/cancel · /uncancel ───────────────────────────────────
-  // A line through the entry, never a deletion — and the reason is required here
-  // exactly as it is on the server, because a demo that accepts an empty reason
-  // teaches the opposite of the rule.
+  // A line through the entry, never a deletion — and the reason is required on a
+  // customer order exactly as it is on the server.
   const cancelOrd = path.match(/^\/orders\/([^/]+)\/cancel$/)
   if (method === 'PUT' && cancelOrd) {
     const order = find('orders', cancelOrd[1])
     if (!order) return null
     const why = String(b.reason ?? '').trim()
-    if (!why) return { success: false } as unknown as Row
+    // Required on a customer order only; a supplier order is cancelled with a
+    // plain "בטוח?" (owner, 28.11). Same rule as the server.
+    if (!why && order.customer_name) return { success: false } as unknown as Row
     order.cancelled_at = nowIso()
-    order.cancel_reason = why
+    order.cancel_reason = why || null
     // The empty shell the order opened describes a delivery that will not happen.
     const shellId = order.delivery_note_id ? String(order.delivery_note_id) : null
     if (shellId) {
@@ -650,6 +651,26 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
     }
     return { success: true }
   }
+  // ── PUT /orders/:id/unarrive — "ביטול הגעה" (owner, 28.11) ─────────────
+  // A 👍 pressed by mistake: back to "בדרך", no question asked, and it can be
+  // marked arrived again. Mirrors hadas-api's unarriveOrder.
+  const unarriveOrd = path.match(/^\/orders\/([^/]+)\/unarrive$/)
+  if (method === 'PUT' && unarriveOrd) {
+    const order = find('orders', unarriveOrd[1])
+    if (!order) return null
+    if (order.status !== 'order_arrived') return { success: true, alreadyWaiting: true } as unknown as Row
+    unarriveOrderRow(order)
+    for (const o of orders) if (o.carried_by === order.id && o.status === 'order_arrived') unarriveOrderRow(o)
+    // The order's own row goes back to waiting for goods — only while it is
+    // still the bare row the order opened (no document, no invoice).
+    const own = order.delivery_note_id ? find('delivery_notes', String(order.delivery_note_id)) : undefined
+    if (own && own.intake_source === 'order' && !own.note_number
+        && !links.some(l => String(l.delivery_note_id) === String(own.id))) {
+      own.stage = 'awaiting_goods'
+    }
+    return { success: true }
+  }
+
   const uncancelOrd = path.match(/^\/orders\/([^/]+)\/uncancel$/)
   if (method === 'PUT' && uncancelOrd) {
     const order = find('orders', uncancelOrd[1])
@@ -903,6 +924,14 @@ function markOrderArrivedRow(order: Row) {
 }
 
 /** A carrying order arrived: the customer orders riding on it arrived too. */
+/** Back to "בדרך": status, date, and a customer the system moved to "הגיעה לחנות"
+ *  goes back one step — only that automatic step, never what a person set. */
+function unarriveOrderRow(order: Row) {
+  order.status = 'order_waiting'
+  order.arrived_at = null
+  if (order.customer_name && order.customer_status === 'customer_arrived') order.customer_status = 'customer_ordered'
+}
+
 function carryArrival(order: Row) {
   for (const o of demoTables.orders ?? []) {
     if (o.carried_by === order.id && ['customer_waiting', 'customer_ordered', null, undefined]

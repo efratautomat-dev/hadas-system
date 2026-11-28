@@ -226,12 +226,26 @@ export function useOrders() {
   }
 
   /**
-   * "אזל אצל הספק" — cross the entry out, and say why.
-   *
-   * The reason is required by the server, and the UI must not paper over that:
-   * a crossed-out line with no reason is the artefact nobody can act on later.
+   * "ביטול הגעה" (owner, 28.11) — a 👍 pressed by mistake. Both roles, no
+   * question asked; the order is "בדרך" again and can be marked arrived again.
    */
-  const cancel = async (id: string, reason: string) => {
+  const unarrive = async (id: string) => {
+    try {
+      await api.put(`/orders/${id}/unarrive`, {})
+      await load()
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      setError(`שגיאה בביטול ההגעה: ${msg}`)
+      throw err
+    }
+  }
+
+  /**
+   * "אזל אצל הספק" — cross the entry out. A customer order says why (the server
+   * requires it); a supplier order is cancelled with a plain "בטוח?" and no
+   * reason (owner, 28.11), so `reason` may be ''.
+   */
+  const cancel = async (id: string, reason = '') => {
     try {
       await api.put(`/orders/${id}/cancel`, { reason })
       await load()
@@ -285,5 +299,5 @@ export function useOrders() {
       .sort((a, b) => (b.isoDate || '').localeCompare(a.isoDate || '')),
     [data])
 
-  return { data, loading, error, create, markArrived, openForSupplier, setCustomerStatus, cancel, uncancel, update, reload: load }
+  return { data, loading, error, create, markArrived, openForSupplier, setCustomerStatus, unarrive, cancel, uncancel, update, reload: load }
 }
