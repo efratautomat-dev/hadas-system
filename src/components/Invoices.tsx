@@ -1223,6 +1223,27 @@ function InvoiceDetailScreen({
 
 // ── Invoice List ────────────────────────────────────────────────────────────
 
+/** The way into "השוואת חשבוניות כפולות" from a row. It used to be a bare
+ *  warning triangle, and the owner could not find it (28.11 DOC-04: "לא מוצאת
+ *  כפתור השוואת כפילויות"). A word on it, and room to tap. */
+function DupCompareButton({ onClick }: { onClick: (e: React.MouseEvent) => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title="קיימת חשבונית נוספת עם אותו מספר לספק זה — פתיחת ההשוואה"
+      style={{
+        display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0,
+        background: '#FFFBEB', border: '1px solid #FCD34D', color: '#92400E', borderRadius: '8px',
+        padding: '2px 8px', minHeight: 28, fontSize: '12px', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
+      }}
+    >
+      <AlertTriangle className="w-3.5 h-3.5" />
+      השוואה
+    </button>
+  )
+}
+
 type Filter = 'all' | 'כפילויות'
 
 interface DupModal { invoice: Invoice; pair: Invoice }
@@ -1827,6 +1848,12 @@ function InvoicesScreen({
         </div>
       )}
 
+      {filter === 'כפילויות' && dupCount > 0 && (
+        <p className="text-sm" style={{ margin: 0, color: '#92400E' }}>
+          לחיצה על שורה (או על "השוואה") פותחת את שתי החשבוניות זו מול זו — שם מוחקים אחת או מאשרים ששתיהן תקינות.
+        </p>
+      )}
+
       {/* List — same shape as the Returns table */}
       <div style={{ ...tableWrap }}>
         {filtered.length === 0 ? (
@@ -1875,7 +1902,9 @@ function InvoicesScreen({
                     // row cannot be mistaken for one the system has checked.
                     ...(pre ? { background: rowBg } : {}),
                   }}
-                  onClick={() => openInvoice(inv)}
+                  // In the duplicates view a row's job is the comparison, so a
+                  // click opens it (28.11 DOC-04); elsewhere it opens the invoice.
+                  onClick={e => (filter === 'כפילויות' && dupIds.has(inv.id) ? openDupModal(inv, e) : openInvoice(inv))}
                   onMouseEnter={e => ((e.currentTarget as HTMLElement).style.background = TABLE_HOVER)}
                   onMouseLeave={e => ((e.currentTarget as HTMLElement).style.background = rowBg)}
                 >
@@ -1915,15 +1944,7 @@ function InvoicesScreen({
                           <StickyNote size={14} />
                         </span>
                       )}
-                      {dupIds.has(inv.id) && isMobile && (
-                        <button
-                          onClick={e => openDupModal(inv, e)}
-                          title="קיימת חשבונית נוספת עם אותו מספר לספק זה"
-                          style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '2px', color: '#D97706', display: 'flex', flexShrink: 0 }}
-                        >
-                          <AlertTriangle className="w-4 h-4" />
-                        </button>
-                      )}
+                      {dupIds.has(inv.id) && isMobile && <DupCompareButton onClick={e => openDupModal(inv, e)} />}
                     </div>
                     {matching && isMobile && (
                       <div style={{ marginTop: '4px' }}>
@@ -1948,15 +1969,7 @@ function InvoicesScreen({
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                         <span style={{ fontSize: '13px', color: '#374151' }}>{inv.invoiceNumber || inv.id}</span>
-                        {dupIds.has(inv.id) && (
-                          <button
-                            onClick={e => openDupModal(inv, e)}
-                            title="קיימת חשבונית נוספת עם אותו מספר לספק זה"
-                            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, color: '#D97706', display: 'flex', flexShrink: 0 }}
-                          >
-                            <AlertTriangle className="w-4 h-4" />
-                          </button>
-                        )}
+                        {dupIds.has(inv.id) && <DupCompareButton onClick={e => openDupModal(inv, e)} />}
                       </div>
                       <span style={{ fontSize: '12px', color: '#9CA3AF', display: 'block', marginTop: '2px' }}>{inv.date}</span>
                     </div>

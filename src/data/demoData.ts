@@ -139,9 +139,6 @@ const invoices: Row[] = seed.invoices.map((inv) => {
     // A TIMESTAMP, not a flag — absence is the pending state (see isAwaitingLedgerApproval).
     ledger_approved_at: DEMO_AWAITING_LEDGER.has(inv.id) ? null : `${inv.date}T10:00:00`,
     notes: DEMO_INVOICE_NOTES[inv.id] ?? '',
-    // Paid invoices are treated as already forwarded to the accountant so the
-    // derived-status badges show a realistic mix (green "הועבר לרו״ח").
-    transferred_at: inv.status === 'שולם' ? `${inv.date}T12:00:00` : null,
     storage_url: DOC_URL,
     drive_file_link: DOC_URL,
     // Real invoices carry a month-folder link (ingest files them by year/month);
