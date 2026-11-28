@@ -14,6 +14,7 @@ import type { Invoice, DeliveryNote } from '../../data/mockData'
 import { isWaitingCustomerOrder, isOnTheWay, hasArrived, type Order, type CustomerStatus } from '../../hooks/useOrders'
 import { LikeButton } from '../employee/UpcomingOrders'
 import type { ReturnEntry } from '../../hooks/useReturns'
+import { RETURN_STATE_LABEL, type ReturnState } from '../../lib/matching'
 
 // ── The supplier card's record tabs — ONE component for both roles ───────────
 //
@@ -41,6 +42,11 @@ export interface ExtraTab { key: string; label: string; count?: number; alerts?:
 
 const MIN = 44
 const HAIR = '#EEEEF2'
+const RETURN_STATE_TONE: Record<ReturnState, { background: string; color: string }> = {
+  awaiting: { background: STATUS.blue.bg, color: STATUS.blue.fg },
+  credited: { background: STATUS.green.bg, color: STATUS.green.fg },
+  rejected: { background: STATUS.gray.bg, color: STATUS.gray.fg },
+}
 
 /** An amount for the row's sub-line — or nothing at all without `showAmounts`. */
 function amt(show: boolean, n: number | null | undefined): string | false {
@@ -487,7 +493,6 @@ export default function SupplierTabs(p: SupplierTabsProps) {
                   onToggle={() => toggle(k)}
                   title={`זיכוי ${inv.invoiceNumber || inv.id}`}
                   sub={[inv.date, amt(show, inv.amount)].filter(Boolean).join(' · ')}
-                  badge={<span className="rounded-lg font-bold" style={{ background: '#FDF2F4', color: '#8C1733', fontSize: '12px', padding: '4px 8px' }}>זיכוי</span>}
                 >
                   <div className="flex gap-2 flex-wrap">
                     <ActionButton primary onClick={() => p.onOpenInvoice(inv)}><Eye className="w-4 h-4" />פתיחת הזיכוי</ActionButton>
@@ -505,6 +510,8 @@ export default function SupplierTabs(p: SupplierTabsProps) {
                 onToggle={() => toggle(k)}
                 title={r.reason || 'החזרה'}
                 sub={[`חזרה · ${r.date}`, amt(show, r.amount), r.creditInvoiceId && invById.get(r.creditInvoiceId) && `זיכוי ${invById.get(r.creditInvoiceId)!.invoiceNumber || ''}`].filter(Boolean).join(' · ')}
+                // The return's state, in the words every screen uses (returnState).
+                badge={<span className="rounded-lg font-bold" style={{ ...RETURN_STATE_TONE[r.state], fontSize: '12px', padding: '4px 8px' }}>{RETURN_STATE_LABEL[r.state]}</span>}
               >
                 {r.detail?.trim() && (
                   <div className="rounded-xl p-3 text-sm whitespace-pre-wrap" style={{ background: '#F9FAFB', border: `1px solid ${HAIR}` }}>{r.detail}</div>

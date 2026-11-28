@@ -16,7 +16,7 @@
 
 import seed from '../../demo-seed.json'
 import { vatRateFor } from '../lib/vat'
-import { matchDeliveries, matchPayments, autoMatchPayments, returnForCredit, ambiguousCreditAlert, RETURN_CREDITED_STATUS, MATCHING_LAST_RUN_KEY, type InvoicePaymentLink, type StatementCheck } from '../lib/matching'
+import { matchDeliveries, matchPayments, autoMatchPayments, returnForCredit, ambiguousCreditAlert, RETURN_CREDITED_STATUS, RETURN_AWAITING_STATUS, MATCHING_LAST_RUN_KEY, type InvoicePaymentLink, type StatementCheck } from '../lib/matching'
 
 type Row = Record<string, unknown>
 
@@ -171,8 +171,9 @@ const payments: Row[] = seed.payments.map((p) => ({
 }))
 
 // ── returns ──────────────────────────────────────────────────────────────────
-// useReturns reads DB columns; ReturnStatus is one of אושר|בטיפול|נדחה, so the
-// seed's Hebrew lifecycle labels are mapped onto that union.
+// useReturns reads DB columns. The seed's old lifecycle labels are mapped onto the
+// stored words of 28.11.2026 (RETURN_STATE_LABEL); the screens derive the state
+// from the credit link anyway (returnState).
 // ── payments still to leave the bank ─────────────────────────────────────────
 // The seed's payments are all history (status paid), so the home screen's "today
 // and tomorrow" had nothing to say. Three payments written and not yet cleared,
@@ -192,8 +193,8 @@ const pendingPayments: Row[] = [
 ]
 
 const RETURN_STATUS: Record<string, string> = {
-  'הסתיים': 'אושר',
-  'ממתין לזיכוי': 'בטיפול',
+  'הסתיים': RETURN_CREDITED_STATUS,
+  'ממתין לזיכוי': RETURN_AWAITING_STATUS,
 }
 const returns: Row[] = seed.returns.map((r) => ({
   id: r.id,
@@ -203,7 +204,7 @@ const returns: Row[] = seed.returns.map((r) => ({
   reason: r.reason,
   detail: DEMO_RETURN_DETAILS[r.id] ?? '',
   invoice_id: null,
-  status: RETURN_STATUS[r.status] ?? 'בטיפול',
+  status: RETURN_STATUS[r.status] ?? RETURN_AWAITING_STATUS,
   employee_id: null,
   created_by: 'דנה לוי',
   drive_file_link: r.credit_note_number ? DOC_URL : '',
@@ -540,13 +541,13 @@ delivery_notes.push(
 )
 // A return still waiting for its credit note, so "צירוף ידני" has a row to sit on.
 returns.push(
-  { id: 'ret_open', supplier_id: 'sup_07', date: '2026-06-13', amount: 980, reason: 'גוון לא תואם — 2 סלילים', detail: '', invoice_id: null, status: 'בטיפול', employee_id: null, created_by: 'נועה כהן', drive_file_link: '', supplier_credit_note_number: null, supplier_credit_note_date: null, supplier_credit_note_amount: null },
+  { id: 'ret_open', supplier_id: 'sup_07', date: '2026-06-13', amount: 980, reason: 'גוון לא תואם — 2 סלילים', detail: '', invoice_id: null, status: RETURN_AWAITING_STATUS, employee_id: null, created_by: 'נועה כהן', drive_file_link: '', supplier_credit_note_number: null, supplier_credit_note_date: null, supplier_credit_note_amount: null },
 )
 
 // Two open returns of the same supplier and amount — inv_c3 fits both.
 returns.push(
-  { id: 'ret_amb1', supplier_id: 'sup_02', date: '2026-06-03', amount: 760, reason: 'חוטים בגוון שגוי', detail: '', invoice_id: null, status: 'בטיפול', employee_id: null, created_by: 'נועה כהן', drive_file_link: '', supplier_credit_note_number: null, supplier_credit_note_date: null, supplier_credit_note_amount: null },
-  { id: 'ret_amb2', supplier_id: 'sup_02', date: '2026-06-09', amount: 760, reason: 'סליל פגום', detail: '', invoice_id: null, status: 'בטיפול', employee_id: null, created_by: 'דנה לוי', drive_file_link: '', supplier_credit_note_number: null, supplier_credit_note_date: null, supplier_credit_note_amount: null },
+  { id: 'ret_amb1', supplier_id: 'sup_02', date: '2026-06-03', amount: 760, reason: 'חוטים בגוון שגוי', detail: '', invoice_id: null, status: RETURN_AWAITING_STATUS, employee_id: null, created_by: 'נועה כהן', drive_file_link: '', supplier_credit_note_number: null, supplier_credit_note_date: null, supplier_credit_note_amount: null },
+  { id: 'ret_amb2', supplier_id: 'sup_02', date: '2026-06-09', amount: 760, reason: 'סליל פגום', detail: '', invoice_id: null, status: RETURN_AWAITING_STATUS, employee_id: null, created_by: 'דנה לוי', drive_file_link: '', supplier_credit_note_number: null, supplier_credit_note_date: null, supplier_credit_note_amount: null },
 )
 
 // "שולם" is HER mark (05.11 §12) — nothing links payments behind her back, so

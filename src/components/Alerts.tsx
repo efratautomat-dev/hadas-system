@@ -1097,7 +1097,7 @@ function CreditPickModal({
               <div style={{ flex: '1 1 220px', minWidth: 0 }}>
                 <div style={{ fontSize: '14px', fontWeight: 700, color: '#1F2125' }}>{c.reason || 'חזרה'}</div>
                 <div style={{ fontSize: '12.5px', color: '#6B7280', marginTop: '2px' }}>
-                  {dmy(c.date)} · {ils(c.amount)}{c.status ? ` · ${c.status}` : ''}{c.createdBy ? ` · ${c.createdBy}` : ''}
+                  {dmy(c.date)} · {ils(c.amount)}{c.createdBy ? ` · ${c.createdBy}` : ''}
                 </div>
               </div>
               <button

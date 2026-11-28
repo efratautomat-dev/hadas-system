@@ -17,6 +17,7 @@ import { linesToText, restoreStoredPrices } from "../_shared/lineItemsFormat.ts"
 // or Settings → התאמות would list a reason the job does not act on.
 import {
   autoMatchPayments, matchDeliveries, returnForCredit, ambiguousCreditAlert, AMBIGUOUS_CREDIT_ALERT, RETURN_CREDITED_STATUS,
+  RETURN_AWAITING_STATUS, RETURN_REJECTED_STATUS, returnState,
   MATCHING_START_KEY, DN_MATCH_MODE_KEY, PAY_AUTO_KEY, MATCHING_LAST_RUN_KEY,
   type DnLink, type InvoicePaymentLink, type PaymentReject,
 } from "../_shared/matching.ts";
@@ -2518,7 +2519,9 @@ function returnToRow(body: Record<string, unknown>): Record<string, unknown> {
   if (body.reason            !== undefined) row.reason      = body.reason;
   if (body.detail            !== undefined) row.detail      = body.detail;
   if (body.originalInvoiceId !== undefined) row.invoice_id  = body.originalInvoiceId;
-  if (body.status            !== undefined) row.status      = body.status;
+  // `status` is NOT taken from the body (28.11.2026): a return's state is
+  // derived (`returnState`, _shared/matching.ts). Create writes `ממתינה לזיכוי`,
+  // a credit writes `זוכתה`, and only PUT /returns/:id/status writes `נדחתה`.
   if (body.employeeId        !== undefined) row.employee_id = body.employeeId || null;
   // Sending address of the supplier credit note that closed this return
   // (migration 20260802010000). Ingest writes it directly with the service role;
@@ -2539,7 +2542,7 @@ async function createReturn(req: Request, supabase: SupabaseClient): Promise<Res
   if (!body.supplierId || !body.reason)
     return json({ error: "supplierId and reason are required" }, 400);
 
-  const row = returnToRow(body);
+  const row = { ...returnToRow(body), status: RETURN_AWAITING_STATUS };
   const { data, error } = await supabase.from("returns").insert(row).select("id").single();
   if (error || !data) return json({ error: error?.message }, 500);
 
@@ -2563,7 +2566,13 @@ async function updateReturn(req: Request, supabase: SupabaseClient, id: string):
 
 async function updateReturnStatus(req: Request, supabase: SupabaseClient, id: string): Promise<Response> {
   const { status } = await req.json();
-  if (!status) return json({ error: "status is required" }, 400);
+  // Only rejection is set by hand (and undone); זוכתה comes from a credit link.
+  if (status !== RETURN_REJECTED_STATUS && status !== RETURN_AWAITING_STATUS)
+    return json({ error: `status must be ${RETURN_REJECTED_STATUS} or ${RETURN_AWAITING_STATUS}` }, 400);
+  const { data: ret } = await supabase.from("returns")
+    .select("id, status, credit_invoice_id, supplier_credit_note_number").eq("id", id).maybeSingle();
+  if (!ret) return json({ error: "Return not found" }, 404);
+  if (returnState(ret) === "credited") return json({ error: "לחזרה יש זיכוי — אי אפשר לסמן אותה כנדחתה" }, 409);
 
   const { error } = await supabase.from("returns").update({ status }).eq("id", id);
   if (error) return json({ error: error.message }, 500);

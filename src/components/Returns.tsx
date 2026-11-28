@@ -17,8 +17,9 @@ import { isoToDisplay } from '../lib/dates'
 import { useNotesTarget } from '../lib/notesTargetContext'
 import { DateField } from './ui/form'
 import { useHidePrices } from '../lib/viewerRole'
-
-export type ReturnStatus = 'אושר' | 'בטיפול' | 'נדחה'
+import { RETURN_STATE_LABEL, RETURN_AWAITING_STATUS, type ReturnState } from '../lib/matching'
+import type { ReturnStatus } from '../hooks/useReturns'
+export type { ReturnStatus } from '../hooks/useReturns'
 
 interface ReturnEntry {
   id: string
@@ -31,6 +32,7 @@ interface ReturnEntry {
   detail: string
   originalInvoiceId: string | null
   status: ReturnStatus
+  state: ReturnState
   employeeId: string | null
   createdBy: string
   driveFileLink?: string
@@ -47,7 +49,7 @@ interface ReturnEntry {
 
 // How a closed return got its credit note (matching, 31.10.2026 — demo).
 function closedHow(r: ReturnEntry): string | null {
-  if (returnStatusInternal(r) !== 'closed') return null
+  if (r.state !== 'credited') return null
   if (r.openedByCredit) return 'נפתחה מהזיכוי'
   if (r.matchedBy === 'auto') return 'נצמדה אוטומטית'
   if (r.matchedBy === 'manual') return 'צורפה ידנית'
@@ -65,14 +67,9 @@ export interface FormState {
   status: ReturnStatus
 }
 
-// Returns use ONLY new (חדש) → closed (נסגר) (spec/06-RULES.md §2a): a return is
-// `closed` once a matching supplier credit note is linked, otherwise `new`. The
-// screen's status badge/filter/stats all derive from this — the legacy DB `status`
-// column is no longer surfaced in the UI.
-function returnStatusInternal(r: ReturnEntry): string {
-  const linked = !!r.supplierCreditNoteNumber || r.supplierCreditNoteAmount != null
-  return linked ? 'closed' : 'new'
-}
+// A return's state is `r.state` — ממתינה לזיכוי / זוכתה / נדחתה, from
+// `returnState` in lib/matching.ts, the one derivation every screen and the
+// server share (owner, 28.11.2026). The stored `status` column decides nothing.
 
 // TWO VIEWS split by SOURCE (spec/01-PRD.md §6). Prefer the explicit `source` column;
 // when it's missing/null, derive from the email-ingest markers (arrived credit notes
@@ -116,7 +113,7 @@ export function emptyForm(): FormState {
     detail: '',
     originalInvoiceId: '',
     employeeId: '',
-    status: 'בטיפול',
+    status: RETURN_AWAITING_STATUS,
   }
 }
 
@@ -166,9 +163,12 @@ interface FormModalProps {
   saving?: boolean
   /** Why the last save failed; the form stays open with what was typed. */
   saveError?: string | null
+  /** The edited return's state — with `onToggleReject`, offers "נדחתה" / "ביטול דחייה". */
+  state?: ReturnState
+  onToggleReject?: () => void
 }
 
-export function FormModal({ form, setForm, isEdit, onSave, onClose, suppliers, invoices, employees, saving = false, saveError = null }: FormModalProps) {
+export function FormModal({ form, setForm, isEdit, onSave, onClose, suppliers, invoices, employees, saving = false, saveError = null, state, onToggleReject }: FormModalProps) {
   const hidePrices = useHidePrices()
   const supplierInvoices = invoices.filter(inv => inv.supplierId === form.supplierId)
   const selectedSupplier = suppliers.find(s => s.id === form.supplierId)
@@ -316,9 +316,17 @@ export function FormModal({ form, setForm, isEdit, onSave, onClose, suppliers, i
 
         {/* Footer */}
         <div className="px-6 py-4 border-t flex items-center justify-between" style={{ borderColor: '#E2E4E9' }}>
-          <Button variant="outline" onClick={onClose}>
-            ביטול
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" onClick={onClose}>
+              ביטול
+            </Button>
+            {/* A credited return cannot be rejected — the credit is the fact. */}
+            {isEdit && onToggleReject && state && state !== 'credited' && (
+              <Button variant="outline" onClick={onToggleReject} disabled={saving}>
+                {state === 'rejected' ? 'ביטול דחייה' : 'הספק דחה את החזרה'}
+              </Button>
+            )}
+          </div>
           <Button variant="primary" onClick={onSave} disabled={!canSave || saving}>
             {isEdit ? 'שמור שינויים' : 'הוסף חזרה'}
           </Button>
@@ -336,7 +344,7 @@ interface ReturnsProps {
 
 export default function Returns({ initialEditId }: ReturnsProps = {}) {
   const isTablet = useIsTablet()
-  const { data: serverReturns, loading, error, create: createReturn, update: updateReturn, attachCredit } = useReturns()
+  const { data: serverReturns, loading, error, create: createReturn, update: updateReturn, setRejected, attachCredit } = useReturns()
   const { data: suppliersData } = useSuppliers()
   const { data: invoicesData } = useInvoices()
   const { data: employees } = useEmployees()
@@ -346,7 +354,7 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
   const [creditDoc, setCreditDoc] = useState<string | null>(null)
   const [filterSupplier, setFilterSupplier] = useState('all')
   const [filterMonth, setFilterMonth] = useState('')
-  const [filterStatus, setFilterStatus] = useState<'all' | 'new' | 'closed'>('all')
+  const [filterStatus, setFilterStatus] = useState<'all' | ReturnState>('all')
   const [filterEmployee, setFilterEmployee] = useState('all')
   const [showForm, setShowForm] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -376,15 +384,16 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
     .filter(r => {
       if (filterSupplier !== 'all' && r.supplierId !== filterSupplier) return false
       if (filterMonth && !r.dateIso.startsWith(filterMonth)) return false
-      if (filterStatus !== 'all' && returnStatusInternal(r) !== filterStatus) return false
+      if (filterStatus !== 'all' && r.state !== filterStatus) return false
       if (filterEmployee !== 'all' && r.employeeId !== filterEmployee) return false
       return true
     })
     .sort((a, b) => (b.dateIso || '').localeCompare(a.dateIso || ''))
 
-  // Returns are only new (חדש) → closed (נסגר) — derived from the credit-note link.
-  const countClosed = manualReturns.filter(r => returnStatusInternal(r) === 'closed').length
-  const countOpen   = manualReturns.filter(r => returnStatusInternal(r) === 'new').length
+  const countOf = (st: ReturnState) => manualReturns.filter(r => r.state === st).length
+  const countClosed   = countOf('credited')
+  const countOpen     = countOf('awaiting')
+  const countRejected = countOf('rejected')
 
   function openAdd() {
     setSaveError(null)
@@ -483,7 +492,7 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
         id: '—',
         date: isoToDisplay(form.dateIso),
         dateIso: form.dateIso,
-        status: 'חדש',
+        status: RETURN_STATE_LABEL.awaiting,
         amount,
         reason: form.reason,
         detail: form.detail,
@@ -567,8 +576,9 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
       {/* Stats (manual entries) */}
       <SummaryCards items={[
         { label: 'סה"כ חזרות', value: manualReturns.length, Icon: RotateCcw, tone: 'brand' },
-        { label: 'נסגרו (זוכה)', value: countClosed, Icon: CheckCircle2, tone: 'green' },
-        { label: 'פתוחות', value: countOpen, Icon: Clock, tone: 'blue' },
+        { label: RETURN_STATE_LABEL.awaiting, value: countOpen, Icon: Clock, tone: 'blue' },
+        { label: RETURN_STATE_LABEL.credited, value: countClosed, Icon: CheckCircle2, tone: 'green' },
+        { label: RETURN_STATE_LABEL.rejected, value: countRejected, Icon: X, tone: 'neutral' },
       ]} />
 
       {/* View tabs — (b) manual entries · (a) arrived credit notes */}
@@ -623,13 +633,13 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
       {view === 'manual' && (
       <>
       <div className="flex gap-1.5 flex-wrap">
-          {([['all', 'הכול'], ['new', 'ממתינות לזיכוי'], ['closed', 'נסגרו']] as const).map(([k, l]) => (
+          {([['all', 'הכול'], ['awaiting', RETURN_STATE_LABEL.awaiting], ['credited', RETURN_STATE_LABEL.credited], ['rejected', RETURN_STATE_LABEL.rejected]] as const).map(([k, l]) => (
             <button key={k} type="button" onClick={() => setFilterStatus(k)}
               className="text-sm rounded-full px-4"
               style={filterStatus === k
                 ? { background: 'var(--brand-primary)', color: 'white', border: '1px solid var(--brand-primary)', minHeight: 44 }
                 : { background: 'white', color: '#374151', border: '1px solid #D1D5DB', minHeight: 44 }}>
-              {l} · {k === 'all' ? manualReturns.length : k === 'new' ? countOpen : countClosed}
+              {l} · {k === 'all' ? manualReturns.length : countOf(k)}
             </button>
           ))}
       </div>
@@ -716,7 +726,7 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
             <span style={tableHeadCell}>סיבה</span>
             <span style={tableHeadCell}>תעודת זיכוי מספק</span>
             <span style={tableHeadCell}>סכום זיכוי</span>
-            <span style={tableHeadCell}>איך נסגרה</span>
+            <span style={tableHeadCell}>מצב</span>
             {!isTablet && <span style={tableHeadCell}>נוצר ע"י</span>}
             {!isTablet && <span className="text-center" style={tableHeadCell}>פעולות</span>}
           </div>
@@ -740,7 +750,7 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
                 <span className="text-sm font-semibold text-gray-800">{r.supplier}</span>
                 <span className="text-sm font-bold" style={{ color: '#7C3AED' }}>{fmtILS(r.amount)}</span>
                 <span className="text-sm text-gray-600 truncate" title={r.reason} style={{ paddingLeft: '8px' }}>{r.reason}</span>
-                {returnStatusInternal(r) === 'closed' && r.supplierCreditNoteNumber ? (
+                {r.state === 'credited' && r.supplierCreditNoteNumber ? (
                   <button
                     type="button"
                     onClick={(e) => { e.stopPropagation(); const u = creditNoteDocUrl(r); if (u) setCreditDoc(u) }}
@@ -751,7 +761,7 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
                     <Link2 className="w-3.5 h-3.5 flex-shrink-0" />
                     {r.supplierCreditNoteNumber} · נרשם גם כחשבונית <bdi dir="ltr" style={{ whiteSpace: 'nowrap' }}>-{fmtILS(Math.abs(r.supplierCreditNoteAmount ?? r.amount))}</bdi>
                   </button>
-                ) : returnStatusInternal(r) === 'new' ? (
+                ) : r.state === 'awaiting' ? (
                   <button
                     type="button"
                     onClick={(e) => { e.stopPropagation(); setAttachErr(null); setAttachFor(r) }}
@@ -761,7 +771,7 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
                     <Link2 className="w-3.5 h-3.5 flex-shrink-0" />
                     צירוף ידני
                   </button>
-                ) : returnStatusInternal(r) === 'closed' && creditNoteDocUrl(r) ? (
+                ) : r.state === 'credited' && creditNoteDocUrl(r) ? (
                   <button
                     onClick={(e) => { e.stopPropagation(); setCreditDoc(creditNoteDocUrl(r)) }}
                     className="inline-flex items-center gap-1 text-xs font-semibold rounded-lg"
@@ -781,13 +791,13 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
                     {r.supplierCreditNoteNumber}
                   </span>
                 ) : (
-                  <span className="text-xs font-medium" style={{ color: '#9CA3AF' }}>ממתין</span>
+                  <span className="text-xs font-medium" style={{ color: '#9CA3AF' }}>—</span>
                 )}
                 <span className="text-sm font-bold" style={{ color: r.supplierCreditNoteAmount != null ? '#166534' : '#D1D5DB' }}>
                   {r.supplierCreditNoteAmount != null ? fmtILS(r.supplierCreditNoteAmount) : '—'}
                 </span>
-                <span className="text-xs font-semibold" style={{ color: closedHow(r) ? '#374151' : '#9CA3AF' }}>
-                  {closedHow(r) ?? (returnStatusInternal(r) === 'new' ? 'ממתינה לזיכוי' : '—')}
+                <span className="text-xs font-semibold" style={{ color: r.state === 'credited' ? '#166534' : r.state === 'rejected' ? '#6B7280' : '#1E40AF' }}>
+                  {RETURN_STATE_LABEL[r.state]}{closedHow(r) ? ` · ${closedHow(r)}` : ''}
                 </span>
                 {!isTablet && <span className="text-sm text-gray-500">{r.createdBy}</span>}
                 {!isTablet && (
@@ -813,7 +823,7 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
                           id: r.id,
                           date: r.date,
                           dateIso: r.dateIso,
-                          status: returnStatusInternal(r) === 'closed' ? 'נסגר' : 'חדש',
+                          status: RETURN_STATE_LABEL[r.state],
                           amount: r.amount,
                           reason: r.reason,
                           detail: r.detail,
@@ -923,6 +933,21 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
           employees={employees}
           saving={saving}
           saveError={saveError}
+          state={editId ? returns.find(r => r.id === editId)?.state : undefined}
+          onToggleReject={editId ? async () => {
+            const r = returns.find(x => x.id === editId)
+            if (!r || saving) return
+            setSaving(true)
+            setSaveError(null)
+            try {
+              await setRejected(r.id, r.state !== 'rejected')
+              setShowForm(false); setEditId(null)
+            } catch (err) {
+              setSaveError(`הסטטוס לא נשמר: ${err instanceof Error ? err.message : String(err)}`)
+            } finally {
+              setSaving(false)
+            }
+          } : undefined}
         />
       )}
 

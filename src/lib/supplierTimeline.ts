@@ -24,6 +24,7 @@ import type { LedgerRow } from './supplierLedger'
 import type { Invoice, DeliveryNote } from '../data/mockData'
 import type { Payment } from '../hooks/usePayments'
 import type { ReturnEntry } from '../hooks/useReturns'
+import { RETURN_STATE_LABEL } from './matching'
 import type { Order } from '../hooks/useOrders'
 import type { VendorStatement } from '../hooks/useStatements'
 import type { RecordNote, RecordType } from '../hooks/useRecordNotes'
@@ -435,8 +436,10 @@ export function buildSupplierTimeline(input: TimelineInput): TimelineRow[] {
     const ex = returnExtras.get(r.id)
     const entered = ex?.createdAt || r.dateIso || ''
     const extra: string[] = []
+    // The state in the same three words as every screen (`r.state`, returnState).
     if (ex?.creditInvoiceId) extra.push(`זוכתה בזיכוי ${invNo(ex.creditInvoiceId)}`)
-    else if (r.supplierCreditNoteNumber) extra.push(`זיכוי ספק ${r.supplierCreditNoteNumber}`)
+    else if (r.supplierCreditNoteNumber) extra.push(`זוכתה · זיכוי ספק ${r.supplierCreditNoteNumber}`)
+    else extra.push(RETURN_STATE_LABEL[r.state])
     const details: [string, string][] = [
       ['תאריך', r.dateIso ? isoToDisplay(r.dateIso) : 'ללא תאריך'],
       ['סיבה', r.reason || '—'],

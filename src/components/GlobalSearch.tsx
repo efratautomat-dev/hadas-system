@@ -10,6 +10,7 @@ import { useReturns } from '../hooks/useReturns'
 import { useOpenNotes } from '../hooks/useOpenNotes'
 import { tierAllows } from '../lib/tiers'
 import { useBackToClose } from '../hooks/useBackToClose'
+import { RETURN_STATE_LABEL } from '../lib/matching'
 
 // ── חיפוש כללי (05.11, item 39) ──────────────────────────────────────────────
 //
@@ -218,7 +219,7 @@ export default function GlobalSearch({ mode = 'manager', onClose, onSelect }: {
           .map(r => ({
             key: `r:${r.id}`,
             title: r.supplierCreditNoteNumber ? `זיכוי ${r.supplierCreditNoteNumber}` : (r.reason ? `חזרה · ${r.reason}` : 'חזרה'),
-            sub: [r.supplier, r.date].filter(Boolean).join(' · '),
+            sub: [r.supplier, r.date, RETURN_STATE_LABEL[r.state]].filter(Boolean).join(' · '),
             target: { kind: 'return', id: r.id },
           })))
 
