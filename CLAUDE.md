@@ -127,7 +127,7 @@ raising `statement_mismatch` on a gap. A statement never creates a supplier card
 ## Conventions that will bite you
 
 - **RTL / Hebrew.** The app is Hebrew-first, `dir="rtl"`. Hebrew status strings are matched
-  **literally** in code (e.g. `אושר`, `ממתין`, `הסתיים`) — don't "clean up" or translate them.
+  **literally** in code (e.g. `זוכתה`, `ממתין`, `נקראה`) — don't "clean up" or translate them.
   In docs they're wrapped in backticks to preserve exact bytes.
 - **Hebrew-in-source hazard.** Raw Hebrew string literals can scramble a source file's visual
   order. The overflow folder name is built via `String.fromCharCode(...)` for exactly this reason
