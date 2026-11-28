@@ -356,6 +356,18 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
     if (adoptId) {
       const adopted = find('delivery_notes', adoptId)
       if (adopted) {
+        // Mirrors the server: the order's own bare row held no goods — it goes,
+        // its links and the orders riding on it move to the adopted row. Left
+        // behind it kept reading "הזמנה בדרך" for goods already here (IN-03).
+        if (ownRow && ownRow !== String(adopted.id)) {
+          const own = find('delivery_notes', ownRow)
+          if (own && own.intake_source === 'order' && own.stage === 'awaiting_goods' && !own.note_number) {
+            for (const l of links) if (String(l.delivery_note_id) === ownRow) l.delivery_note_id = adopted.id
+            for (const o of orders) if (String(o.delivery_note_id ?? '') === ownRow) o.delivery_note_id = adopted.id
+            const i = notes.findIndex(n => String(n.id) === ownRow)
+            if (i >= 0) notes.splice(i, 1)
+          }
+        }
         markOrderArrivedRow(order)
         order.delivery_note_id = adopted.id
         return { success: true, deliveryNoteId: adopted.id }
