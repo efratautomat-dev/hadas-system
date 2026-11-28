@@ -472,7 +472,6 @@ export function buildSupplierTimeline(input: TimelineInput): TimelineRow[] {
     ]
     if (customer) details.push(['לקוחה', [o.customerName, o.customerPhone].filter(Boolean).join(' · ')])
     if (o.expectedDate) details.push(['צפי הגעה', o.expectedDate])
-    if (o.status === 'order_arrived' && o.arrivedAt) details.push(['תאריך הגעה', isoToDisplay(o.arrivedAt.slice(0, 10))])
     out.push({
       key: `order:${o.id}`, kind, typeLabel: KIND_LABEL[kind], recordId: o.id,
       title: customer ? `${o.customerName} · ${o.description}` : o.description || 'הזמנה',
