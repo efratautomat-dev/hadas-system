@@ -491,6 +491,11 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
   // The demo keeps the answer in memory the same way the real one keeps it in a
   // table: the note is never touched, only the mark beside it.
   if (method === 'PUT' && path === '/note-handled') {
+    // Same refusal as hadas-api's setNoteHandled: an employee marks only notes
+    // she can read — every thread line, but not the panel's own notes or the
+    // note columns on payments and statements (manager-only tables).
+    if (getDemoRole() === 'employee' && ['manual', 'payments', 'statements'].includes(String(b.sourceKey ?? '')))
+      return { success: false, error: 'Forbidden — manager role required' } as unknown as Row
     const key = `${String(b.sourceKey ?? '')}:${String(b.recordId ?? '')}`
     if (b.handled === false) demoHandled.delete(key)
     else demoHandled.set(key, {
@@ -963,6 +968,12 @@ function matchingStart(): string | null {
   return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null
 }
 
+/** record_type → demo table, as RECORD_TABLE in hadas-api. */
+const DEMO_RECORD_TABLE: Record<string, string> = {
+  invoice: 'invoices', delivery_note: 'delivery_notes', payment: 'payments',
+  return: 'returns', order: 'orders', statement: 'vendor_statements',
+}
+
 function applyMatchingWrite(method: string, path: string, b: Row): Row | null {
   if (method === 'PUT' && path === '/ledger-marks') {
     const marks = demoTables.ledger_marks
@@ -980,9 +991,17 @@ function applyMatchingWrite(method: string, path: string, b: Row): Row | null {
     if (!notes) return null
     const body = String(b.body ?? '').trim().slice(0, RECORD_NOTE_MAX)
     if (!body || !b.recordType || !b.recordId) return null
+    // Same rule as hadas-api's createRecordNote: EVERY record type, for both
+    // roles (owner, 25.11 — payments and statements included), and the supplier
+    // is read off the record itself, never taken from the body. The answer is
+    // the note row only — no column of the record, so no figure, reaches it.
+    const table = DEMO_RECORD_TABLE[String(b.recordType)]
+    if (!table) return null
+    const rec = find(table, String(b.recordId))
+    if (!rec) return null
     const row: Row = {
       id: `rn_${Date.now()}`,
-      supplier_id: b.supplierId ? String(b.supplierId) : null,
+      supplier_id: rec.supplier_id ? String(rec.supplier_id) : null,
       record_type: String(b.recordType),
       record_id: String(b.recordId),
       body,

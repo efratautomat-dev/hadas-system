@@ -625,6 +625,12 @@ const record_notes: Row[] = [
   { id: 'rn_03', supplier_id: 'sup_07', record_type: 'delivery_note', record_id: 'dn_06',
     body: 'הגיע בלי הגוון הכחול, הספק אמר שישלים בשבוע הבא', author_email: 'noa@demo.co.il', author_name: 'נועה כהן',
     created_at: '2026-06-12T15:05:00' },
+  // A thread under a PAYMENT, written by the employee (owner, 25.11: she may read
+  // and write on every record type). In her view it is named by label only —
+  // "תשלום pay_01", no link, no amount (noteSources, thread source).
+  { id: 'rn_04', supplier_id: 'sup_01', record_type: 'payment', record_id: 'pay_01',
+    body: 'הספק התקשר — ההעברה עוד לא נכנסה אצלם, ביקשו אסמכתא', author_email: 'noa@demo.co.il', author_name: 'נועה כהן',
+    created_at: '2026-06-03T11:40:00' },
 ]
 
 // Her manual "תואם": one supplier checked after its last movement (still

@@ -17,6 +17,12 @@ export type ViewerRole = 'manager' | 'employee'
 
 export const ViewerRoleContext = createContext<ViewerRole>('employee')
 
+/** Who is looking — for code that must decide more than "hide the price", such
+ *  as whether a collected note may link into a record (`noteSources`). */
+export function useViewerRole(): ViewerRole {
+  return useContext(ViewerRoleContext)
+}
+
 /** True when prices and totals must not be shown or typed on this screen. */
 export function useHidePrices(): boolean {
   return useContext(ViewerRoleContext) !== 'manager'

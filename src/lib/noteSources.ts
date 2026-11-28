@@ -23,10 +23,20 @@
 //     the panel — two editable copies of one string is two sources of truth.
 //   • EMPTY MEANS ABSENT. `body()` returning '' drops the row. Most payments have
 //     no note; a feed padded with blanks is a feed nobody reads.
-//   • ALWAYS REACHABLE. `open()` must land on the exact record, not its list.
-//     The whole point of showing the note is being one click from its context.
+//   • ALWAYS REACHABLE — FOR WHOEVER CAN REACH IT. `open()` must land on the
+//     exact record, not its list. The whole point of showing the note is being
+//     one click from its context. When the VIEWER cannot open that record (an
+//     employee and a payment or a statement — manager-only screens), `open()`
+//     returns null and `ref()` names the record by label only: no link, never a
+//     dead one, and no figure. Both receive the viewer for exactly this; the
+//     panel and the hooks just render what they get.
+//
+// Readers go through `refFor` / `openFor` below, never `src.ref` / `src.open`
+// directly: those two add the one rule no entry may forget — an employee is
+// never shown a figure, whatever an entry returns.
 
 import { supabase } from './supabase'
+import type { ViewerRole } from './viewerRole'
 
 /** A navigation intent, shaped like Layout's NavEntry: a page plus the one field
  *  that screen reads to open a specific record. Kept loose on purpose so a new
@@ -40,10 +50,12 @@ export interface NoteOpenIntent {
 export interface DerivedNoteRef {
   /** Human label for the record — "תשלום PAY-0412". */
   label: string
-  /** Optional figure shown beside it, already formatted. */
+  /** Optional figure shown beside it, already formatted. Never shown to an
+   *  employee (`refFor` drops it). */
   figure?: string
-  /** Wording of the link — "פתיחת התשלום". */
-  action: string
+  /** Wording of the link — "פתיחת התשלום". Absent when the viewer gets no link
+   *  (`open` returned null). */
+  action?: string
 }
 
 export type SourceRow = Record<string, unknown>
@@ -83,8 +95,10 @@ export interface NoteSource {
   noteColumn: string
   /** ISO date for ordering, or null when the record carries none. */
   date: (row: SourceRow) => string | null
-  ref:  (row: SourceRow) => DerivedNoteRef
-  open: (row: SourceRow) => NoteOpenIntent
+  /** Both take the viewer. `open` returns null when THIS viewer cannot open the
+   *  record — the footer then names it by label only. */
+  ref:  (row: SourceRow, viewer: ViewerRole) => DerivedNoteRef
+  open: (row: SourceRow, viewer: ViewerRole) => NoteOpenIntent | null
   /**
    * Optional second read, for a source whose own row cannot say where its record
    * lives. Given the rows just read, returns them with whatever `ref`/`open`
@@ -105,6 +119,30 @@ export async function enrichRows(src: NoteSource, rows: SourceRow[]): Promise<So
     return rows
   }
 }
+
+/**
+ * The footer for one collected note, as THIS viewer may see it. An employee never
+ * gets a figure (the owner's rule: amounts stay hidden from employees) and never
+ * gets the wording of a link she was not given.
+ */
+export function refFor(src: NoteSource, row: SourceRow, viewer: ViewerRole): DerivedNoteRef {
+  const ref = src.ref(row, viewer)
+  const linked = src.open(row, viewer) !== null
+  return {
+    label: ref.label,
+    ...(viewer === 'manager' && ref.figure ? { figure: ref.figure } : {}),
+    ...(linked && ref.action ? { action: ref.action } : {}),
+  }
+}
+
+/** Where a collected note links to for THIS viewer — null means label only. */
+export function openFor(src: NoteSource, row: SourceRow, viewer: ViewerRole): NoteOpenIntent | null {
+  return src.open(row, viewer)
+}
+
+/** Records whose screens are the manager's alone. An employee may read and write
+ *  a THREAD on them (owner, 25.11), but is never handed a link into them. */
+const MANAGER_ONLY_RECORDS = new Set(['payment', 'statement'])
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim())
 const num = (v: unknown): number | null => {
@@ -159,7 +197,7 @@ export const NOTE_SOURCES: NoteSource[] = [
     body: r => str(r.notes),
     date: r => str(r.payment_date) || null,
     ref:  r => ({ label: `תשלום ${str(r.id)}`, figure: shekels(r.amount), action: 'פתיחת התשלום' }),
-    open: r => ({ page: 'payments', paymentOpenId: str(r.id) }),
+    open: (r, viewer) => viewer === 'manager' ? { page: 'payments', paymentOpenId: str(r.id) } : null,
   },
   {
     key:   'returns',
@@ -216,7 +254,7 @@ export const NOTE_SOURCES: NoteSource[] = [
       figure: num(r.diff) ? `פער ${shekels(r.diff)}` : undefined,
       action: 'פתיחת הכרטסת',
     }),
-    open: r => ({ page: 'reconciliation', statementViewId: str(r.id) }),
+    open: (r, viewer) => viewer === 'manager' ? { page: 'reconciliation', statementViewId: str(r.id) } : null,
   },
   {
     key:   'deliveries',
@@ -249,15 +287,25 @@ export const NOTE_SOURCES: NoteSource[] = [
     columns: 'id, supplier_id, record_type, record_id, body, author_name, author_email, created_at',
     body: r => str(r.body),
     date: r => str(r.created_at) || null,
-    ref:  r => {
+    // A thread under a payment or a statement is open to an employee too (owner,
+    // 25.11) — the words are hers to read and answer. The record is not: she is
+    // shown "תשלום PAY-0412 · נועה כהן", with no link (her app has no payments screen) and
+    // no figure (no thread footer carries one, and `refFor` would drop it).
+    ref:  (r, viewer) => {
       const who = str(r.author_name) || str(r.author_email)
-      return {
-        label:  `${RECORD_KIND[str(r.record_type)] ?? 'רשומה'}${str(r._number) ? ` ${str(r._number)}` : ''}${who ? ` · ${who}` : ''}`,
-        action: `פתיחת ה${RECORD_KIND[str(r.record_type)] ?? 'רשומה'}`,
-      }
+      const kind = RECORD_KIND[str(r.record_type)] ?? 'רשומה'
+      // A payment or statement is named by its id — as the payments and
+      // statements sources above name it ("תשלום PAY-0412"). It is the one
+      // name an employee can be given: she cannot read those tables, so nothing
+      // richer could be looked up for her, and an id carries no figure.
+      const num = str(r._number) || (MANAGER_ONLY_RECORDS.has(str(r.record_type)) ? str(r.record_id) : '')
+      const label = `${kind}${num ? ` ${num}` : ''}${who ? ` · ${who}` : ''}`
+      if (viewer !== 'manager' && MANAGER_ONLY_RECORDS.has(str(r.record_type))) return { label }
+      return { label, action: `פתיחת ה${kind}` }
     },
-    open: r => {
+    open: (r, viewer) => {
       const id = str(r.record_id)
+      if (viewer !== 'manager' && MANAGER_ONLY_RECORDS.has(str(r.record_type))) return null
       switch (str(r.record_type)) {
         case 'invoice':       return { page: 'invoices', invoiceSelectedId: id }
         case 'delivery_note': return { page: 'deliveries', deliverySelectedId: id }

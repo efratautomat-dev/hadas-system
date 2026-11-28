@@ -225,7 +225,7 @@ export default function GlobalSearch({ mode = 'manager', onClose, onSelect }: {
       push({ id: 'notes', label: 'הערות פתוחות', Icon: MessageSquare, page: 'suppliers' },
         notes
           .filter(n => matches(q, [n.body, n.supplierName]))
-          .filter(n => tierAllows(n.open.page))
+          .flatMap(n => n.open && tierAllows(n.open.page) ? [{ ...n, open: n.open }] : [])
           .map(n => ({
             key: `n:${n.key}`,
             title: n.body.length > 80 ? `${n.body.slice(0, 80)}…` : n.body,

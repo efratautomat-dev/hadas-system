@@ -2,7 +2,8 @@ import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
 import { subscribe } from '../lib/dataBus'
-import { NOTE_SOURCES, enrichRows, type NoteOpenIntent, type SourceRow } from '../lib/noteSources'
+import { NOTE_SOURCES, enrichRows, openFor, type NoteOpenIntent, type SourceRow } from '../lib/noteSources'
+import { useViewerRole } from '../lib/viewerRole'
 import { NOTE_TAG_LABEL, NOTE_TAG_STYLE, type NoteTag } from './useSupplierNotes'
 
 // ── Every note nobody has marked handled, across all suppliers ───────────────
@@ -27,12 +28,15 @@ export interface OpenNote {
   body:         string
   /** ISO, or '' when the record carries no date. */
   date:         string
-  open:         NoteOpenIntent
+  /** null when THIS viewer cannot open the record (an employee and a payment or
+   *  statement thread) — show it by label, never as a link. */
+  open:         NoteOpenIntent | null
 }
 
 export function useOpenNotes() {
   const [notes, setNotes]     = useState<OpenNote[]>([])
   const [loading, setLoading] = useState(true)
+  const viewer = useViewerRole()
 
   const load = useCallback(async () => {
     const names = new Map<string, string>()
@@ -91,7 +95,7 @@ export function useOpenNotes() {
               supplierId: String(raw[src.supplierColumn] ?? ''), supplierName: '',
               label: src.label, style: src.style,
               body, date: src.date(raw) ?? '',
-              open: src.open(raw),
+              open: openFor(src, raw, viewer),
             })
           }
         } catch (e) { console.warn(`[open-notes] source "${src.key}" skipped:`, e) }
@@ -104,7 +108,7 @@ export function useOpenNotes() {
       // Newest first; undated sinks — it is unplaced, not old.
       .sort((a, b) => (!a.date ? 1 : !b.date ? -1 : b.date.localeCompare(a.date))))
     setLoading(false)
-  }, [])
+  }, [viewer])
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void load() }, [load])
