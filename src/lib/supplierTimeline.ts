@@ -462,7 +462,8 @@ export function buildSupplierTimeline(input: TimelineInput): TimelineRow[] {
     const entered = o.isoDate
     const extra: string[] = []
     if (o.cancelledAt) extra.push(`בוטלה${o.cancelReason ? ` · ${o.cancelReason}` : ''}`)
-    else if (o.status === 'order_arrived') extra.push('הגיעה')
+    // The exact day the goods came (owner, 28.11) — on the "מצב" line itself.
+    else if (o.status === 'order_arrived') extra.push(o.arrivedAt ? `הגיעה ${isoToDisplay(o.arrivedAt.slice(0, 10))}` : 'הגיעה')
     else extra.push('ממתינה לסחורה')
     if (o.deliveryNoteId && dnById.get(o.deliveryNoteId)?.noteNumber) extra.push(`תעודה ${dnNo(o.deliveryNoteId)}`)
     const details: [string, string][] = [
@@ -471,6 +472,7 @@ export function buildSupplierTimeline(input: TimelineInput): TimelineRow[] {
     ]
     if (customer) details.push(['לקוחה', [o.customerName, o.customerPhone].filter(Boolean).join(' · ')])
     if (o.expectedDate) details.push(['צפי הגעה', o.expectedDate])
+    if (o.status === 'order_arrived' && o.arrivedAt) details.push(['תאריך הגעה', isoToDisplay(o.arrivedAt.slice(0, 10))])
     out.push({
       key: `order:${o.id}`, kind, typeLabel: KIND_LABEL[kind], recordId: o.id,
       title: customer ? `${o.customerName} · ${o.description}` : o.description || 'הזמנה',
