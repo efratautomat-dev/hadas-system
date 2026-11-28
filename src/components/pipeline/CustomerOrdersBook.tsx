@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { RecordNotesThread } from '../shared/RecordNotesThread'
 import { DateField } from '../ui/form'
 import { Phone, User, Check, Ban, Pencil, ChevronDown } from 'lucide-react'
@@ -163,6 +163,15 @@ function BucketRow({ order: o, open, onToggle, hideSupplier, onOpen, onSetStatus
   const [editing, setEditing] = useState(false)
   const [form, setForm] = useState({ description: '', customerName: '', customerPhone: '', expectedDate: '' })
   const done = o.customerStatus === 'customer_delivered'
+  // Whatever opens inline is brought to where she is looking (CU-05, 28.11):
+  // the reason box and the edit form used to open below the fold, and she had
+  // to go looking for them every time.
+  const cancelRef = useRef<HTMLDivElement | null>(null)
+  const editRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => { if (cancelling) cancelRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }) }, [cancelling])
+  useEffect(() => { if (editing) editRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }) }, [editing])
+  const bodyRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => { if (open) bodyRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [open])
 
   const run = async (fn: () => Promise<void>) => {
     setBusy(true); setErr(null)
@@ -236,7 +245,7 @@ function BucketRow({ order: o, open, onToggle, hideSupplier, onOpen, onSetStatus
       </div>
 
       {open && (
-        <div style={{ padding: '4px 16px 16px', display: 'grid', gap: '12px' }}>
+        <div ref={bodyRef} style={{ padding: '4px 16px 16px', display: 'grid', gap: '12px' }}>
           {/* ── Actions for this bucket ── */}
           <div className="flex gap-2 flex-wrap">
             {!o.cancelledAt && !done && onSetStatus && (
@@ -276,7 +285,7 @@ function BucketRow({ order: o, open, onToggle, hideSupplier, onOpen, onSetStatus
           )}
 
           {cancelling && (
-            <div className="flex items-center gap-2 flex-wrap">
+            <div ref={cancelRef} className="flex items-center gap-2 flex-wrap">
               <input value={reason} onChange={e => setReason(e.target.value)} autoFocus
                 placeholder="למה? למשל: אזל אצל הספק" style={{ ...input, flex: '1 1 200px', width: 'auto' }} />
               <button type="button" disabled={busy || !reason.trim()} style={{ ...btn(true), opacity: reason.trim() ? 1 : 0.5 }}
@@ -286,7 +295,7 @@ function BucketRow({ order: o, open, onToggle, hideSupplier, onOpen, onSetStatus
           )}
 
           {editing && onUpdate && (
-            <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
+            <div ref={editRef} className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
               <label className="text-xs font-bold" style={{ color: '#6B6E73' }}>שם הלקוחה
                 <input value={form.customerName} onChange={e => setForm({ ...form, customerName: e.target.value })} style={{ ...input, marginTop: 4 }} />
               </label>
