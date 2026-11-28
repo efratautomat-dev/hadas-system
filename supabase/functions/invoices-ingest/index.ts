@@ -21,7 +21,7 @@ import { linesToText, parseLines, type ParsedLine } from "../_shared/lineItemsFo
 // arrival here, the weekly run in hadas-api and the demo all decide with the SAME
 // functions, so a pair the screen calls "will close" is the pair that closes.
 import {
-  matchDeliveries, returnForCredit, MATCHING_START_KEY, DN_MATCH_MODE_KEY, DN_WINDOW_DAYS,
+  matchDeliveries, returnForCredit, ambiguousCreditAlert, AMBIGUOUS_CREDIT_ALERT, RETURN_CREDITED_STATUS, MATCHING_START_KEY, DN_MATCH_MODE_KEY, DN_WINDOW_DAYS,
   type DnLink, type DnMatchMode,
 } from "../_shared/matching.ts";
 
@@ -2405,6 +2405,7 @@ async function handleInvoiceFile(
       totalAmount:   Number(money.values.total_amount ?? 0),
       storagePath:   storagePath || null,
       from,
+      supplierName:  supplierDisplayName || extracted.vendor_name || "",
     });
   }
 
@@ -2522,8 +2523,10 @@ async function openPipelineForInvoice(
 //     nothing is linked, and Settings → התאמות says why;
 //   · `dn_match_mode` decides what a new automatic link starts as: 'pending'
 //     (the default — closed, waiting for her ✓) or 'auto' (approved at link time);
-//   · a credit note lands on the one open return of the same amount, or opens a
-//     closed one of its own (`returnForCredit`).
+//   · a credit note lands on the one open return of the same amount, opens a
+//     closed one of its own when there is none, and raises an
+//     `ambiguous_credit_note` alert — touching nothing — when there are two or
+//     more (`returnForCredit`, owner 25.11.2026).
 //
 // Every helper here is best-effort and never fails the ingest: the document is
 // already filed, and the weekly run (hadas-api `POST /matching/run`) applies the
@@ -2755,13 +2758,14 @@ async function autoLinkDelivery(
  * A credit note filed as a negative invoice finds its return (owner, 31.10: "a
  * credit note is a negative invoice AND a returns row").
  *
- * The SAME rules as the camera path's credit-note branch in `handleNonInvoice`
- * where they overlap — open means neither `הסתיים` nor `נדחה`, a credit already
- * spent is never spent twice, and ingest closes with `הסתיים` — with the choice
- * itself made by `returnForCredit` (exactly one open return of the same amount,
- * else a new closed one). The two paths recognise each other: a return the
- * camera path closed with this credit note's number is adopted (its invoice
- * filled in), never answered with a second return.
+ * Emailed AND photographed credit notes both arrive here (25.11.2026 — the
+ * camera's own "close the latest open return" branch is gone). A credit already
+ * spent is never spent twice, the closing status is `RETURN_CREDITED_STATUS`, and
+ * the choice is made by `returnForCredit`: exactly one open return of the same
+ * amount → attach; none → a new closed one; two or more → an
+ * `ambiguous_credit_note` alert carrying the candidates, and nothing written to
+ * `returns`. A return the OLD camera path closed with this credit note's number
+ * is adopted (its invoice filled in), never answered with a second return.
  */
 async function autoLinkCreditToReturn(
   supabase: SupabaseClient,
@@ -2769,7 +2773,7 @@ async function autoLinkCreditToReturn(
   msgId: string,
   c: {
     invoiceId: string; supplierId: string; invoiceNumber: string; invoiceDate: string | null;
-    totalAmount: number; storagePath: string | null; from: string;
+    totalAmount: number; storagePath: string | null; from: string; supplierName: string;
   },
 ): Promise<void> {
   const ctx = { invoiceId: c.invoiceId, supplierId: c.supplierId };
@@ -2808,7 +2812,7 @@ async function autoLinkCreditToReturn(
       supplier_credit_note_date:   d,
       supplier_credit_note_amount: amount,
       email_sender:                c.from || null,
-      status:                      "הסתיים",
+      status:                      RETURN_CREDITED_STATUS,
     };
 
     // The same paper, already applied by the camera path (by its number): adopt
@@ -2834,17 +2838,41 @@ async function autoLinkCreditToReturn(
       }
     }
 
-    // Open = neither closed (הסתיים) nor rejected (נדחה) — a rejected return is
-    // not waiting for any credit.
+    // Which returns are still open is `isOpenReturn`'s call (inside
+    // returnForCredit) — the same test the weekly run and the demo apply.
     const { data: openRows, error: openErr } = await supabase.from("returns")
-      .select("id, supplier_id, amount, status, credit_invoice_id, supplier_credit_note_number")
-      .eq("supplier_id", c.supplierId).neq("status", "הסתיים").neq("status", "נדחה");
+      .select("id, supplier_id, amount, status, date, reason, created_by, credit_invoice_id, supplier_credit_note_number")
+      .eq("supplier_id", c.supplierId).is("credit_invoice_id", null);
     if (openErr) throw new Error(`returns search failed: ${openErr.message}`);
 
-    const where = returnForCredit(
-      { supplier_id: c.supplierId, total_amount: -amount },
-      (openRows ?? []) as Array<Record<string, unknown>>,
-    );
+    const credit = {
+      id: c.invoiceId, supplier_id: c.supplierId, total_amount: -amount,
+      invoice_number: number, invoice_date: d,
+    };
+    const where = returnForCredit(credit, (openRows ?? []) as Array<Record<string, unknown>>);
+
+    if ("ambiguous" in where) {
+      // Two or more open returns fit: no return is touched and none is opened.
+      // She picks, from the alert. One alert per credit note, ever — keyed on
+      // the invoice id, not on the email, so the weekly run sees it too.
+      const { data: had, error: hadErr } = await supabase.from("alerts").select("id")
+        .eq("type", AMBIGUOUS_CREDIT_ALERT).filter("payload->>invoiceId", "eq", c.invoiceId).limit(1);
+      if (hadErr) throw new Error(`alerts lookup failed: ${hadErr.message}`);
+      if (had && had.length > 0) {
+        await log("info", "credit note fits several open returns — alert already raised", ctx, msgId);
+        return;
+      }
+      const alert = ambiguousCreditAlert(credit, where.ambiguous, c.supplierName);
+      const { error: alErr } = await supabase.from("alerts").insert({
+        ...alert,
+        payload: { ...alert.payload, gmailMessageId: msgId, storageUrl: c.storagePath, senderEmail: c.from || null },
+        status: "unread",
+      });
+      if (alErr) throw new Error(`alert insert failed: ${alErr.message}`);
+      await log("info", `credit note fits ${where.ambiguous.length} open returns — left for her to pick`,
+        { ...ctx, candidates: where.ambiguous.map(r => r.id), amount }, msgId);
+      return;
+    }
     if ("attachTo" in where) {
       const returnId = String(where.attachTo.id);
       // `.is(credit_invoice_id, null)`: a concurrent run that got there first wins,
@@ -2861,8 +2889,8 @@ async function autoLinkCreditToReturn(
       return;
     }
 
-    // No single open return of this amount (none, or more than one — the rule
-    // never picks between two): the credit opens its own, already closed, row.
+    // No open return of this amount at all: the credit opens its own, already
+    // closed, row.
     const { data: created, error: insErr } = await supabase.from("returns").insert({
       supplier_id:      c.supplierId,
       date:             d,
@@ -2875,7 +2903,7 @@ async function autoLinkCreditToReturn(
       ...creditFields,
     }).select("id").single();
     if (insErr) throw new Error(`return insert failed: ${insErr.message}`);
-    await log("info", `credit note opened closed return ${created?.id ?? "?"} — no single open return of this amount`,
+    await log("info", `credit note opened closed return ${created?.id ?? "?"} — no open return of this amount`,
       { ...ctx, returnId: created?.id ?? null, amount }, msgId);
   } catch (e) {
     await log("warn", `credit-note → return step failed: ${e instanceof Error ? e.message : String(e)}`, ctx, msgId);
@@ -3249,7 +3277,7 @@ async function ingestInvoices(
       // These are NEVER subjected to quickInvoiceCheck (that ad-gate is
       // invoice-only — it's what previously discarded statements). Credit notes
       // fall through to the invoice path below.
-      if (docType !== "invoice" && !isCreditNote) {
+      if (docType !== "invoice" && docType !== "return_doc") {
         let allSaved = true;
         for (const f of usableFiles) {
           const ok = await handleNonInvoice(supabase, log, msgId, suppliers, {
@@ -3423,8 +3451,8 @@ async function extractDeliveryNote(
   // was cut mid-array, the JSON never closed, parseJsonRobust returned null, the retry
   // ran under the SAME cap and was cut at the same place, and the note was parked as a
   // failed *invoice* after MAX_INGEST_ATTEMPTS. extractInvoice has always used the full
-  // budget for the same reason; extractReturn/extractStatement stay small because their
-  // schemas are fixed-size.
+  // budget for the same reason; extractStatement stays small because its
+  // schema is fixed-size.
   const raw = await anthropicMessage(
     ANTHROPIC_MODEL_EXTRACTOR,
     [{ role: "user", content: [buildDocumentBlock(doc.mimeType, doc.bytes), { type: "text", text: prompt }] }],
@@ -3499,58 +3527,6 @@ function readLineItems(raw: unknown): ParsedLine[] {
       return { item: String(entry ?? "").trim(), quantity: "", price: "" };
     })
     .filter(l => l.item || l.quantity || l.price);
-}
-
-interface ExtractedReturn {
-  vendor_name:        string;
-  /** Issuer's company number. Empty when the document does not carry one. */
-  hp:                 string;
-  credit_note_number: string;
-  date:               string; // YYYY-MM-DD
-  amount:             number;
-  reason:             string;
-  detail:             string;
-}
-
-async function extractReturn(
-  doc: { mimeType: string; bytes: Uint8Array },
-): Promise<ExtractedReturn> {
-  const prompt =
-    "אתה מנתח תעודות זיכוי וחזרות. חלץ את הפרטים מהמסמך וחזור ב-JSON בלבד.\n" +
-    '{"vendor_name":"","hp":"","credit_note_number":"","date":"","amount":0,"reason":"","detail":""}\n' +
-    "כללים: תאריך YYYY-MM-DD, amount = סכום מוחזר (מספר חיובי), credit_note_number = מספר תעודת הזיכוי שהונפק על ידי הספק, " +
-    "hp = ח.פ / ע.מ של הספק המנפיק (ולא של העסק המקבל) — ספרות בלבד, ריק אם אינו מופיע.";
-  const raw = await anthropicMessage(
-    ANTHROPIC_MODEL_EXTRACTOR,
-    [{ role: "user", content: [buildDocumentBlock(doc.mimeType, doc.bytes), { type: "text", text: prompt }] }],
-    512,
-  );
-  let parsed = parseJsonRobust(raw);
-  if (parsed === null) {
-    const retryRaw = await anthropicMessage(
-      ANTHROPIC_MODEL_EXTRACTOR,
-      [{ role: "user", content: [
-        buildDocumentBlock(doc.mimeType, doc.bytes),
-        { type: "text", text: "ענה ב-JSON בלבד ללא markdown וללא הסבר:\n" +
-          '{"vendor_name":"","hp":"","credit_note_number":"","date":"","amount":0,"reason":"","detail":""}' },
-      ] }],
-      512,
-    );
-    parsed = parseJsonRobust(retryRaw);
-    if (parsed === null) {
-      throw new Error(`extractReturn failed after retry. Raw: ${raw.slice(0, 500)}`);
-    }
-  }
-  const p = parsed as Record<string, unknown>;
-  return {
-    vendor_name:        String(p.vendor_name ?? ""),
-    hp:                 String(p.hp ?? ""),
-    credit_note_number: String(p.credit_note_number ?? ""),
-    date:               String(p.date ?? ""),
-    amount:             Number(p.amount ?? 0),
-    reason:             String(p.reason ?? ""),
-    detail:             String(p.detail ?? ""),
-  };
 }
 
 interface ExtractedStatement {
@@ -4137,7 +4113,10 @@ async function handleNonInvoice(
   msgId:     string,
   suppliers: SupplierRow[],
   ctx: {
-    docType:     Exclude<DocType, "invoice" | "unknown">;
+    // A credit note (return_doc) never comes here: emailed or photographed, it is
+    // filed as a negative invoice by handleInvoiceFile and then finds its return
+    // in autoLinkCreditToReturn (25.11.2026).
+    docType:     Exclude<DocType, "invoice" | "unknown" | "return_doc">;
     subject:     string;
     from:        string;
     emailTs:     string;
@@ -4192,7 +4171,7 @@ async function handleNonInvoice(
   // Supplier link key (spec/06-RULES.md §2b): business number (ח.פ) is the PRIMARY
   // join key; fuzzy NAME is only a secondary fallback when hp is missing/unmatched.
   //
-  // Used by the delivery-note and credit-note paths ONLY. Statements deliberately do
+  // Used by the delivery-note path ONLY. Statements deliberately do
   // NOT come here — they use resolveStatementSupplier, which widens the chain to the
   // sending address and, critically, never CREATES a supplier. See that function for
   // why auto-creation is right for a delivery note and wrong for a כרטסת.
@@ -4514,175 +4493,6 @@ async function handleNonInvoice(
       });
     }
     return true;
-
-  } else if (ctx.docType === "return_doc") {
-    // Credit notes from a supplier are a RESPONSE to a return the store already
-    // issued — match them against an open return and close it, don't insert new.
-    // As with delivery notes — a thrown extraction error propagates so the email
-    // stays unlabeled and the next run retries, rather than escalating + labeling.
-    const extracted = await extractReturn(ctx.doc);
-    // ח.פ FIRST, name as the fallback — the same chain invoices and delivery notes
-    // use. Credit notes matched by NAME alone for as long as they existed, which
-    // put them behind every other document type: a supplier whose name is spelled
-    // differently on its credit notes than on its invoices produced a second card,
-    // and a credit note filed against the wrong supplier moves money on the wrong
-    // ledger. The issuer's number is what the prompt asks for, never the recipient's.
-    const supplierId = await resolveSupplier(extracted.vendor_name, extracted.hp);
-
-    // Upload the credit-note file to Storage up front so it's available whether
-    // we match a return (storage_url goes on the row) or alert (goes in payload).
-    const dateForPath = new Date(extracted.date || ctx.emailTs);
-
-    // A numberless credit note is told apart by its bytes — in the Storage key (so
-    // two in one email do not overwrite one file) and in the "already applied"
-    // check below. Same scheme as numberless delivery notes.
-    const creditTag = String(extracted.credit_note_number ?? "").trim()
-      ? null : await fileFingerprint(ctx.doc.bytes);
-    let storagePath = "";
-    try {
-      const storageKey = buildStorageKey(
-        "credit-note",
-        supplierId,
-        extracted.credit_note_number || creditTag,
-        msgId,
-        pickExtension(ctx.doc.filename, ctx.doc.mimeType),
-      );
-      storagePath = await uploadToStorage(
-        supabase, "returns", dateForPath,
-        storageKey, ctx.doc.mimeType, ctx.doc.bytes,
-      );
-      await log("info", "credit_note uploaded to Storage", { storagePath }, msgId);
-    } catch (e) {
-      await log("error", `Storage upload failed: ${e instanceof Error ? e.message : e}`,
-        { filename: ctx.doc.filename }, msgId);
-    }
-
-    const createUnmatchedAlert = async (reason: string) => {
-      await insertAlertOnce(supabase, log, msgId, {
-        type:    "unmatched_credit_note",
-        title:   "תעודת זיכוי ללא חזרה תואמת",
-        message: `תעודת זיכוי מ-${extracted.vendor_name || "ספק לא ידוע"} בסך ${extracted.amount} - אין חזרה תואמת במערכת. יש לבדוק.`,
-        payload: {
-          gmailMessageId:   msgId,
-          supplierName:     extracted.vendor_name,
-          amount:           extracted.amount,
-          creditNoteNumber: extracted.credit_note_number,
-          storagePath:       storagePath || null,
-          // An UNMATCHED credit note never reaches a `returns` row, so the alert
-          // payload is the only place its sending address can live. (A MATCHED one
-          // now persists it on the row itself — `returns.email_sender`,
-          // migration 20260802010000.)
-          senderEmail:      ctx.from || null,
-          subject:          ctx.subject,
-          messageLink:      ctx.messageLink,
-        },
-      });
-      await log("info", `unmatched credit note - alert created (${reason})`,
-        { supplierId, vendor: extracted.vendor_name, amount: extracted.amount }, msgId);
-    };
-
-    if (!supplierId) {
-      await createUnmatchedAlert("supplier not found");
-      return true; // escalated to the user — handled
-    }
-
-    // This credit note already closed a return — the same paper photographed
-    // twice, or an email retried. Matching again would close a SECOND open return
-    // of this supplier with a credit that was already spent on the first.
-    const credNum = String(extracted.credit_note_number ?? "").trim();
-    const { data: alreadyApplied, error: appliedErr } = credNum
-      ? await supabase.from("returns").select("id")
-          .eq("supplier_id", supplierId)
-          .eq("supplier_credit_note_number", credNum)
-          .limit(1)
-      // Numberless: THIS file of this email — not any return the email touched,
-      // which made a second numberless credit note in the same email look spent.
-      : await supabase.from("returns").select("id")
-          .eq("gmail_message_id", msgId)
-          .like("storage_url", `%-${creditTag}-${msgId}.%`)
-          .limit(1);
-    if (appliedErr) {
-      await log("error", `returns lookup failed: ${appliedErr.message}`,
-        { code: appliedErr.code, supplierId }, msgId);
-      return false; // DB read failed — leave email for retry
-    }
-    if (alreadyApplied && alreadyApplied.length > 0) {
-      await log("info", `credit note already applied to return ${alreadyApplied[0].id} — not matched again`,
-        { creditNoteNumber: credNum || null, returnId: alreadyApplied[0].id }, msgId);
-      return true;
-    }
-
-    // Open = neither closed by a credit note (הסתיים) nor rejected (נדחה). A
-    // rejected return is not waiting for any credit; matching one closed it with
-    // money the supplier owes against a return that never happened.
-    const { data: openReturns, error: searchErr } = await supabase
-      .from("returns")
-      .select("id, amount, date, status")
-      .eq("supplier_id", supplierId)
-      .neq("status", "הסתיים")
-      .neq("status", "נדחה")
-      .order("date", { ascending: false })
-      .limit(1);
-    if (searchErr) {
-      await log("error", `returns search failed: ${searchErr.message}`,
-        { code: searchErr.code, supplierId }, msgId);
-      return false; // DB read failed — leave email for retry
-    }
-
-    const existing = openReturns?.[0] ?? null;
-    if (!existing) {
-      // OUTCOME C — no open return for this supplier
-      await createUnmatchedAlert("no open return for supplier");
-      return true; // escalated to the user — handled
-    }
-
-    const expectedAmount = Number(existing.amount ?? 0);
-    const actualAmount   = extracted.amount;
-    const diff           = Math.abs(actualAmount - expectedAmount);
-    // Treat a missing/zero existing amount as a full mismatch so we still raise
-    // the alert rather than silently dividing by zero.
-    const pct            = expectedAmount > 0 ? diff / expectedAmount : 1;
-
-    const { error: updErr } = await supabase
-      .from("returns")
-      .update({
-        supplier_credit_note_number: extracted.credit_note_number,
-        supplier_credit_note_date:   extracted.date || null,
-        supplier_credit_note_amount: actualAmount,
-        gmail_message_id:            msgId,
-        storage_url:                 storagePath || null,
-        email_sender:                ctx.from || null,
-        status:                      "הסתיים",
-        // The system chose this return, not a person — the same mark the
-        // negative-invoice path (`autoLinkCreditToReturn`) leaves, so the screen
-        // says "אוטומטי" and an undo knows what it is undoing.
-        matched_by:                  "auto",
-      })
-      .eq("id", existing.id);
-    if (updErr) {
-      await log("error", `return update failed: ${updErr.message}`,
-        { existingId: existing.id, code: updErr.code }, msgId);
-      return false; // DB write failed — leave email for retry
-    }
-
-    if (pct > 0.10) {
-      // OUTCOME B — closed, but flag the mismatch for review
-      await insertAlertOnce(supabase, log, msgId, {
-        type:    "return_amount_mismatch",
-        title:   "פער בהחזר - יש לבדוק מול הספק",
-        message: `תעודת זיכוי מהספק ${extracted.vendor_name} בסך ${actualAmount} לא תואמת לחזרה שהונפקה בסך ${expectedAmount}. פער: ${diff.toFixed(2)}`,
-        payload: { gmailMessageId: msgId, returnId: existing.id, expectedAmount, actualAmount, supplierId },
-      });
-      await log("warn",
-        `return closed with mismatch: ${existing.id} (expected ${expectedAmount}, got ${actualAmount}, diff ${diff.toFixed(2)})`,
-        { returnId: existing.id }, msgId);
-    } else {
-      // OUTCOME A — clean match
-      await log("info",
-        `return matched and closed: ${existing.id} with credit note ${extracted.credit_note_number || "(no number)"}`,
-        { returnId: existing.id, amount: actualAmount }, msgId);
-    }
-    return true; // return row updated successfully
 
   } else {
     // statement — uploaded to Storage only; no Drive upload (Storage-only is by
@@ -5201,14 +5011,21 @@ async function handleCapture(supabase: SupabaseClient, body: CaptureRequest): Pr
   const doc = { mimeType, filename, bytes };
 
   try {
-    if (docType === "invoice") {
+    // A photographed credit note (חזרה/זיכוי) is filed EXACTLY like an emailed
+    // one (25.11.2026): a negative invoice through handleInvoiceFile — amounts
+    // forced negative, dedup by number (the camera answers "exists"), Drive +
+    // Storage — and then autoLinkCreditToReturn decides its return by the same
+    // three outcomes. It used to close the latest open return with no amount
+    // check; that branch is gone.
+    if (docType === "invoice" || docType === "return_doc") {
+      const isCreditNote = docType === "return_doc";
       const file: UsableFile = {
         attachmentId: captureId, filename, mimeType, bytes, format: isPdf ? "pdf" : "image", size: bytes.length,
       };
       const ctx: InvoiceFileCtx = {
         token, msgId: captureId, subject, from, emailTs: nowIso,
         messageLink: "", labelIds: [], partialRefundLabelId: null,
-        managerEmail, approvalThreshold, suppliers, categoryNames, isCreditNote: false,
+        managerEmail, approvalThreshold, suppliers, categoryNames, isCreditNote,
         labelSource: CAPTURE_LABEL_SOURCE,
         captureMode: true,
       };
@@ -5222,7 +5039,7 @@ async function handleCapture(supabase: SupabaseClient, body: CaptureRequest): Pr
           ok: true, outcome: "exists", docType, captureId, ...outcome.existing,
         });
       }
-      await log("info", "capture invoice complete", { outcome }, captureId);
+      await log("info", "capture invoice complete", { outcome, isCreditNote }, captureId);
       return json({
         ok:       outcome !== "error",
         outcome,                       // created | alerted | skipped | error
@@ -5234,7 +5051,7 @@ async function handleCapture(supabase: SupabaseClient, body: CaptureRequest): Pr
       });
     }
 
-    // delivery_note / return_doc — same handler the email path uses.
+    // delivery_note / statement — same handler the email path uses.
     const attachToNoteId = typeof body.deliveryNoteId === "string" && body.deliveryNoteId
       ? body.deliveryNoteId : undefined;
     const ok = await handleNonInvoice(supabase, log, captureId, suppliers, {

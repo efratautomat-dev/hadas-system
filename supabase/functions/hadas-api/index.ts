@@ -16,7 +16,7 @@ import { linesToText, parseLines, type ParsedLine } from "../_shared/lineItemsFo
 // POST /matching/run must decide exactly as the screens that explain its results,
 // or Settings → התאמות would list a reason the job does not act on.
 import {
-  autoMatchPayments, matchDeliveries, returnForCredit,
+  autoMatchPayments, matchDeliveries, returnForCredit, ambiguousCreditAlert, AMBIGUOUS_CREDIT_ALERT, RETURN_CREDITED_STATUS,
   MATCHING_START_KEY, DN_MATCH_MODE_KEY, PAY_AUTO_KEY, MATCHING_LAST_RUN_KEY,
   type DnLink, type InvoicePaymentLink, type PaymentReject,
 } from "../_shared/matching.ts";
@@ -3850,20 +3850,27 @@ function creditFields(credit: DbRow): DbRow {
     supplier_credit_note_number: credit.invoice_number ?? null,
     supplier_credit_note_date:   credit.invoice_date ?? null,
     supplier_credit_note_amount: Math.abs(Number(credit.total_amount ?? 0)),
-    status:                      "אושר",
+    status:                      RETURN_CREDITED_STATUS,
   };
 }
 
 /**
  * PUT /returns/:id/credit — attach a credit note to a return by hand (the
- * ambiguous case the job leaves to her). Manager-only. Answers the return row.
+ * ambiguous case the job leaves to her — the `ambiguous_credit_note` alert's
+ * "pick" calls this). Manager-only. Answers the return row, and resolves any
+ * open ambiguity alert of this credit note: once she has decided, the question
+ * is answered wherever she answered it from.
  */
 async function attachReturnCredit(req: Request, supabase: SupabaseClient, id: string): Promise<Response> {
   const body = await req.json().catch(() => ({}));
   const invoiceId = String(body?.invoiceId ?? "").trim();
   if (!invoiceId) return json({ error: "invoiceId is required" }, 400);
-  const { data: ret } = await supabase.from("returns").select("id, supplier_id").eq("id", id).maybeSingle();
+  const { data: ret } = await supabase.from("returns").select("id, supplier_id, credit_invoice_id").eq("id", id).maybeSingle();
   if (!ret) return json({ error: "Return not found" }, 404);
+  // A return already answered by ANOTHER credit is not overwritten: that credit
+  // would be orphaned without anyone being told.
+  if (ret.credit_invoice_id && String(ret.credit_invoice_id) !== invoiceId)
+    return json({ error: "לחזרה כבר משויך זיכוי אחר", invoiceId: ret.credit_invoice_id }, 409);
   const { data: credit } = await supabase.from("invoices")
     .select("id, supplier_id, invoice_number, invoice_date, total_amount, invoice_type").eq("id", invoiceId).maybeSingle();
   if (!credit) return json({ error: "Invoice not found" }, 404);
@@ -3878,6 +3885,10 @@ async function attachReturnCredit(req: Request, supabase: SupabaseClient, id: st
   const { data, error } = await supabase.from("returns")
     .update({ ...creditFields(credit), matched_by: "manual" }).eq("id", id).select("*").maybeSingle();
   if (error) return json({ error: error.message }, 500);
+  const { error: alErr } = await supabase.from("alerts")
+    .update({ status: "resolved", resolved_at: new Date().toISOString() })
+    .eq("type", AMBIGUOUS_CREDIT_ALERT).filter("payload->>invoiceId", "eq", invoiceId).neq("status", "resolved");
+  if (alErr) console.error(`[returns/credit] ambiguity alert not resolved: ${alErr.message}`);
   return json(data);
 }
 
@@ -3928,7 +3939,9 @@ const AUTO_APPROVER = "אוטומטי";
  *   · delivery notes ↔ invoices — exactly one candidate on both sides; approved
  *     at once only in `dn_match_mode` = 'auto', otherwise waiting for her;
  *   · credit notes → returns — the one open return with the same supplier and
- *     amount, or a new closed return.
+ *     amount; a new closed return when there is none; with two or more, an
+ *     `ambiguous_credit_note` alert (once per credit, never twice) and nothing
+ *     written. A credit with an OPEN ambiguity alert is skipped — it waits for her.
  * Then `matching_last_run`, one system_logs line, and `{ linked, at, payments,
  * deliveries, credits }`. With no `matching_start_date` nothing is decided —
  * `{ linked: 0, reason: 'no_start_date' }` — because a date nobody chose is not
@@ -3958,7 +3971,7 @@ async function runMatching(supabase: SupabaseClient, auth: AuthResult): Promise<
       fetchAll(supabase, "invoice_payment_rejects", "invoice_id, payment_id", ["invoice_id", "payment_id"]),
       fetchAll(supabase, "delivery_notes", "id, supplier_id, date, amount, invoice_id, receipt_settled_at, intake_source, is_duplicate", ["id"]),
       fetchAll(supabase, "delivery_note_invoices", "delivery_note_id, invoice_id, created_at, matched_by, approved_at, approved_by", ["delivery_note_id", "invoice_id"]),
-      fetchAll(supabase, "returns", "id, supplier_id, amount, credit_invoice_id, supplier_credit_note_number, status", ["id"]),
+      fetchAll(supabase, "returns", "id, supplier_id, amount, date, reason, created_by, credit_invoice_id, supplier_credit_note_number, status", ["id"]),
     ]);
 
     // ── Payments ↔ invoices ────────────────────────────────────────────────
@@ -4006,9 +4019,38 @@ async function runMatching(supabase: SupabaseClient, auth: AuthResult): Promise<
     const creditNotes = invoices.filter(i =>
       Number(i.total_amount) < 0 && !i.is_duplicate && !i.has_error && !!i.supplier_id &&
       String(i.invoice_date ?? "") >= start && !credited.has(String(i.id)));
+    // Every ambiguity alert already raised, by credit invoice id: an open one
+    // means "waiting for her" (skip the credit); any one means "never raise again".
+    const ambiguity = new Map<string, boolean>();   // invoiceId → alert still open
+    if (creditNotes.length > 0) {
+      const { data: alertRows, error: alertErr } = await supabase.from("alerts")
+        .select("status, payload").eq("type", AMBIGUOUS_CREDIT_ALERT);
+      if (alertErr) throw new Error(`alerts read failed: ${alertErr.message}`);
+      for (const a of (alertRows ?? []) as Array<{ status: string | null; payload: DbRow | null }>) {
+        const id = String(a.payload?.invoiceId ?? "");
+        if (id) ambiguity.set(id, (ambiguity.get(id) ?? false) || a.status !== "resolved");
+      }
+    }
+    let ambiguous = 0;
+    const supplierNames = new Map<string, string>();
     for (const c of creditNotes) {
+      if (ambiguity.get(String(c.id))) continue;          // her decision is pending
       const fields = creditFields(c);
       const where = returnForCredit(c, returns);
+      if ("ambiguous" in where) {
+        if (ambiguity.has(String(c.id))) continue;        // raised once already — never twice
+        const sid = String(c.supplier_id);
+        if (!supplierNames.has(sid)) {
+          const { data: sup } = await supabase.from("suppliers").select("name").eq("id", sid).maybeSingle();
+          supplierNames.set(sid, String(sup?.name ?? ""));
+        }
+        const alert = ambiguousCreditAlert(c, where.ambiguous, supplierNames.get(sid) ?? "");
+        const { error } = await supabase.from("alerts").insert({ ...alert, status: "unread" });
+        if (error) throw new Error(`alert insert failed: ${error.message}`);
+        ambiguity.set(String(c.id), true);
+        ambiguous++;
+        continue;
+      }
       if ("attachTo" in where) {
         const { error } = await supabase.from("returns")
           .update({ ...fields, matched_by: "auto" }).eq("id", String(where.attachTo.id));
@@ -4040,9 +4082,9 @@ async function runMatching(supabase: SupabaseClient, auth: AuthResult): Promise<
     if (lastErr) console.error(`[matching] matching_last_run write failed: ${lastErr.message}`);
     await log("info", "matching run", {
       action: `ריצת התאמות — ${paid} תשלומים, ${delivered} תעודות, ${credits} זיכויים נסגרו`,
-      doc_type: "—", intake: "system", ok: true, by,
+      doc_type: "—", intake: "system", ok: true, by, ambiguousCredits: ambiguous,
     });
-    return json({ linked: paid + delivered + credits, ...run });
+    return json({ linked: paid + delivered + credits, ...run, ambiguousCredits: ambiguous });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     await log("error", "matching run failed", { action: "ריצת התאמות נכשלה", doc_type: "—", intake: "system", ok: false, by, error: msg });

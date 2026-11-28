@@ -2,7 +2,7 @@ import { demoTables, demoUser } from '../data/demoData'
 import { todayIso, nowIso } from './clock'
 import { getDemoRole } from './demoGate'
 import { upsertSetting } from './demoSettings'
-import { matchDeliveries, autoMatchPayments, returnForCredit, MATCHING_START_KEY, DN_MATCH_MODE_KEY, PAY_AUTO_KEY, MATCHING_LAST_RUN_KEY, type DnLink, type InvoicePaymentLink, type PaymentReject } from './matching'
+import { matchDeliveries, autoMatchPayments, returnForCredit, ambiguousCreditAlert, AMBIGUOUS_CREDIT_ALERT, RETURN_CREDITED_STATUS, MATCHING_START_KEY, DN_MATCH_MODE_KEY, PAY_AUTO_KEY, MATCHING_LAST_RUN_KEY, type DnLink, type InvoicePaymentLink, type PaymentReject } from './matching'
 
 /**
  * The few writes demo mode actually APPLIES, against its in-memory tables.
@@ -1037,19 +1037,29 @@ function applyMatchingWrite(method: string, path: string, b: Row): Row | null {
     return { success: true }
   }
 
-  // Attach a credit note to a return by hand (the ambiguous case).
+  // Attach a credit note to a return by hand (the ambiguous case). Mirrors
+  // hadas-api: a return answered by another credit is refused, and the credit's
+  // open ambiguity alert is resolved.
   const retCredit = path.match(/^\/returns\/([^/]+)\/credit$/)
   if (method === 'PUT' && retCredit) {
     const r = find('returns', retCredit[1])
     const credit = b.invoiceId ? find('invoices', String(b.invoiceId)) : undefined
     if (!r || !credit) return null
+    // Thrown, not `null`: null reads as "not a demo route" and api.ts would
+    // answer success. hadas-api answers 409 here.
+    if (r.credit_invoice_id && r.credit_invoice_id !== credit.id) throw new Error('לחזרה כבר משויך זיכוי אחר')
+    if ((demoTables.returns ?? []).some(x => x !== r && x.credit_invoice_id === credit.id)) throw new Error('הזיכוי כבר משויך לחזרה אחרת')
     Object.assign(r, {
       credit_invoice_id: credit.id,
       supplier_credit_note_number: credit.invoice_number,
       supplier_credit_note_date: credit.invoice_date,
       supplier_credit_note_amount: Math.abs(Number(credit.total_amount)),
-      status: 'אושר', matched_by: 'manual',
+      status: RETURN_CREDITED_STATUS, matched_by: 'manual',
     })
+    for (const a of demoTables.alerts ?? []) {
+      if (a.type === AMBIGUOUS_CREDIT_ALERT && (a.payload as Row | undefined)?.invoiceId === credit.id && a.status !== 'resolved')
+        Object.assign(a, { status: 'resolved', resolved_at: nowIso() })
+    }
     return r
   }
 
@@ -1083,10 +1093,22 @@ function applyMatchingWrite(method: string, path: string, b: Row): Row | null {
     }
     let credits = 0
     const returns = demoTables.returns ?? []
+    const alerts = (demoTables.alerts ??= [])
+    // Same as hadas-api: an OPEN ambiguity alert skips the credit (her pick is
+    // pending); ANY ambiguity alert means it is never raised a second time.
+    const ambiguityOf = (id: unknown) => alerts.filter(a => a.type === AMBIGUOUS_CREDIT_ALERT && (a.payload as Row | undefined)?.invoiceId === id)
     for (const c of invoices.filter(i => Number(i.total_amount) < 0 && String(i.invoice_date ?? '') >= start)) {
       if (returns.some(r => r.credit_invoice_id === c.id)) continue
+      const raised = ambiguityOf(c.id)
+      if (raised.some(a => a.status !== 'resolved')) continue
       const where = returnForCredit(c, returns)
-      const fields = { credit_invoice_id: c.id, supplier_credit_note_number: c.invoice_number, supplier_credit_note_date: c.invoice_date, supplier_credit_note_amount: Math.abs(Number(c.total_amount)), status: 'אושר' }
+      if ('ambiguous' in where) {
+        if (raised.length) continue
+        const al = ambiguousCreditAlert(c, where.ambiguous, String(find('suppliers', String(c.supplier_id))?.name ?? ''))
+        alerts.unshift({ id: `al_amb_${c.id}`, ...al, status: 'unread', resolved: false, created_at: now })
+        continue
+      }
+      const fields = { credit_invoice_id: c.id, supplier_credit_note_number: c.invoice_number, supplier_credit_note_date: c.invoice_date, supplier_credit_note_amount: Math.abs(Number(c.total_amount)), status: RETURN_CREDITED_STATUS }
       if ('attachTo' in where) Object.assign(where.attachTo, fields, { matched_by: 'auto' })
       else returns.unshift({ id: `ret_${c.id}`, supplier_id: c.supplier_id, date: c.invoice_date, amount: Math.abs(Number(c.total_amount)), reason: 'נפתח מחשבונית זיכוי', opened_by_credit: true, created_by: 'מהמייל', ...fields })
       credits++
@@ -1387,16 +1409,6 @@ export function demoCapture(input: { docType: string; supplierId?: string; deliv
     demoTables.delivery_notes?.unshift(row)
     return { ok: true, outcome: 'created', docType: 'delivery_note', captureId: `demo-${n}`, deliveryNoteId: row.id, noteNumber: row.note_number, supplierName }
   }
-  if (input.docType === 'return_doc') {
-    const row: Row = {
-      id: `ret_${Date.now()}`, supplier_id: sid, date: today, amount: 0, reason: 'מסמך שצולם',
-      detail: '', invoice_id: null, status: 'בטיפול', employee_id: null, created_by: by,
-      drive_file_link: docUrl, supplier_credit_note_number: null, supplier_credit_note_date: null,
-      supplier_credit_note_amount: null, created_at: stamp,
-    }
-    demoTables.returns?.unshift(row)
-    return { ok: true, outcome: 'created', docType: 'return_doc', captureId: `demo-${n}`, supplierName }
-  }
   if (input.docType === 'statement') {
     const row: Row = {
       id: `stmt_${Date.now()}`, supplier_id: sid, month: today.slice(0, 7), our_balance: 0,
@@ -1405,8 +1417,11 @@ export function demoCapture(input: { docType: string; supplierId?: string; deliv
     demoTables.vendor_statements?.unshift(row)
     return { ok: true, outcome: 'created', docType: 'statement', captureId: `demo-${n}`, supplierName }
   }
-  // Invoice. No amounts: nothing read them, and a figure the demo made up would
-  // be read as one the system extracted.
+  // Invoice — and a photographed credit note, which production now files the
+  // same way (a negative invoice, 25.11.2026). No amounts: nothing read them, and
+  // a figure the demo made up would be read as one the system extracted. With no
+  // amount there is nothing to match a return by, exactly as in ingest.
+  const isCredit = input.docType === 'return_doc'
   const row: Row = {
     id: `inv_${Date.now()}`, invoice_number: `צילום-${n}`, invoice_date: today, received_at: stamp,
     created_at: stamp, total_amount: 0, amount_before_vat: 0, vat_amount: 0,
@@ -1414,7 +1429,8 @@ export function demoCapture(input: { docType: string; supplierId?: string; deliv
     has_error: false, awaiting_approval: false, ledger_approved_at: null, notes: '',
     storage_url: docUrl, drive_file_link: docUrl, sender_name: by, email_sender: '',
     ai_confidence: 'low',
+    ...(isCredit ? { invoice_type: 'זיכוי' } : {}),
   }
   demoTables.invoices?.unshift(row)
-  return { ok: true, outcome: 'created', docType: 'invoice', captureId: `demo-${n}`, invoiceId: row.id, invoiceNumber: row.invoice_number, supplierName }
+  return { ok: true, outcome: 'created', docType: isCredit ? 'return_doc' : 'invoice', captureId: `demo-${n}`, invoiceId: row.id, invoiceNumber: row.invoice_number, supplierName }
 }

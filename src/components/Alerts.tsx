@@ -93,6 +93,9 @@ const ALERT_TYPE_CONFIG: Record<string, AlertTypeConf> = {
   supplier_incomplete:         b('ספק – חסר פרטים',         UserPlus,      'action'),
   supplier_details_review:     b('ספק – לבדיקת פרטים',      UserPlus,      'action'),
   unmatched_credit_note:       b('זיכוי ללא חזרה',          Receipt,       'action'),
+  // A credit note that fits TWO OR MORE open returns of its supplier (same
+  // amount). Nothing was attached or opened; she picks one in a popup here.
+  ambiguous_credit_note:       b('זיכוי מתאים לכמה חזרות',  Receipt,       'action'),
   statement_save_failed:       b('שמירת כרטסת נכשלה',       Scale,         'action'),
   // The approval gate. ACTION, not urgent: nothing is broken and nothing was
   // lost — the invoice is filed and counted. What is outstanding is a decision.
@@ -424,6 +427,13 @@ export function resolveAlertDestination(
     return
   }
 
+  // A credit note that fits several open returns: the pick happens in a popup on
+  // the alerts screen (CreditPickModal), with the candidates side by side.
+  if (t === 'ambiguous_credit_note') {
+    handlers.onPageChange?.('alerts')
+    return
+  }
+
   // Same fallback as the card's button: on a device with nothing that opens mail,
   // the link is copied rather than lost. The alerts screen stays put so the person
   // can see which alert they were on.
@@ -554,6 +564,7 @@ export default function Alerts({
   // document_misclassified opens an in-page re-classify popup (not a page nav).
   const [reclassifyAlert, setReclassifyAlert] = useState<Alert | null>(null)
   const [approvalAlert, setApprovalAlert]     = useState<Alert | null>(null)
+  const [creditPickAlert, setCreditPickAlert] = useState<Alert | null>(null)
   // Alerts whose decision / re-filing is in flight. A ref, not state: it must
   // stop a second click in the SAME tick, before any re-render. Without it the
   // popup closed before the call and the document could be filed twice.
@@ -664,6 +675,7 @@ export default function Alerts({
                 // Same reasoning: the approval decision happens here, over the
                 // document, not after navigating away from it.
                 if ((alert.type as string) === 'invoice_approval_required') { setApprovalAlert(alert); return }
+                if ((alert.type as string) === 'ambiguous_credit_note') { setCreditPickAlert(alert); return }
                 // Remember where we are so we can return here after the alert
                 // is handled (e.g. resolving a duplicate in the popup).
                 onScrollSave?.(window.scrollY)
@@ -723,6 +735,34 @@ export default function Alerts({
             } finally {
               inFlight.current.delete(a.id)
             }
+          }}
+        />
+      )}
+
+      {creditPickAlert && (
+        <CreditPickModal
+          alert={creditPickAlert}
+          onClose={() => setCreditPickAlert(null)}
+          onOpenInvoice={onOpenInvoice ? (id) => { setCreditPickAlert(null); onOpenInvoice(id) } : undefined}
+          onPick={async (returnId) => {
+            const a = creditPickAlert
+            const invoiceId = String((a.payload as Record<string, unknown> | undefined)?.invoiceId ?? '')
+            if (!invoiceId || inFlight.current.has(a.id)) return false
+            inFlight.current.add(a.id)
+            try {
+              // hadas-api attaches the credit (status RETURN_CREDITED_STATUS) and
+              // resolves the alert server-side too; resolving here updates the list.
+              await api.put(`/returns/${returnId}/credit`, { invoiceId })
+            } catch (e) {
+              console.error('[credit pick] attach failed — alert left open:', e)
+              window.alert(`השיוך לא נשמר — ההתראה נשארה פתוחה.\n${e instanceof Error ? e.message : ''}`)
+              return false
+            } finally {
+              inFlight.current.delete(a.id)
+            }
+            setCreditPickAlert(null)
+            onMarkResolved(a.id)
+            return true
           }}
         />
       )}
@@ -979,6 +1019,104 @@ function ApprovalModal({
               </div>
             </div>
           )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ── Pick a return for a credit note (ambiguous_credit_note) ─────────────────
+// The credit note fits two or more open returns of its supplier, all of the same
+// amount — the rule never picks between them (owner, 25.11.2026), so nothing was
+// attached and no return was opened. The candidates come from the alert payload
+// (`ambiguousCreditAlert` in lib/matching.ts writes it); picking one calls
+// PUT /returns/:id/credit. Alerts are manager-only (RLS), so the amounts here are
+// never in front of an employee.
+type CreditCandidate = { id: string; date: string; amount: number; reason: string; status: string; createdBy: string }
+
+function CreditPickModal({
+  alert, onClose, onPick, onOpenInvoice,
+}: {
+  alert: Alert
+  onClose: () => void
+  onPick: (returnId: string) => Promise<boolean>
+  onOpenInvoice?: (invoiceId: string) => void
+}) {
+  const p = (alert.payload ?? {}) as Record<string, unknown>
+  const candidates = (Array.isArray(p.candidates) ? p.candidates : []) as CreditCandidate[]
+  const [busy, setBusy] = useState<string | null>(null)
+  const ils = (v: unknown): string => {
+    const n = Number(v ?? NaN)
+    if (!Number.isFinite(n)) return '—'
+    return '\u20AA' + Math.abs(n).toLocaleString('he-IL', { maximumFractionDigits: 2 })
+  }
+  const dmy = (iso: unknown): string => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso ?? ''))
+    return m ? `${m[3]}/${m[2]}/${m[1].slice(2)}` : '—'
+  }
+  const invoiceId = String(p.invoiceId ?? '')
+
+  return (
+    <div
+      onClick={onClose}
+      style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        dir="rtl"
+        data-testid="credit-pick-modal"
+        style={{ background: 'white', borderRadius: '20px', width: '100%', maxWidth: '560px', maxHeight: '92vh', overflowY: 'auto' }}
+      >
+        <div style={{ padding: '18px 22px', borderBottom: '1px solid #EEEEF2', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9CA3AF', padding: '4px' }}>
+            <X className="w-5 h-5" />
+          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <h2 style={{ fontSize: '17px', fontWeight: 600, color: '#1F2937', margin: 0 }}>לאיזו חזרה שייך הזיכוי?</h2>
+            <Receipt className="w-5 h-5" style={{ color: '#C2410C' }} />
+          </div>
+        </div>
+
+        <div style={{ padding: '16px 22px 4px' }}>
+          <p style={{ fontSize: '13.5px', color: '#374151', margin: 0, lineHeight: 1.7 }}>
+            זיכוי {String(p.invoiceNumber ?? '') || 'ללא מספר'} מ-{String(p.supplierName ?? '') || 'הספק'} מתאריך {dmy(p.invoiceDate)} בסך <b>{ils(p.amount)}</b> מתאים
+            ל-{candidates.length} חזרות פתוחות באותו סכום. המערכת לא בוחרת ביניהן — בחרי את החזרה שהזיכוי סוגר.
+          </p>
+          {invoiceId && onOpenInvoice && (
+            <button
+              onClick={() => onOpenInvoice(invoiceId)}
+              style={{ marginTop: '6px', background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: '12.5px', fontWeight: 700, color: 'var(--brand-primary)', fontFamily: 'inherit' }}
+            >פתיחת חשבונית הזיכוי ↗</button>
+          )}
+        </div>
+
+        <div style={{ padding: '10px 22px 22px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          {candidates.length === 0 && (
+            <p style={{ fontSize: '13px', color: '#9CA3AF', margin: 0 }}>אין פרטי חזרות בהתראה — אפשר לשייך מתוך מסך החזרות.</p>
+          )}
+          {candidates.map(c => (
+            <div key={c.id} style={{ border: '1px solid #E2E4E9', borderRadius: '14px', padding: '12px 14px', display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+                <div style={{ fontSize: '14px', fontWeight: 700, color: '#1F2125' }}>{c.reason || 'חזרה'}</div>
+                <div style={{ fontSize: '12.5px', color: '#6B7280', marginTop: '2px' }}>
+                  {dmy(c.date)} · {ils(c.amount)}{c.status ? ` · ${c.status}` : ''}{c.createdBy ? ` · ${c.createdBy}` : ''}
+                </div>
+              </div>
+              <button
+                disabled={busy !== null}
+                onClick={async () => {
+                  setBusy(c.id)
+                  const ok = await onPick(c.id)
+                  if (!ok) setBusy(null)
+                }}
+                style={{
+                  flex: '0 0 auto', height: '40px', padding: '0 16px', borderRadius: '12px', border: 'none', fontWeight: 700,
+                  fontSize: '14px', fontFamily: 'inherit', cursor: busy ? 'wait' : 'pointer',
+                  background: 'var(--brand-primary)', color: 'white', opacity: busy && busy !== c.id ? 0.5 : 1,
+                }}
+              >{busy === c.id ? 'משייך…' : 'שיוך לחזרה זו'}</button>
+            </div>
+          ))}
         </div>
       </div>
     </div>

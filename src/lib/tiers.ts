@@ -135,6 +135,7 @@ const ALERT_PAGE: Record<string, string> = {
   supplier_incomplete:     'suppliers',
   supplier_details_review: 'suppliers',
   unmatched_credit_note:   'returns',
+  ambiguous_credit_note:   'returns',
   statement_mismatch:      'reconciliation',
   statement_save_failed:   'reconciliation',
 

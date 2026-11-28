@@ -16,7 +16,7 @@
 
 import seed from '../../demo-seed.json'
 import { vatRateFor } from '../lib/vat'
-import { matchDeliveries, matchPayments, autoMatchPayments, returnForCredit, MATCHING_LAST_RUN_KEY, type InvoicePaymentLink, type StatementCheck } from '../lib/matching'
+import { matchDeliveries, matchPayments, autoMatchPayments, returnForCredit, ambiguousCreditAlert, RETURN_CREDITED_STATUS, MATCHING_LAST_RUN_KEY, type InvoicePaymentLink, type StatementCheck } from '../lib/matching'
 
 type Row = Record<string, unknown>
 
@@ -473,7 +473,10 @@ const DEMO_MATCHING_START = '2026-06-01'
 //  • inv_042 + pay_p4 — a payment with TWO open invoices of the same amount on
 //    מכבסת היוקרה, so "צריך החלטה שלך" has a real choice in it;
 //  • inv_c1 — a credit note that finds its open return (ret_02, same ₪1,850);
-//  • inv_c2 — a credit note with no return, which opens a closed one.
+//  • inv_c2 — a credit note with no return, which opens a closed one;
+//  • inv_c3 — a credit note that fits TWO open returns (ret_amb1, ret_amb2, both
+//    ₪760): nothing is touched and an `ambiguous_credit_note` alert asks her to
+//    pick (owner, 25.11.2026).
 // None sits on a supplier that has a statement in the seed.
 const extraInvoice = (id: string, supplier_id: string, number: string, date: string, amount: number): Row => {
   const before = Math.round(amount / (1 + vatRateFor(date)))
@@ -493,6 +496,7 @@ invoices.push(
   extraInvoice('inv_042', 'sup_09', '2061', '2026-06-10', 49370),
   extraInvoice('inv_c1', 'sup_05', '7012', '2026-06-12', -1850),
   extraInvoice('inv_c2', 'sup_10', '3790', '2026-06-15', -640),
+  extraInvoice('inv_c3', 'sup_02', '4418', '2026-06-16', -760),
 )
 pendingPayments.push(
   { id: 'pay_p4', supplier_id: 'sup_09', amount: 49370, payment_type: 'העברה בנקאית', payment_date: '2026-06-12', value_date: '2026-06-12',
@@ -537,6 +541,12 @@ delivery_notes.push(
 // A return still waiting for its credit note, so "צירוף ידני" has a row to sit on.
 returns.push(
   { id: 'ret_open', supplier_id: 'sup_07', date: '2026-06-13', amount: 980, reason: 'גוון לא תואם — 2 סלילים', detail: '', invoice_id: null, status: 'בטיפול', employee_id: null, created_by: 'נועה כהן', drive_file_link: '', supplier_credit_note_number: null, supplier_credit_note_date: null, supplier_credit_note_amount: null },
+)
+
+// Two open returns of the same supplier and amount — inv_c3 fits both.
+returns.push(
+  { id: 'ret_amb1', supplier_id: 'sup_02', date: '2026-06-03', amount: 760, reason: 'חוטים בגוון שגוי', detail: '', invoice_id: null, status: 'בטיפול', employee_id: null, created_by: 'נועה כהן', drive_file_link: '', supplier_credit_note_number: null, supplier_credit_note_date: null, supplier_credit_note_amount: null },
+  { id: 'ret_amb2', supplier_id: 'sup_02', date: '2026-06-09', amount: 760, reason: 'סליל פגום', detail: '', invoice_id: null, status: 'בטיפול', employee_id: null, created_by: 'דנה לוי', drive_file_link: '', supplier_credit_note_number: null, supplier_credit_note_date: null, supplier_credit_note_amount: null },
 )
 
 // "שולם" is HER mark (05.11 §12) — nothing links payments behind her back, so
@@ -596,13 +606,18 @@ for (const l of matchDeliveries({
 // Credit note → returns record.
 for (const credit of invoices.filter(i => Number(i.total_amount) < 0)) {
   const where = returnForCredit(credit, returns)
+  if ('ambiguous' in where) {
+    const al = ambiguousCreditAlert(credit, where.ambiguous, String(credit.supplier_name ?? ''))
+    alerts.unshift({ id: `al_amb_${credit.id}`, ...al, status: 'unread', resolved: false, created_at: String(credit.invoice_date ?? '') })
+    continue
+  }
   const fields = {
     credit_invoice_id: credit.id,
     supplier_credit_note_number: credit.invoice_number,
     supplier_credit_note_date: credit.invoice_date,
     supplier_credit_note_amount: Math.abs(Number(credit.total_amount)),
     drive_file_link: DOC_URL,
-    status: 'אושר',
+    status: RETURN_CREDITED_STATUS,
   }
   if ('attachTo' in where) Object.assign(where.attachTo, fields, { matched_by: 'auto' })
   else returns.unshift({
