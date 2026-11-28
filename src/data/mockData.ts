@@ -52,7 +52,6 @@ export interface Invoice {
   notes?: string
   n8nErrorLink: string
   decodeQuality: string
-  sentToAccountant: boolean
   date: string
   invoiceNumber: string
   duplicateFlag: 'כפילות אפשרית' | null
@@ -84,7 +83,7 @@ export const mockInvoices: Invoice[] = [
     senderName: 'רחל לוי', senderEmail: 'rachel@tavorim.co.il',
     driveFileLink: '', monthFolderLink: '', originalEmailLink: '',
     emailReceivedAt: '2026-05-01T09:00', emailId: 'MSG-001', uploadDate: '2026-05-01',
-    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'גבוהה', sentToAccountant: false,
+    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'גבוהה',
     invoiceNumber: 'TAB-5501', duplicateFlag: 'כפילות אפשרית', duplicateNote: '',
   },
   {
@@ -96,7 +95,7 @@ export const mockInvoices: Invoice[] = [
     senderName: 'אסתר מזרחי', senderEmail: 'esther@makorot.co.il',
     driveFileLink: '', monthFolderLink: '', originalEmailLink: '',
     emailReceivedAt: '2026-04-28T11:30', emailId: 'MSG-002', uploadDate: '2026-04-28',
-    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'גבוהה', sentToAccountant: true,
+    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'גבוהה',
     invoiceNumber: 'MAK-6601', duplicateFlag: null, duplicateNote: '',
   },
   {
@@ -108,7 +107,7 @@ export const mockInvoices: Invoice[] = [
     senderName: 'משה כהן', senderEmail: 'moshe@tnuva.co.il',
     driveFileLink: '', monthFolderLink: '', originalEmailLink: '',
     emailReceivedAt: '2026-04-25T08:15', emailId: 'MSG-003', uploadDate: '2026-04-25',
-    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'בינונית', sentToAccountant: false,
+    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'בינונית',
     invoiceNumber: 'TNV-10082', duplicateFlag: 'כפילות אפשרית', duplicateNote: '',
   },
   {
@@ -120,7 +119,7 @@ export const mockInvoices: Invoice[] = [
     senderName: 'יוסף אברהם', senderEmail: 'yosef@osem.co.il',
     driveFileLink: '', monthFolderLink: '', originalEmailLink: '',
     emailReceivedAt: '2026-04-20T14:00', emailId: 'MSG-004', uploadDate: '2026-04-20',
-    isDuplicate: false, hasError: true, n8nErrorLink: '', decodeQuality: 'נמוכה', sentToAccountant: false,
+    isDuplicate: false, hasError: true, n8nErrorLink: '', decodeQuality: 'נמוכה',
     invoiceNumber: 'OSM-7701', duplicateFlag: null, duplicateNote: '',
   },
   {
@@ -132,7 +131,7 @@ export const mockInvoices: Invoice[] = [
     senderName: 'שרה גרין', senderEmail: 'sarah@elite.co.il',
     driveFileLink: '', monthFolderLink: '', originalEmailLink: '',
     emailReceivedAt: '2026-04-18T10:45', emailId: 'MSG-005', uploadDate: '2026-04-18',
-    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'גבוהה', sentToAccountant: true,
+    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'גבוהה',
     invoiceNumber: 'ELT-3301', duplicateFlag: null, duplicateNote: '',
   },
   {
@@ -144,7 +143,7 @@ export const mockInvoices: Invoice[] = [
     senderName: 'דוד רוזן', senderEmail: 'david@nestle.co.il',
     driveFileLink: '', monthFolderLink: '', originalEmailLink: '',
     emailReceivedAt: '2026-04-15T09:30', emailId: 'MSG-006', uploadDate: '2026-04-15',
-    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'גבוהה', sentToAccountant: true,
+    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'גבוהה',
     invoiceNumber: 'NST-9901', duplicateFlag: null, duplicateNote: '',
   },
   {
@@ -156,7 +155,7 @@ export const mockInvoices: Invoice[] = [
     senderName: 'נתן שפירא', senderEmail: 'natan@strauss.co.il',
     driveFileLink: '', monthFolderLink: '', originalEmailLink: '',
     emailReceivedAt: '2026-04-10T13:00', emailId: 'MSG-007', uploadDate: '2026-04-10',
-    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'בינונית', sentToAccountant: false,
+    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'בינונית',
     invoiceNumber: 'STR-7801', duplicateFlag: null, duplicateNote: '',
   },
   {
@@ -168,7 +167,7 @@ export const mockInvoices: Invoice[] = [
     senderName: 'משה כהן', senderEmail: 'moshe@tnuva.co.il',
     driveFileLink: '', monthFolderLink: '', originalEmailLink: '',
     emailReceivedAt: '2026-04-05T11:00', emailId: 'MSG-008', uploadDate: '2026-04-05',
-    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'גבוהה', sentToAccountant: true,
+    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'גבוהה',
     invoiceNumber: 'TNV-10082', duplicateFlag: 'כפילות אפשרית', duplicateNote: '',
   },
   {
@@ -180,7 +179,7 @@ export const mockInvoices: Invoice[] = [
     senderName: 'יוסף אברהם', senderEmail: 'yosef@osem.co.il',
     driveFileLink: '', monthFolderLink: '', originalEmailLink: '',
     emailReceivedAt: '2026-04-01T09:00', emailId: 'MSG-009', uploadDate: '2026-04-01',
-    isDuplicate: true, hasError: false, n8nErrorLink: '', decodeQuality: 'נמוכה', sentToAccountant: false,
+    isDuplicate: true, hasError: false, n8nErrorLink: '', decodeQuality: 'נמוכה',
     invoiceNumber: 'OSM-7702', duplicateFlag: null, duplicateNote: '',
   },
   {
@@ -192,7 +191,7 @@ export const mockInvoices: Invoice[] = [
     senderName: 'רחל לוי', senderEmail: 'rachel@tavorim.co.il',
     driveFileLink: '', monthFolderLink: '', originalEmailLink: '',
     emailReceivedAt: '2026-03-28T10:00', emailId: 'MSG-010', uploadDate: '2026-03-28',
-    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'גבוהה', sentToAccountant: true,
+    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'גבוהה',
     invoiceNumber: 'TAB-5501', duplicateFlag: 'כפילות אפשרית', duplicateNote: '',
   },
 ]
@@ -461,15 +460,6 @@ export const mockAlerts: Alert[] = [
     relatedId: 'INV-2026-001',
   },
   {
-    id: 'ALT-002',
-    type: 'statement_mismatch',
-    date: '12/05/2026',
-    description: 'הפרש של ₪3,200 בין כרטסת ספק למסמכי ספק — יש לבדוק ולפתור לפני סגירת החודש',
-    status: 'new',
-    supplier: 'אסם השקעות',
-    relatedId: 'REC-044',
-  },
-  {
     id: 'ALT-003',
     type: 'delivery_note',
     date: '12/05/2026',
@@ -488,15 +478,6 @@ export const mockAlerts: Alert[] = [
     relatedId: 'INV-2026-007',
   },
   {
-    id: 'ALT-005',
-    type: 'statement_mismatch',
-    date: '10/05/2026',
-    description: 'הפרש של ₪850 בין כרטסת ספק לנתוני המערכת — טרם טופל',
-    status: 'read',
-    supplier: 'שטראוס גרופ',
-    relatedId: 'REC-041',
-  },
-  {
     id: 'ALT-006',
     type: 'delivery_note',
     date: '09/05/2026',
@@ -513,14 +494,5 @@ export const mockAlerts: Alert[] = [
     status: 'resolved',
     supplier: 'מקורות מים',
     relatedId: 'INV-2026-002',
-  },
-  {
-    id: 'ALT-008',
-    type: 'statement_mismatch',
-    date: '05/05/2026',
-    description: 'אי-התאמה בכרטסת ספק נסטלה ישראל טופלה — עודכנה רשומת התשלום ואושרה',
-    status: 'resolved',
-    supplier: 'נסטלה ישראל',
-    relatedId: 'REC-038',
   },
 ]

@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { FileText, Search, ChevronRight, ChevronDown, ExternalLink, Eye, Save, AlertTriangle, X, Trash2, Wallet, CheckCircle, Copy, RotateCcw, FolderOpen, StickyNote, Pencil } from 'lucide-react'
-import { type Invoice, type Alert, type PipelineStage } from '../data/mockData'
+import { type Invoice, type PipelineStage } from '../data/mockData'
 import { useInvoices } from '../hooks/useInvoices'
 import { useDeliveryNotes } from '../hooks/useDeliveryNotes'
 import { useDeliveryLinks } from '../hooks/useDeliveryLinks'
@@ -16,7 +16,6 @@ import { externalLinkProps } from '../lib/native'
 import { tableWrap, tableHeadRow, tableHeadCell, tableRow, TABLE_HOVER } from './ui/tableStyles'
 import { SummaryCards } from './ui/SummaryCards'
 import { STATUS } from '../theme/status'
-import { STATUS_TRANSFERRED, STATUS_REVIEW, STATUS_WAITING, deriveInvoiceStatus } from '../lib/invoiceStatus'
 import { isCreditInvoice, applyCreditSign, convertInvoice } from '../lib/creditNote'
 import { tierAllows } from '../lib/tiers'
 import { useNotesTarget } from '../lib/notesTargetContext'
@@ -53,21 +52,17 @@ const AMOUNT_FIELDS = {
   amount:          'gross',
 } as const satisfies Record<string, EditedAmount>
 
-// ── Derived status ───────────────────────────────────────────────────────────
-// The derivation (transferred → under review → waiting) lives in
-// ../lib/invoiceStatus so the Dashboard KPI and this screen stay in lockstep;
-// STATUS_TRANSFERRED / STATUS_REVIEW / STATUS_WAITING and deriveInvoiceStatus are
-// imported from there.
+// ── No derived status ────────────────────────────────────────────────────────
+// The old trio (הועבר לרו״ח → בבדיקה → ממתין) was dropped by the owner on
+// 28.11.2026, together with the "הועבר לרו״ח" checkbox. What an invoice shows is
+// its marks: paid (PaidMark), awaiting approval, duplicate, error, arrangement,
+// reviewed.
 
 // Reviewed-confirmation marker for low-confidence invoices. Written to the stored
-// `status` column (which the UI otherwise treats as unreliable / ignores for the
-// derived badge, see deriveInvoiceStatus) so a manager's "נבדק" confirmation
+// `status` column (which the UI otherwise ignores) so a manager's "נבדק" confirmation
 // persists without a schema change. isLowConfidence() clears the red list border
 // once this is set. Reused via the existing PUT /invoices/:id/status endpoint.
 const STATUS_REVIEWED    = 'נבדק'
-
-// INVOICE_STATUS_INTERNAL moved to lib/invoiceStatus so every screen — not just
-// this one — maps the derived status through the SAME table.
 
 
 // Low parse-confidence flag → full red row border in the LIST (dates may be
@@ -413,7 +408,7 @@ function InvoiceDetailScreen({
    * notes — exactly the routes `employeeMayAccess` already allows.
    */
   employee?: boolean
-  invoice: Invoice; /** No longer displayed (05.11: no status labels). */ derivedStatus?: string; onBack: () => void
+  invoice: Invoice; onBack: () => void
   /** Persist the changes. A rejection keeps the screen open with the edits and
    *  an error; the parent closes the screen once the write has landed. */
   onSave: (changes: InvoiceChanges) => void | Promise<void>
@@ -859,10 +854,9 @@ function InvoiceDetailScreen({
             <TSelect label="איכות פענוח" value={form.decodeQuality} onChange={set('decodeQuality')} options={QUALITIES} />
             <div />
           </Row2>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '4px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '4px' }}>
             <TCheckbox label="כפילות" checked={form.isDuplicate} onChange={set('isDuplicate')} />
             <TCheckbox label="שגיאה" checked={form.hasError} onChange={set('hasError')} />
-            <TCheckbox label='הועבר לרו״ח' checked={form.sentToAccountant} onChange={set('sentToAccountant')} />
           </div>
           <TLink label="קישור למייל המקורי" value={form.originalEmailLink} onChange={set('originalEmailLink')} />
           {form.hasError && (
@@ -1229,7 +1223,28 @@ function InvoiceDetailScreen({
 
 // ── Invoice List ────────────────────────────────────────────────────────────
 
-type Filter = 'all' | 'כפילויות' | typeof STATUS_TRANSFERRED | typeof STATUS_REVIEW | typeof STATUS_WAITING
+/** The way into "השוואת חשבוניות כפולות" from a row. It used to be a bare
+ *  warning triangle, and the owner could not find it (28.11 DOC-04: "לא מוצאת
+ *  כפתור השוואת כפילויות"). A word on it, and room to tap. */
+function DupCompareButton({ onClick }: { onClick: (e: React.MouseEvent) => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title="קיימת חשבונית נוספת עם אותו מספר לספק זה — פתיחת ההשוואה"
+      style={{
+        display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0,
+        background: '#FFFBEB', border: '1px solid #FCD34D', color: '#92400E', borderRadius: '8px',
+        padding: '2px 8px', minHeight: 28, fontSize: '12px', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
+      }}
+    >
+      <AlertTriangle className="w-3.5 h-3.5" />
+      השוואה
+    </button>
+  )
+}
+
+type Filter = 'all' | 'כפילויות'
 
 interface DupModal { invoice: Invoice; pair: Invoice }
 
@@ -1237,9 +1252,6 @@ interface InvoicesProps {
   initialFilter?: Filter
   /** Opened from a home tile: start on what the tile counted. */
   initialPayFilter?: 'unpaid' | 'unmatched' | 'pre' | null
-  // Alerts are passed down (Layout owns useAlerts) so invoice status can be
-  // derived live from linked alerts without a second fetch.
-  alerts?: Alert[]
   controlledSelectedId?: string | null
   // Auto-open the duplicate-review modal for this invoice on mount.
   // Used by duplicate_invoice alerts so the user lands on the popup, not on the detail view.
@@ -1289,7 +1301,7 @@ const isoDay = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8
 const PRE_TRACKING_STRIPE = 'repeating-linear-gradient(135deg, #F5F3FF 0 10px, #FFFFFF 10px 20px)'
 
 function InvoicesScreen({
-  initialFilter = 'all', initialPayFilter = null, alerts = [], controlledSelectedId, initialDuplicateInvoiceId,
+  initialFilter = 'all', initialPayFilter = null, controlledSelectedId, initialDuplicateInvoiceId,
   onOpenInvoice, onCloseInvoice, onOpenSupplier, onOpenDelivery,
   onDuplicateResolved, onDuplicateDismissed, matching,
 }: InvoicesProps & { matching?: MatchingData }) {
@@ -1352,15 +1364,6 @@ function InvoicesScreen({
     [suppliersData],
   )
   const isArrangement = (inv: Invoice) => arrangementSupplierIds.has(inv.supplierId)
-
-  // Derived display status per invoice (id → status), recomputed when invoices
-  // or alerts change. Single source for the list badge, filtering and counts.
-  const statusOf = useMemo(() => {
-    const m = new Map<string, string>()
-    for (const inv of invoices) m.set(inv.id, deriveInvoiceStatus(inv, alerts))
-    return m
-  }, [invoices, alerts])
-  const statusFor = (inv: Invoice) => statusOf.get(inv.id) ?? deriveInvoiceStatus(inv, alerts)
 
   // ── Matching (demo) ──────────────────────────────────────────────────────
   const startDate = matching?.startDate ?? null
@@ -1570,7 +1573,6 @@ function InvoicesScreen({
     return (
       <InvoiceDetail
         invoice={selected}
-        derivedStatus={statusFor(selected)}
         needsReviewConfirm={isLowConfidence(selected)}
         onMarkReviewed={async () => {
           try {
@@ -1620,11 +1622,7 @@ function InvoicesScreen({
       const q = search.toLowerCase()
       const matchSearch = (inv.supplier || '').toLowerCase().includes(q) || (inv.id || '').toLowerCase().includes(q) ||
         (inv.invoiceNumber || '').toLowerCase().includes(q)
-      const matchFilter = filter === 'all'
-        ? true
-        : filter === 'כפילויות'
-          ? dupIds.has(inv.id)
-          : statusFor(inv) === filter
+      const matchFilter = filter === 'all' ? true : dupIds.has(inv.id)
       return matchSearch && matchFilter && matchesPayFilter(inv)
     })
     // Newest INGESTED first: order by created_at (ingestion time), falling back
@@ -1757,12 +1755,13 @@ function InvoicesScreen({
                           שייך ל-{String(c.invoice_number || c.id)}
                         </Button>
                       ))}
-                      {d.candidates.length === 0 && (
-                        <Button size="sm" variant="outline" style={{ minHeight: 44 }} disabled={linkBusy}
-                          onClick={() => { setPicked(new Set()); setLinkErr(null); setPickFor(d) }}>
-                          בחירת חשבוניות…
-                        </Button>
-                      )}
+                      {/* Always offered (owner, 28.11 MON-02: "אין אופציה של בחירה
+                          מרובה"): one payment can close several invoices, even when
+                          two of them happen to carry its exact amount. */}
+                      <Button size="sm" variant="outline" style={{ minHeight: 44 }} disabled={linkBusy}
+                        onClick={() => { setPicked(new Set()); setLinkErr(null); setPickFor(d) }}>
+                        {d.candidates.length ? 'בחירה מרובה…' : 'בחירת חשבוניות…'}
+                      </Button>
                     </div>
                   )
                 })}
@@ -1849,6 +1848,12 @@ function InvoicesScreen({
         </div>
       )}
 
+      {filter === 'כפילויות' && dupCount > 0 && (
+        <p className="text-sm" style={{ margin: 0, color: '#92400E' }}>
+          לחיצה על שורה (או על "השוואה") פותחת את שתי החשבוניות זו מול זו — שם מוחקים אחת או מאשרים ששתיהן תקינות.
+        </p>
+      )}
+
       {/* List — same shape as the Returns table */}
       <div style={{ ...tableWrap }}>
         {filtered.length === 0 ? (
@@ -1897,7 +1902,9 @@ function InvoicesScreen({
                     // row cannot be mistaken for one the system has checked.
                     ...(pre ? { background: rowBg } : {}),
                   }}
-                  onClick={() => openInvoice(inv)}
+                  // In the duplicates view a row's job is the comparison, so a
+                  // click opens it (28.11 DOC-04); elsewhere it opens the invoice.
+                  onClick={e => (filter === 'כפילויות' && dupIds.has(inv.id) ? openDupModal(inv, e) : openInvoice(inv))}
                   onMouseEnter={e => ((e.currentTarget as HTMLElement).style.background = TABLE_HOVER)}
                   onMouseLeave={e => ((e.currentTarget as HTMLElement).style.background = rowBg)}
                 >
@@ -1937,15 +1944,7 @@ function InvoicesScreen({
                           <StickyNote size={14} />
                         </span>
                       )}
-                      {dupIds.has(inv.id) && isMobile && (
-                        <button
-                          onClick={e => openDupModal(inv, e)}
-                          title="קיימת חשבונית נוספת עם אותו מספר לספק זה"
-                          style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '2px', color: '#D97706', display: 'flex', flexShrink: 0 }}
-                        >
-                          <AlertTriangle className="w-4 h-4" />
-                        </button>
-                      )}
+                      {dupIds.has(inv.id) && isMobile && <DupCompareButton onClick={e => openDupModal(inv, e)} />}
                     </div>
                     {matching && isMobile && (
                       <div style={{ marginTop: '4px' }}>
@@ -1970,15 +1969,7 @@ function InvoicesScreen({
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                         <span style={{ fontSize: '13px', color: '#374151' }}>{inv.invoiceNumber || inv.id}</span>
-                        {dupIds.has(inv.id) && (
-                          <button
-                            onClick={e => openDupModal(inv, e)}
-                            title="קיימת חשבונית נוספת עם אותו מספר לספק זה"
-                            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, color: '#D97706', display: 'flex', flexShrink: 0 }}
-                          >
-                            <AlertTriangle className="w-4 h-4" />
-                          </button>
-                        )}
+                        {dupIds.has(inv.id) && <DupCompareButton onClick={e => openDupModal(inv, e)} />}
                       </div>
                       <span style={{ fontSize: '12px', color: '#9CA3AF', display: 'block', marginTop: '2px' }}>{inv.date}</span>
                     </div>

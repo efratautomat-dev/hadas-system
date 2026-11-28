@@ -609,7 +609,10 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
     const payments = demoTables.payments
     if (!payments) return null
     const force = b.force === true
-    const supplierId = String(b.supplier_id ?? '')
+    // The add form sends the NAME (supplier_id ''), exactly as the server gets
+    // it, and the server resolves the name before asking. The demo did not, so
+    // the twin question never came up here (owner, 28.11 MON-04).
+    const supplierId = String(paymentToRow({ supplier_id: b.supplier_id, supplier: b.supplier }).supplier_id ?? '')
     const want = String(b.valueDate ?? b.value_date ?? b.date ?? '')
     const amount = Math.abs(Number(b.amount ?? 0))
     if (!force && supplierId && want) {
@@ -1149,13 +1152,12 @@ const INVOICE_CAMEL: Record<string, string> = {
   emailReceivedAt: 'received_at', decodeQuality: 'ai_confidence', status: 'status',
   isDuplicate: 'is_duplicate', hasError: 'has_error', isPartialReturn: 'partial_return',
 }
-const INVOICE_SNAKE = new Set(Object.values(INVOICE_CAMEL).concat(['invoice_type', 'external_link', 'transferred_at']))
+const INVOICE_SNAKE = new Set(Object.values(INVOICE_CAMEL).concat(['invoice_type', 'external_link']))
 
 function invoiceToRow(b: Row): Row {
   const row: Row = {}
   for (const [k, v] of Object.entries(b)) if (INVOICE_SNAKE.has(k) && v !== undefined) row[k] = v
   for (const [fe, col] of Object.entries(INVOICE_CAMEL)) if (b[fe] !== undefined) row[col] = b[fe]
-  if (b.sentToAccountant !== undefined) row.transferred_at = b.sentToAccountant ? nowIso() : null
   if (row.supplier_id && !row.supplier_name) row.supplier_name = find('suppliers', String(row.supplier_id))?.name ?? ''
   return row
 }
@@ -1172,7 +1174,9 @@ function paymentToRow(b: Row): Row {
   if (b.ref !== undefined) row.reference = b.ref
   if (b.valueDate !== undefined) row.value_date = b.valueDate || null
   if (b.notes !== undefined) row.notes = b.notes
-  if (b.status !== undefined) row.status = b.status
+  // A payment has no status but "בוטל" (owner, 28.11.2026). Cancel/restore go
+  // through their own routes; anything else written here is "paid".
+  if (b.status !== undefined) row.status = b.status === 'cancelled' ? 'cancelled' : 'paid'
   return row
 }
 
@@ -1288,7 +1292,7 @@ function applyRecordWrite(method: string, path: string, b: Row): Row | null {
   if (method === 'POST' && path === '/payments') {
     const payments = demoTables.payments
     if (!payments || !b.amount || !b.date) return null
-    const row: Row = { id: `pay_${Date.now()}`, status: 'pending', bizbox_exported_at: null, created_at: nowIso(), ...paymentToRow(b) }
+    const row: Row = { id: `pay_${Date.now()}`, status: 'paid', bizbox_exported_at: null, created_at: nowIso(), ...paymentToRow(b) }
     payments.push(row)
     return { id: row.id }
   }

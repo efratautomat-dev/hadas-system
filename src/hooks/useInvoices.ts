@@ -42,8 +42,6 @@ export function useInvoices() {
           createdAt:         r.created_at         ?? '',
           n8nErrorLink:      r.execution_log_url  ?? '',
           decodeQuality:     r.ai_confidence      ?? '',
-          // sentToAccountant derived from transferred_at timestamp
-          sentToAccountant:  r.transferred_at != null,
           isDuplicate:       r.is_duplicate       ?? false,
           hasError:          r.has_error          ?? false,
           awaitingApproval:  r.awaiting_approval  ?? false,

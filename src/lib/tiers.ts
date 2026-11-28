@@ -136,7 +136,6 @@ const ALERT_PAGE: Record<string, string> = {
   supplier_details_review: 'suppliers',
   unmatched_credit_note:   'returns',
   ambiguous_credit_note:   'returns',
-  statement_mismatch:      'reconciliation',
   statement_save_failed:   'reconciliation',
 
   // The ingest-failure family and the unreadable-amount pair. Registered per the

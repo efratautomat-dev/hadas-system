@@ -57,7 +57,8 @@ Path is normalized by stripping `/functions/v1/hadas-api` (or `/hadas-api`) and 
 
 - `invoiceToRow` maps a large field set both ways. snake_case is applied first, then camelCase
   **overrides** it (so an edited frontend value wins over the stale snake_case that rides along).
-- `sentToAccountant: boolean` → `transferred_at` timestamp (or null).
+- ~~`sentToAccountant: boolean` → `transferred_at`~~ — removed 28.11.2026 ("הועבר לרו״ח" dropped);
+  the column is no longer written.
 - **DELETE order:** ① trash Drive file (`driveTrashFile` → sets `trashed:true`, recoverable;
   404 treated as success). **If Drive deletion fails, the whole delete ABORTS** (returns 500,
   nothing else removed). ② best-effort delete alerts whose `payload` references the invoice

@@ -13,7 +13,7 @@ import { vatRateFor, completeAmounts, round2 } from "../_shared/vat.ts";
 // scripts/check-twins.mjs). Reconciling a statement on arrival MUST use the same
 // engine the screen uses, or the server and the screen disagree — which is the
 // exact failure spec/06-RULES.md §9 exists to prevent.
-import { buildLedger, statementDiff, statementVerdict, type ResetLike } from "../_shared/ledgerEngine.ts";
+import { buildLedger, statementDiff, type ResetLike } from "../_shared/ledgerEngine.ts";
 // The line-item text format, byte-locked twin of src/lib/lineItemsFormat.ts.
 // This function WRITES the format; the screens parse it back into a table.
 import { linesToText, parseLines, type ParsedLine } from "../_shared/lineItemsFormat.ts";
@@ -4492,7 +4492,7 @@ async function handleNonInvoice(
     // Storage key carries the message id and the file's content tag, so the path
     // identifies (this email, this file). Without this, a retry of an email whose
     // OTHER file failed filed the statement again — and a mismatching one raised a
-    // second statement_mismatch, keyed on the new row's id. Checked before the
+    // second alert, keyed on the new row's id. Checked before the
     // extraction, so a retry spends no model call on a file already filed.
     const contentTag = await fileFingerprint(ctx.doc.bytes);
     const { data: sameFile, error: sameErr } = await supabase
@@ -4576,13 +4576,14 @@ async function handleNonInvoice(
     // inventing a ₪0 vendor balance and a gap the size of the whole ledger.
     const vendorBalance = extracted?.closing_balance ?? null;
 
-    // ── Reconcile on arrival (01-PRD §7) ──────────────────────────────────────
-    // Only possible when we know BOTH sides: which supplier, and what they say the
-    // balance is. Missing either → today's behaviour, `needs_review` and NO gap
-    // alert (there is nothing to compare, and an alert would be a false positive).
+    // ── Record our figure beside theirs (01-PRD §7) ──────────────────────────
+    // NO verdict and NO alert (owner, 28.11.2026): the statement is checked by
+    // hand. What is kept is the closing balance and the period read off the
+    // document, plus our ledger figure on the filing day as a record. Every
+    // statement is filed `needs_review` — shown as "חדש" until she checks it.
     let ourBalance: number | null = null;
     let diff:       number | null = null;
-    let status = "needs_review";
+    const status = "needs_review";
     let paymentArrangement = false;
     if (supplierId && vendorBalance !== null) {
       const ledger = await computeStatementLedger(supabase, slog, msgId, supplierId);
@@ -4590,19 +4591,6 @@ async function handleNonInvoice(
         ourBalance         = ledger.ourBalance;
         diff               = statementDiff(ourBalance, vendorBalance);
         paymentArrangement = ledger.paymentArrangement;
-        // A supplier marked בהסדר תשלום is the ONE case with no honest verdict.
-        // The flag means "מוחרג ממעקב יתרה" — the owner has deliberately stopped
-        // tracking what this supplier is owed — so we file the TRUE ledger figure
-        // as the arrival record and draw no verdict and no alert. Settled, not
-        // pending: spec/01-PRD.md §7. The reconciliation screen does the same.
-        if (paymentArrangement) {
-          await slog("info",
-            "statement supplier is on a payment arrangement — recording balances, no automatic verdict",
-            { supplierId, ourBalance, vendorBalance, diff }, msgId);
-        } else {
-          // One rule for the whole system — see `statementVerdict` in the engine.
-          status = statementVerdict(ourBalance, vendorBalance) ?? status;
-        }
       }
     }
 
@@ -4641,8 +4629,7 @@ async function handleNonInvoice(
     // Raised only after a successful insert (a failed insert has its own alert and
     // requeues the email). The payload points at the SOURCE EMAIL, not at a row:
     // opening a statement whose fields are all empty tells the owner nothing — the
-    // document itself is what has to be looked at. Mutually exclusive with
-    // `statement_mismatch` below, which requires a known vendorBalance.
+    // document itself is what has to be looked at.
     if (extractError) {
       await insertAlertOnce(supabase, slog, msgId, {
         type:    "statement_extract_failed",
@@ -4661,32 +4648,6 @@ async function handleNonInvoice(
           error:          extractError.slice(0, 300),
         },
       });
-    }
-
-    if (status === "mismatch") {
-      const supplierName =
-        suppliers.find((s) => s.id === supplierId)?.name || extracted?.vendor_name || "ספק לא מזוהה";
-      // dedupKeys=["statementId"] so two statements riding ONE email each raise
-      // their own alert instead of the second being suppressed.
-      await insertAlertOnce(supabase, slog, msgId, {
-        type:    "statement_mismatch",
-        title:   "אי-התאמה בכרטסת",
-        message: `אי-התאמה בכרטסת ${statementMonth} מול ${supplierName}: ` +
-                 `יתרה לפי הספק ${vendorBalance}, היתרה לפי הספרים שלנו ${ourBalance}, הפרש ${diff}.`,
-        payload: {
-          gmailMessageId: msgId,
-          statementId,                       // routing key — opens the statement (Alerts.tsx)
-          supplierId,
-          typedSupplierName: supplierName,
-          vendorBalance, ourBalance, diff,
-          month:          statementMonth,
-          matchMethod,
-          senderEmail:    ctx.from || null,
-          subject:        ctx.subject,
-          messageLink:    ctx.messageLink,
-          storagePath:    storagePath || null,
-        },
-      }, ["statementId"]);
     }
 
     await slog("info", "statement recorded", {

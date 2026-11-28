@@ -7,7 +7,7 @@ import { round2 } from "../_shared/vat.ts";
 // scripts/check-twins.mjs). Reconciling a statement here MUST use the same engine
 // the screen and invoices-ingest use, or this function becomes a FOURTH copy of the
 // balance rule — the exact failure spec/06-RULES.md §9 exists to prevent.
-import { buildLedger, statementDiff, statementVerdict, type ResetLike } from "../_shared/ledgerEngine.ts";
+import { buildLedger, statementDiff, type ResetLike } from "../_shared/ledgerEngine.ts";
 // The line-item text format, byte-locked twin of src/lib/lineItemsFormat.ts — used to
 // put the stored prices back when an employee saves an item list she was shown
 // without them (20261106000000_employee_line_items_mask).
@@ -258,7 +258,7 @@ function invoiceToRow(body: Record<string, unknown>): Record<string, unknown> {
     "message_link", "received_at", "execution_log_url", "ai_confidence",
     "is_duplicate", "has_error", "status", "category",
     "invoice_type", "external_link", "error_reason", "html_content",
-    "ai_missing_fields", "transferred_at", "notes", "partial_return",
+    "ai_missing_fields", "notes", "partial_return",
   ];
   for (const col of SNAKE) {
     if (body[col] !== undefined) row[col] = body[col];
@@ -293,10 +293,8 @@ function invoiceToRow(body: Record<string, unknown>): Record<string, unknown> {
     if (body[fe] !== undefined) row[db] = body[fe];
   }
 
-  // sentToAccountant boolean → transferred_at timestamp
-  if (body.sentToAccountant !== undefined) {
-    row.transferred_at = body.sentToAccountant ? new Date().toISOString() : null;
-  }
+  // `transferred_at` ("הועבר לרו״ח") is no longer written: the owner dropped the
+  // mark on 28.11.2026. The column stays for the history it holds; nothing reads it.
 
   return row;
 }
@@ -316,16 +314,6 @@ async function updateInvoice(req: Request, supabase: SupabaseClient, id: string)
   const body = await req.json();
   const row = invoiceToRow(body);
   if (Object.keys(row).length === 0) return json({ error: "No fields to update" }, 400);
-
-  // "הועבר לרו״ח" is a moment, not a flag. The edit form carries
-  // sentToAccountant:true on EVERY save of a transferred invoice, which re-stamped
-  // transferred_at to now() each time and lost when it actually went. Stamp only on
-  // the transition from not-transferred; clearing (false → null) still applies.
-  if (body.sentToAccountant && row.transferred_at) {
-    const { data: cur } = await supabase.from("invoices")
-      .select("transferred_at").eq("id", id).maybeSingle();
-    if (cur?.transferred_at) delete row.transferred_at;
-  }
 
   // When the invoice DATE changes, re-file the Drive copy into the correct
   // year/month folder using the SAME rules as ingest (../_shared/drive-filing),
@@ -559,7 +547,9 @@ function paymentToRow(body: Record<string, unknown>, supplierId: string | null):
   if (body.ref        !== undefined) row.reference    = body.ref;
   if (body.valueDate  !== undefined) row.value_date   = body.valueDate || null;
   if (body.notes      !== undefined) row.notes        = body.notes;
-  if (body.status     !== undefined) row.status       = body.status;
+  // A payment has no status but "בוטל" (owner, 28.11.2026): paid = the order was
+  // given, even before the value date. Anything but "cancelled" is stored "paid".
+  if (body.status     !== undefined) row.status       = body.status === "cancelled" ? "cancelled" : "paid";
   return row;
 }
 
@@ -588,7 +578,8 @@ async function findTwinPayment(
   const { data } = await supabase.from("payments")
     .select("id, amount, payment_date, value_date, payment_type, reference, status")
     .eq("supplier_id", supplierId)
-    .neq("status", "cancelled");
+    // `.neq` alone drops rows whose status is NULL (SQL three-valued logic).
+    .or("status.is.null,status.neq.cancelled");
   const target = Math.abs(amount);
   return (data ?? []).find(p => {
     const theirs = String(p.value_date ?? p.payment_date ?? "");
@@ -2501,9 +2492,9 @@ async function createStatement(req: Request, supabase: SupabaseClient): Promise<
     .select("id").single();
 
   if (error || !data) return json({ error: error?.message }, 500);
-  // PRD §7: every incoming statement is AUTO-MATCHED against our ledger on arrival —
-  // computes our_balance (opening+Σinvoices−Σnon-cancelled payments), sets matched/
-  // mismatch + diff, and raises the statement_mismatch alert. Never trust a supplied
+  // Records OUR balance on arrival (opening+Σinvoices−Σnon-cancelled payments) and
+  // the difference, as a filing record. No verdict and no alert: the check is the
+  // owner's, by hand (28.11.2026, spec/01-PRD.md §7). Never trust a supplied
   // our_balance (that's how a debit/placeholder figure used to leak through).
   await reconcileStatement(supabase, data.id as string);
   return json({ id: data.id }, 201);
@@ -2675,18 +2666,16 @@ async function computeStatementLedger(
   };
 }
 
-// Auto-match a vendor statement against our ledger. MATCH → status 'matched'.
-// MISMATCH → status 'mismatch' + a statement_mismatch alert (dedup per the alert
-// super-rules). A subsequent match resolves the prior alert.
+// Record our ledger figure beside a vendor statement. It used to draw a verdict
+// (status 'matched' / 'mismatch') and raise a `statement_mismatch` alert; the owner
+// removed the automatic comparison on 28.11.2026 — a statement is checked by hand
+// ("בדקתי · תואם / לא תואם", statement_checks), and its stored status is left alone.
 async function reconcileStatement(supabase: SupabaseClient, id: string): Promise<Response> {
   const { data: st } = await supabase.from("vendor_statements")
-    .select("id, supplier_id, vendor_balance, month, status").eq("id", id).maybeSingle();
+    .select("id, supplier_id, vendor_balance, status").eq("id", id).maybeSingle();
   if (!st) return json({ error: "Statement not found" }, 404);
 
-  // No supplier → nothing to compare against. Same call as invoices-ingest
-  // (`if (supplierId && vendorBalance !== null)`): leave the row at needs_review
-  // rather than filing a verdict against an empty ledger. The old code queried
-  // `supplier_id = null`, got a 0 balance back and confidently wrote 'mismatch'.
+  // No supplier → no ledger of ours to record.
   if (!st.supplier_id) {
     return json({ success: true, status: st.status ?? "needs_review", ourBalance: null,
       vendorBalance: st.vendor_balance == null ? null : Number(st.vendor_balance), diff: null });
@@ -2695,62 +2684,13 @@ async function reconcileStatement(supabase: SupabaseClient, id: string): Promise
   const ledger = await computeStatementLedger(supabase, st.supplier_id as string);
   if (!ledger) return json({ error: "Ledger read failed" }, 500);
 
-  const ourBalance    = ledger.ourBalance;
-
-  // The supplier's balance was never read (ingest stores NULL, never a fabricated
-  // 0 — 20260818000000). Record our side and draw NO verdict: comparing against ₪0
-  // filed a "mismatch" equal to the whole ledger and raised an alert about it.
-  // Same call as ingest (`vendorBalance !== null`) and statementVerdict: the row
-  // is left as it is (needs_review), with no verdict and no alert.
-  if (st.vendor_balance == null) {
-    return json({ success: true, status: st.status ?? "needs_review", ourBalance, vendorBalance: null, diff: null });
-  }
-  const vendorBalance = Number(st.vendor_balance);
-  // One rule for the whole system — `statementVerdict` in the ledger engine, which
-  // rounds to the agora first and allows no tolerance band. It replaced the old
-  // inline `< 0.01` here, which silently passed a real one-agora gap as matched.
-  const diff          = statementDiff(ourBalance, vendorBalance);   // our − vendor
-  const matched       = statementVerdict(ourBalance, vendorBalance) === "matched";
-
-  // A supplier marked בהסדר תשלום is the ONE case with no honest verdict: the flag
-  // means "מוחרג ממעקב יתרה". Record the TRUE ledger figures, draw no verdict, raise
-  // no alert. Settled, not pending: spec/01-PRD.md §7. Same in ingest and on screen.
-  if (ledger.paymentArrangement) {
-    await supabase.from("vendor_statements").update({ our_balance: ourBalance, diff }).eq("id", id);
-    console.warn(
-      `[reconcileStatement] supplier ${st.supplier_id} is on a payment arrangement — ` +
-      `recorded balances, no automatic verdict (our ${ourBalance}, vendor ${vendorBalance}, diff ${diff})`,
-    );
-    return json({ success: true, status: st.status ?? null, ourBalance, vendorBalance, diff, paymentArrangement: true });
-  }
-
-  const status = matched ? "matched" : "mismatch";
-
-  await supabase.from("vendor_statements").update({ our_balance: ourBalance, diff, status }).eq("id", id);
-
-  const openAlert = () => supabase.from("alerts").select("id")
-    .eq("type", "statement_mismatch").eq("payload->>statementId", id).neq("status", "resolved").limit(1);
-
-  if (!matched) {
-    // The name came back with the ledger read above — no second round-trip.
-    const name = ledger.supplierName || "ספק";
-    const { data: existing } = await openAlert();
-    if (!existing?.length) {
-      await supabase.from("alerts").insert({
-        type:    "statement_mismatch",
-        title:   "אי-התאמה בכרטסת",
-        message: `אי-התאמה בכרטסת מול ${name} (${st.month ?? ""}): יתרת הספק ${vendorBalance}, היתרה שלנו ${ourBalance}, הפרש ${diff}`,
-        status:  "unread",
-        payload: { statementId: id, supplierId: st.supplier_id, typedSupplierName: name, vendorBalance, ourBalance, diff, month: st.month },
-      });
-    }
-  } else {
-    await supabase.from("alerts")
-      .update({ status: "resolved", resolved_at: new Date().toISOString() })
-      .eq("type", "statement_mismatch").eq("payload->>statementId", id).neq("status", "resolved");
-  }
-
-  return json({ success: true, status, ourBalance, vendorBalance, diff });
+  const ourBalance = ledger.ourBalance;
+  // The supplier's figure was never read (NULL, never a fabricated 0): there is no
+  // difference to record.
+  const vendorBalance = st.vendor_balance == null ? null : Number(st.vendor_balance);
+  const diff = vendorBalance == null ? null : statementDiff(ourBalance, vendorBalance);   // our − vendor
+  await supabase.from("vendor_statements").update({ our_balance: ourBalance, diff: diff ?? 0 }).eq("id", id);
+  return json({ success: true, status: st.status ?? null, ourBalance, vendorBalance, diff });
 }
 
 // ─── Document re-classification (document_misclassified alert) ─────────────────
@@ -3100,7 +3040,7 @@ async function createPaymentFromAlert(req: Request, supabase: SupabaseClient): P
     value_date:        payload.valueDate ?? null,
     reference:         payload.reference ?? "",
     notes:             payload.notes ?? "",
-    status:            "pending",
+    status:            "paid",
     source:            "email",
     email_received_at: payload.emailReceivedAt ?? null,
     source_message_id: payload.gmailMessageId ?? null,

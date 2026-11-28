@@ -1,6 +1,12 @@
 #!/usr/bin/env node
 // statement-drift-report — WHICH `matched` statements are no longer matched?
 //
+// ⚠️ LEGACY since 28.11.2026: the owner removed the automatic comparison. Nothing
+// writes `matched` any more, and the draft migration
+// 20261128010000_statement_manual_check_only.sql moves the old verdicts to
+// `needs_review` — once it is applied this report finds nothing. Kept for the
+// record; her manual check lives in `statement_checks`.
+//
 // ╔══════════════════════════════════════════════════════════════════════════════╗
 // ║  READ-ONLY. This script never writes. It issues SELECTs and prints a report. ║
 // ║  It changes no status, resolves no alert, updates no balance. The output is  ║

@@ -19,6 +19,9 @@ import { useInvoices } from '../hooks/useInvoices'
 // ─── types ───────────────────────────────────────────────────────────────────
 
 type PaymentType = string
+// A payment has no status but "בוטל" (owner, 28.11.2026): paid = the payment
+// order was given, even before the value date. 'pending' survives only in old
+// stored rows and is read exactly like 'paid'.
 type PaymentStatus = 'paid' | 'pending' | 'cancelled'
 
 interface Payment {
@@ -56,7 +59,6 @@ interface EditForm {
   ref: string
   valueDate: string
   notes: string
-  status: PaymentStatus
 }
 
 interface Toast {
@@ -266,9 +268,12 @@ interface PaymentsProps {
   /** Open this payment's row on arrival — how a collected note in the supplier
    *  notes panel gets back to the payment it was written on. */
   initialPaymentId?: string
+  /** Closing the payment that was opened on arrival goes back to where she came
+   *  from (the supplier's ledger), not to the payments list (28.11 MON-05). */
+  onCloseInitial?: () => void
 }
 
-export default function Payments({ initialSupplier, initialPaymentId }: PaymentsProps = {}) {
+export default function Payments({ initialSupplier, initialPaymentId, onCloseInitial }: PaymentsProps = {}) {
   const isTablet = useIsTablet()
   const isMobile = useIsMobile()
   const { data: serverSuppliers, loading: suppliersLoading } = useSuppliers()
@@ -477,7 +482,8 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
       if (fltSupplier && !p.supplier.toLowerCase().includes(fltSupplier.toLowerCase())) return false
       if (fltType && p.type !== fltType) return false
       if (fltMonth && !p.date.startsWith(fltMonth)) return false
-      if (fltStatus && p.status !== fltStatus) return false
+      if (fltStatus === 'cancelled' && p.status !== 'cancelled') return false
+      if (fltStatus === 'active' && p.status === 'cancelled') return false
       return true
     })
     // Sort by the order/creation date (payment_date), NEWEST on top; blanks last.
@@ -518,10 +524,9 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
     e.preventDefault()
     if (!form.type) return
     // Blank value date defaults to the payment date, so every payment carries
-    // both dates; only an explicit future value date marks it pending.
+    // both dates. A future value date is still a paid payment (28.11.2026).
     const valueDate = form.valueDate || form.date
-    const status: PaymentStatus =
-      daysFromToday(valueDate) > 0 ? 'pending' : 'paid'
+    const status: PaymentStatus = 'paid'
     const payload = {
       supplier_id: '',
       supplier: form.supplier.trim(),
@@ -575,13 +580,18 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
       ref: p.ref,
       valueDate: p.valueDate ?? '',
       notes: p.notes,
-      status: p.status,
     })
   }
 
   function closeEdit() {
     setEditId(null)
     setEditForm(null)
+  }
+  /** Close the open payment; the one she arrived with returns to where she was. */
+  function leaveEdit() {
+    const wasInitial = !!initialPaymentId && editId === initialPaymentId
+    closeEdit()
+    if (wasInitial) onCloseInitial?.()
   }
 
   // Arriving with a payment to open. The rows load asynchronously, so this waits
@@ -614,11 +624,11 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
         supplier: savedForm.supplier.trim(), amount: parseFloat(savedForm.amount),
         type: savedForm.type, date: savedForm.date, ref: savedForm.ref.trim(),
         valueDate: savedForm.valueDate || savedForm.date,
-        notes: savedForm.notes.trim(), status: savedForm.status,
+        notes: savedForm.notes.trim(),
       })
       // Closed only once it is saved — closing first threw away what she typed
       // whenever the write failed.
-      closeEdit()
+      leaveEdit()
       showToast('💾 תשלום עודכן בהצלחה')
     } catch (err) {
       showToast(`❌ התשלום לא עודכן: ${err instanceof Error ? err.message : String(err)}`, 'error')
@@ -656,10 +666,8 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
   async function handleRestore(id: string) {
     const p = payments.find((x) => x.id === id)
     if (!p) return
-    const status: PaymentStatus =
-      p.valueDate && daysFromToday(p.valueDate) > 0 ? 'pending' : 'paid'
     try {
-      await updatePaymentApi(id, { status })
+      await updatePaymentApi(id, { status: 'paid' })
       showToast('↩️ תשלום שוחזר')
     } catch (err) {
       showToast(`❌ התשלום לא שוחזר: ${err instanceof Error ? err.message : String(err)}`, 'error')
@@ -1159,7 +1167,7 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
 
               {/* Status */}
               <div className="flex flex-col gap-1" style={{ flex: '1 1 120px' }}>
-                <label style={labelStyle}>סטטוס</label>
+                <label style={labelStyle}>הצגה</label>
                 <select
                   style={{ ...inputStyle, minHeight: isTablet ? '44px' : '38px' }}
                   value={fltStatus}
@@ -1168,8 +1176,7 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
                   onBlur={(e) => (e.target.style.borderColor = '#E2E4E9')}
                 >
                   <option value="">הכל</option>
-                  <option value="paid">שולם</option>
-                  <option value="pending">ממתין</option>
+                  <option value="active">בלי מבוטלים</option>
                   <option value="cancelled">בוטל</option>
                 </select>
               </div>
@@ -1525,7 +1532,7 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-6"
           style={{ background: 'rgba(0,0,0,0.4)', backdropFilter: 'blur(3px)' }}
-          onClick={closeEdit}
+          onClick={leaveEdit}
         >
           <div
             className="bg-white rounded-2xl shadow-2xl w-full overflow-hidden"
@@ -1540,7 +1547,7 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
               <button
                 className="rounded-xl flex items-center justify-center text-gray-400 transition-colors"
                 style={{ background: '#F3F4F6', width: '40px', height: '40px' }}
-                onClick={closeEdit}
+                onClick={leaveEdit}
                 onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.color = '#1F2937')}
                 onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.color = '')}
               >
@@ -1627,22 +1634,6 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
                     onBlur={(e) => (e.target.style.borderColor = '#E2E4E9')}
                   />
                 </div>
-                <div>
-                  <label style={labelStyle}>סטטוס</label>
-                  <select
-                    style={inputStyle}
-                    value={editForm.status}
-                    onChange={(e) =>
-                      setEditForm((f) => f && { ...f, status: e.target.value as PaymentStatus })
-                    }
-                    onFocus={(e) => (e.target.style.borderColor = 'var(--brand-primary-dark)')}
-                    onBlur={(e) => (e.target.style.borderColor = '#E2E4E9')}
-                  >
-                    <option value="paid">✅ שולם</option>
-                    <option value="pending">⏳ ממתין</option>
-                    <option value="cancelled">🚫 בוטל</option>
-                  </select>
-                </div>
                 <div style={{ gridColumn: '1 / -1' }}>
                   <label style={labelStyle}>הערות</label>
                   <input
@@ -1663,7 +1654,7 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
                 <Button type="submit" variant="primary" disabled={editSaving}>
                   💾 שמור שינויים
                 </Button>
-                <Button type="button" variant="outline" onClick={closeEdit}>
+                <Button type="button" variant="outline" onClick={leaveEdit}>
                   ביטול
                 </Button>
                 <Button

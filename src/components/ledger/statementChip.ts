@@ -15,6 +15,7 @@ export function statementChipView(state: StatementState): { label: string; style
     case 'match':    return { label: 'תואם', style: GREEN }
     case 'mismatch': return { label: 'לא תואם', style: ORANGE }
     case 'stale':    return { label: `לא תואם · ${state.newRows.length} ${state.newRows.length === 1 ? 'תנועה חדשה' : 'תנועות חדשות'}`, style: ORANGE }
-    default:         return { label: 'לא נבדק', style: GRAY }
+    // "חדש", not "לא נבדק" (owner, 28.11.2026).
+    default:         return { label: 'חדש', style: GRAY }
   }
 }

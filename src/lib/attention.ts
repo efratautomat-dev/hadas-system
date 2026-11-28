@@ -39,10 +39,10 @@ export type AttentionTarget =
   | { kind: 'payment';   id: string }
   | { kind: 'statement'; id: string }
   | { kind: 'alert';     alert: Alert }
-  /** The approval queue. Deliberately the alerts screen, not the invoice: a
-   *  rejection there deletes the invoice and its copies, so it is decided where
-   *  the second confirmation lives. */
-  | { kind: 'approvals' }
+  /** The approval decision for ONE invoice: its popup (document + figures,
+   *  rejection behind a second confirmation). It used to be the whole alerts
+   *  list, and the owner landed nowhere near the invoice (28.11 DOC-03). */
+  | { kind: 'approvals'; invoiceId: string }
 
 export interface AttentionChip {
   key:    string
@@ -89,7 +89,6 @@ const W = {
 const COVERED_ALERT_TYPES = new Set([
   'invoice_approval_required',
   'invoice_duplicate', 'duplicate_invoice',
-  'statement_mismatch',
 ])
 
 export interface AttentionInput {
@@ -141,7 +140,7 @@ export function buildAttention(input: AttentionInput): {
       add(inv.supplierId, inv.supplier, {
         key: `approve:${inv.id}`, tone: 'red', weight: W.approval,
         label: `נדרש אישור · ${ils(inv.amount)}`,
-        target: { kind: 'approvals' },
+        target: { kind: 'approvals', invoiceId: inv.id },
       })
     }
     if (inv.isDuplicate) {
@@ -202,7 +201,9 @@ export function buildAttention(input: AttentionInput): {
   // ── Payments due this week (today and tomorrow have their own block) ────────
   if (scope.payments) {
     for (const p of payments) {
-      if (p.status !== 'pending' || !p.valueDate) continue
+      // No payment status but "בוטל" (28.11.2026) — the value date alone says
+      // when the money leaves.
+      if (p.status === 'cancelled' || !p.valueDate) continue
       const d = daysBetween(today, p.valueDate)
       if (d === null || d < 2 || d > 7) continue
       add(p.supplier_id, p.supplier, {
@@ -214,22 +215,17 @@ export function buildAttention(input: AttentionInput): {
   }
 
   // ── Statements ─────────────────────────────────────────────────────────────
+  // Only a statement nobody could assign. There is no automatic "פער בכרטסת"
+  // chip any more (owner, 28.11.2026): the check is hers, by hand, and a statement
+  // with new movements since her check is the home tile's "כרטסות עם תנועות חדשות".
   if (scope.statements) {
     for (const s of statements) {
-      if (s.status !== 'mismatch' && s.status !== 'needs_review') continue
-      if (!s.supplier_id) {
-        unassigned.push({
-          key: `stmt:${s.id}`,
-          title: 'כרטסת שהגיעה בלי ספק',
-          meta: `נקלטה ${shortDate(s.uploaded_at)} · לא זוהה ספק על המסמך`,
-          action: 'שייכי ←',
-          target: { kind: 'statement', id: s.id },
-        })
-        continue
-      }
-      add(s.supplier_id, s.supplier_name, {
-        key: `stmt:${s.id}`, tone: 'red', weight: W.mismatch,
-        label: s.diff ? `פער בכרטסת · ${ils(s.diff)}` : 'כרטסת לא תואמת',
+      if (s.supplier_id) continue
+      unassigned.push({
+        key: `stmt:${s.id}`,
+        title: 'כרטסת שהגיעה בלי ספק',
+        meta: `נקלטה ${shortDate(s.uploaded_at)} · לא זוהה ספק על המסמך`,
+        action: 'שייכי ←',
         target: { kind: 'statement', id: s.id },
       })
     }
@@ -270,18 +266,20 @@ export function buildAttention(input: AttentionInput): {
 
 export interface DueLine {
   payment: Payment
-  /** Negative = past its value date and still pending. */
+  /** 0 = today, 1 = tomorrow. */
   days: number
 }
 
-/** Pending payments whose money leaves today or tomorrow — or already should
- *  have. Overdue ones are the most urgent of all, so they are not filtered out. */
+/** Payments whose money leaves today or tomorrow. A payment has no "pending"
+ *  state (owner, 28.11.2026: paid = the order was given), so a value date that
+ *  has passed is simply money that left — not an overdue line. Email payments
+ *  used to sit `pending` forever and showed here as overdue for ever. */
 export function dueSoon(payments: Payment[], today: string): DueLine[] {
   const out: DueLine[] = []
   for (const p of payments) {
-    if (p.status !== 'pending' || !p.valueDate) continue
+    if (p.status === 'cancelled' || !p.valueDate) continue
     const d = daysBetween(today, p.valueDate)
-    if (d === null || d > 1) continue
+    if (d === null || d < 0 || d > 1) continue
     out.push({ payment: p, days: d })
   }
   return out.sort((a, b) => a.days - b.days)

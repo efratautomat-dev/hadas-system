@@ -43,7 +43,6 @@ export const ALERT_SETTING_GROUPS: AlertSettingGroup[] = [
     { types: ['invoice_duplicate', 'duplicate_invoice'], label: 'כפילות חשבונית', desc: 'הגיעה חשבונית עם מספר שכבר קיים אצל אותו ספק.' },
     { types: ['delivery_note_duplicate'], label: 'תעודת משלוח כפולה', desc: 'הגיעה תעודה עם מספר שכבר קיים אצל אותו ספק.' },
     { types: ['return_amount_mismatch'], label: 'פער בהחזר', desc: 'הזיכוי שהגיע לא תואם לסכום החזרה שנרשמה.' },
-    { types: ['statement_mismatch'], label: 'אי-התאמת כרטסת', desc: 'היתרה בכרטסת של הספק שונה מהיתרה אצלנו.' },
     { types: ['statement_extract_failed', 'statement_ingest_failed'], label: 'פענוח כרטסת נכשל', desc: 'כרטסת שהמערכת לא הצליחה לקרוא.' },
     { types: ['delivery_note_ingest_failed'], label: 'פענוח תעודת משלוח נכשל', desc: 'תעודה שהמערכת לא הצליחה לקרוא.' },
     { types: ['return_ingest_failed'], label: 'פענוח זיכוי / חזרה נכשל', desc: 'מסמך זיכוי שהמערכת לא הצליחה לקרוא.' },

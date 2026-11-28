@@ -90,6 +90,8 @@ export interface HomeProps {
   onOpenStatement:                (id: string) => void
   onOpenDeliveryNote:             (id: string) => void
   onOpenPayment:                  (id: string) => void
+  /** The approval popup of one alert (alerts screen, popup open). */
+  onOpenApproval?:                (alertId: string) => void
   onCreateSupplierFromAlert?:     (alert: Alert) => void
   /** A note's or a task's way back to its record. */
   onNavigate:                     (intent: NoteOpenIntent) => void
@@ -213,7 +215,14 @@ export default function Home(props: HomeProps) {
       case 'delivery':  return onOpenDeliveryNote(t.id)
       case 'payment':   return onOpenPayment(t.id)
       case 'statement': return onOpenStatement(t.id)
-      case 'approvals': return onPageChange('alerts')
+      case 'approvals': {
+        // The invoice's own approval alert -> its popup. No open alert (already
+        // decided elsewhere, or an older invoice) -> the invoice itself.
+        const a = alerts.find(x => x.type === 'invoice_approval_required' && x.status !== 'resolved' &&
+          [x.payload?.invoiceId, x.payload?.existingInvoiceId, x.relatedId].includes(t.invoiceId))
+        if (a && props.onOpenApproval) return props.onOpenApproval(a.id)
+        return onOpenInvoice(t.invoiceId)
+      }
       case 'alert':
         if (t.alert.status === 'new') onMarkRead?.(t.alert.id)
         return resolveAlertDestination(t.alert, { ...props, onOpenDeliveryNote, onOpenStatement })
@@ -293,8 +302,8 @@ export default function Home(props: HomeProps) {
                 >
                   <span className="font-bold">{p.supplier}</span>
                   <span className="font-bold" style={{ fontVariantNumeric: 'tabular-nums' }}>{ils(p.amount)}</span>
-                  <span className="text-xs" style={{ color: days < 0 ? '#4B5563' : '#9CA3AF', fontWeight: days < 0 ? 700 : 400 }}>
-                    {p.type || 'תשלום'} · {days < 0 ? `תאריך הערך עבר — ${shortDate(p.valueDate)}` : days === 0 ? 'תאריך ערך היום' : `תאריך ערך מחר, ${shortDate(p.valueDate)}`}
+                  <span className="text-xs" style={{ color: '#9CA3AF' }}>
+                    {p.type || 'תשלום'} · {days === 0 ? 'תאריך ערך היום' : `תאריך ערך מחר, ${shortDate(p.valueDate)}`}
                   </span>
                   <span className="mr-auto text-xs font-bold" style={{ color: 'var(--brand-primary)' }}>פתחי את התשלום ←</span>
                 </div>

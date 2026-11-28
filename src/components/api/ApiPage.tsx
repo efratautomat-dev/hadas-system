@@ -138,7 +138,7 @@ function Playground({ ep, ctx }: { ep: ApiEndpoint; ctx: ExampleCtx }) {
       {ep.method === 'GET' && (
         <label className="block">
           <span className="block text-gray-600 font-bold" style={{ fontSize: '12px', marginBottom: '3px' }}>סינון (אחרי ה-?)</span>
-          <input dir="ltr" value={query} onChange={e => setQuery(e.target.value)} style={input} placeholder="supplierId=..." />
+          <input dir="ltr" value={query} onChange={e => setQuery(e.target.value)} style={input} placeholder={ep.query?.[0] ? `${ep.query[0].name}=...` : ''} />
         </label>
       )}
       {ep.method !== 'GET' && (

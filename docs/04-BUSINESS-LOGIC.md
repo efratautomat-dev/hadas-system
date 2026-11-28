@@ -9,16 +9,17 @@
 
 ## A. Invoices
 
-### A1. Invoice status is **derived live, never read from the stored column**
-`src/components/Invoices.tsx` (status derivation). Priority order:
-1. If `sentToAccountant` (i.e. `transferred_at` is set) → `הועבר לרו״ח` ("sent to accountant", green).
-2. Else if **any unresolved alert** (`status !== 'resolved'`) references this invoice (by id or
-   `gmailMessageId`) → `בבדיקה` ("under review", blue).
-3. Else → `ממתין` ("waiting", amber).
+### A1. An invoice has **no status** — only marks (owner, 28.11.2026)
+The derived trio (`הועבר לרו״ח` → `בבדיקה` → `ממתין`, `lib/invoiceStatus.ts`) and the
+"הועבר לרו״ח" checkbox were removed. What an invoice shows:
+- **Paid**, from `invoice_payments` via `PaidMark` / `paidState`: `שולם` (`אוטומטי` when the
+  weekly run closed it), `לא סומנה`, `לפני תחילת המעקב`.
+- **Flags:** `ממתינה לאישור` (approval gate), `כפילות`, `שגיאה`, `בהסדר` (supplier on a payment
+  arrangement), `נבדק` (low-confidence row confirmed — the one value still written to the
+  stored `status` column).
 
-The stored `status` column is considered unreliable (it drifts), so the UI ignores it for the
-badge. Alert↔invoice matching checks `gmailMessageId` and several payload id fields
-(`invoiceId`, `existingInvoiceId`, `duplicateInvoiceId`, `relatedId`).
+`transferred_at` is no longer written by the UI or `hadas-api`; the column keeps its history.
+The stored `status` column is otherwise ignored for display.
 
 ### A2. VAT auto-calculation — rate by invoice date (18 % since 1.1.2025)
 `src/lib/vat.ts` (frontend) and `supabase/functions/_shared/vat.ts` (Deno copy — must be kept

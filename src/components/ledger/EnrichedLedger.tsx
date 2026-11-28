@@ -1,5 +1,5 @@
-import { Fragment, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
-import { Check, ChevronDown, ChevronLeft, LayoutGrid, List, Printer, RotateCcw } from 'lucide-react'
+import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { Check, ChevronDown, ChevronLeft, LayoutGrid, List, Printer, RotateCcw, X } from 'lucide-react'
 import { useNarrow } from '../useNarrow'
 import type { LedgerRow } from '../../lib/supplierLedger'
 import type { OpenLedgerRow } from '../../lib/ledgerOpen'
@@ -19,6 +19,8 @@ import { useLedgerExtras } from './useLedgerExtras'
 import { RecordNotesThread } from '../shared/RecordNotesThread'
 import { WorkMode, WorkModeButton } from '../shared/WorkMode'
 import { DateField } from '../ui/form'
+import { DocumentBody } from '../PdfPreviewModal'
+import { supabase } from '../../lib/supabase'
 import { isoToDisplay } from '../../lib/dates'
 import { printSupplierLedger, type SupplierLedgerPrintRow } from '../../utils/pdf/supplierLedgerPdf'
 import {
@@ -56,6 +58,18 @@ const KIND_STYLE: Record<TimelineKind, { bg: string; fg: string }> = {
 }
 
 type LedgerView = 'table' | 'cards'
+
+// ── Back from a document lands on the SAME ledger (owner, 28.11 MON-05) ─────
+// The tab already came back; the order, the chips, the range, the open row and
+// the scroll did not — the component remounts. What she was looking at is kept
+// here when a row opens its document, and taken (once) when the ledger mounts
+// again for that supplier. Module memory, not storage: it is a trip, not a
+// preference.
+interface LedgerPlace {
+  sort: TimelineSort; filters: TimelineFilter[]; from: string; to: string
+  expanded: string | null; scrollY: number
+}
+const placeBySupplier = new Map<string, LedgerPlace>()
 const VIEW_KEY = 'hadas.ledgerView'
 // A per-viewer convenience: private windows and blocked storage simply fall back.
 const readView = (): LedgerView | null => {
@@ -118,11 +132,16 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
   const { marked, toggle, error: marksError } = useLedgerMarks(supplier.id)
   const { returnExtras, generalNotes } = useLedgerExtras(supplier.id)
 
-  const [filters, setFilters] = useState<Set<TimelineFilter>>(new Set())
-  const [sort, setSort] = useState<TimelineSort>('activity')
-  const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
-  const [expanded, setExpanded] = useState<string | null>(null)
+  const [place] = useState<LedgerPlace | undefined>(() => {
+    const p = placeBySupplier.get(supplier.id)
+    placeBySupplier.delete(supplier.id)
+    return p
+  })
+  const [filters, setFilters] = useState<Set<TimelineFilter>>(() => new Set(place?.filters ?? []))
+  const [sort, setSort] = useState<TimelineSort>(place?.sort ?? 'activity')
+  const [from, setFrom] = useState(place?.from ?? '')
+  const [to, setTo] = useState(place?.to ?? '')
+  const [expanded, setExpanded] = useState<string | null>(place?.expanded ?? null)
   // A delivery note linked since she last opened it carries a dot here too
   // (owner, 28.11). `false`: this screen never seeds the seen-store — the
   // supplier's tabs and the notes page do, once the link table is read.
@@ -132,9 +151,23 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
     setExpanded(isOpen ? null : r.key)
   }
   const [workMode, setWorkMode] = useState(false)
+  // Work mode exists for comparing: a document opened from it shows BESIDE the
+  // ledger, and work mode stays on (owner, 28.11 MON-05).
+  const [side, setSide] = useState<(typeof all)[number] | null>(null)
+  const closeWorkMode = () => { setWorkMode(false); setSide(null) }
+  useEffect(() => {
+    if (!place?.scrollY) return
+    // After the rows have laid out — twice, since the card's data may land a beat later.
+    const y = place.scrollY
+    const t1 = window.setTimeout(() => window.scrollTo(0, y), 60)
+    const t2 = window.setTimeout(() => window.scrollTo(0, y), 400)
+    return () => { window.clearTimeout(t1); window.clearTimeout(t2) }
+  }, [place])
   // Table or cards (her request 09.11). The choice is per viewer and remembered;
   // until she picks, a phone gets cards and anything wider the table.
   const narrow = useNarrow(700)
+  // Side by side needs width; below it the document sits under the ledger.
+  const splitNarrow = useNarrow(900)
   const [view, setViewState] = useState<LedgerView>(() => readView() ?? (narrow ? 'cards' : 'table'))
   const setView = (v: LedgerView) => { setViewState(v); writeView(v) }
 
@@ -181,8 +214,10 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
       case 'intent':    return !!onNavigate
     }
   }
-  const openTarget = (o: TimelineOpen) => {
-    setWorkMode(false)
+  const openTarget = (o: TimelineOpen, r?: (typeof all)[number]) => {
+    if (workMode && r && o.kind !== 'intent') { setSide(r); return }
+    closeWorkMode()
+    placeBySupplier.set(supplier.id, { sort, filters: [...filters], from, to, expanded, scrollY: window.scrollY })
     switch (o.kind) {
       case 'ledger':    return onOpenRow?.({ type: o.type, id: o.id })
       case 'delivery':  return onOpenDelivery?.(o.id)
@@ -300,9 +335,9 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
             {r.extra.map(x => <Fragment key={x}><dt className="text-gray-400">מצב</dt><dd className="text-gray-600 m-0">{x}</dd></Fragment>)}
           </dl>
           {r.open && canOpen(r.open) && (
-            <button type="button" onClick={() => openTarget(r.open!)}
+            <button type="button" onClick={() => openTarget(r.open!, r)}
               style={{ ...btnStyle, color: 'var(--brand-primary)', borderColor: 'var(--brand-primary)' }}>
-              פתיחת המסמך ←
+              {workMode && r.open.kind !== 'intent' ? 'הצגה לצד הכרטסת ←' : 'פתיחת המסמך ←'}
             </button>
           )}
         </div>
@@ -369,7 +404,11 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
                     {debit !== '' && debit !== '—' && <span><span className="text-gray-400" style={{ fontSize: '11.5px' }}>חובה </span><span className="font-semibold" style={{ color: '#A16207' }}>{debit}</span></span>}
                     {credit !== '' && credit !== '—' && <span><span className="text-gray-400" style={{ fontSize: '11.5px' }}>זכות </span><span className="font-semibold" style={{ color: '#166534' }}>{credit}</span></span>}
                     {showBalance
-                      ? (m && <span><span className="text-gray-400" style={{ fontSize: '11.5px' }}>יתרה </span><b className="text-gray-800">{formatILS(m.balance)}</b></span>)
+                      ? (m && (
+                        <span className="rounded-lg" style={{ background: 'var(--brand-active-bg)', padding: '2px 8px', marginInlineStart: 'auto' }}>
+                          <span className="text-gray-500" style={{ fontSize: '11.5px' }}>יתרה אחרי השורה </span>
+                          <b style={{ color: 'var(--brand-primary)' }}>{formatILS(m.balance)}</b>
+                        </span>))
                       : <span className="text-gray-400" style={{ fontSize: '12px' }}>פעילות אחרונה {stamp(r.lastActivityAt)}</span>}
                   </div>
                 </div>
@@ -411,10 +450,13 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
           <DateField value={to} onChange={e => setTo(e.target.value)} style={dateStyle} />
         </label>
         {ranged && <button type="button" onClick={() => { setFrom(''); setTo('') }} style={btnStyle}>כל התקופה</button>}
-        <div role="radiogroup" aria-label="סדר" className="inline-flex rounded-xl overflow-hidden" style={{ border: '1px solid #D1D5DB' }}>
-          {([['activity', 'פעילות אחרונה'], ['execution', 'תאריך ביצוע + יתרה']] as const).map(([k, label]) => (
+        <div role="radiogroup" aria-label="סדר השורות" className="inline-flex rounded-xl overflow-hidden" style={{ border: '1px solid #D1D5DB' }}>
+          {([
+            ['activity', 'פעילות אחרונה', 'מה שנכנס למערכת או קיבל הערה לאחרונה — למעלה'],
+            ['execution', 'תאריך ביצוע + יתרה', 'סדר כרטסת רגיל: לפי תאריך המסמך, עם היתרה המצטברת בכל שורה כספית'],
+          ] as const).map(([k, label, tip]) => (
             <button
-              key={k} type="button" role="radio" aria-checked={sort === k} onClick={() => setSort(k)}
+              key={k} type="button" role="radio" aria-checked={sort === k} onClick={() => setSort(k)} title={tip}
               style={{
                 minHeight: '44px', padding: '0 14px', fontSize: '13.5px', fontWeight: 700, fontFamily: 'inherit', cursor: 'pointer',
                 border: 'none', background: sort === k ? 'var(--brand-primary)' : 'white', color: sort === k ? 'white' : '#4B5563',
@@ -439,8 +481,18 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
             <Printer className="w-4 h-4" /> הדפסת כרטסת
           </button>
           {!inOverlay && <WorkModeButton onClick={() => setWorkMode(true)} />}
+          {inOverlay && side && (
+            <button type="button" onClick={() => setSide(null)} style={btnStyle}>סגירת המסמך שבצד</button>
+          )}
         </div>
       </div>
+
+      {/* What the chosen order means, in words (NEW-01: "את 4 לא הבנתי מה ואיך לעשות"). */}
+      <p className="px-5 py-2 border-b text-right" style={{ borderColor: '#E2E4E9', fontSize: '12.5px', color: '#6B7280', margin: 0, background: '#FAFAFB' }}>
+        {sort === 'execution'
+          ? <>מסודר לפי <b>תאריך הביצוע</b> (החדש למעלה), ובכל שורה כספית — <b>היתרה אחריה</b>.</>
+          : <>מסודר לפי <b>מה שנכנס למערכת או קיבל הערה לאחרונה</b>. ליתרה מצטברת בכל שורה — בחרי &quot;תאריך ביצוע + יתרה&quot;.</>}
+      </p>
 
       {/* ── Chips ── */}
       <div className="px-5 py-2.5 border-b flex flex-wrap gap-2 items-center" style={{ borderColor: '#E2E4E9' }}>
@@ -585,10 +637,102 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
       {workMode
         ? <div className="bg-white rounded-2xl border text-center text-gray-400 py-10" style={{ borderColor: '#E2E4E9', fontSize: '14px' }}>הכרטסת פתוחה במצב עבודה</div>
         : body(false)}
-      <WorkMode open={workMode} onClose={() => setWorkMode(false)} title={`כרטסת · ${supplier.name}`}>
-        {body(true)}
+      <WorkMode open={workMode} onClose={closeWorkMode} title={`כרטסת · ${supplier.name}`}>
+        <div style={{ display: 'flex', flexDirection: splitNarrow ? 'column' : 'row', height: '100%', minHeight: 0 }}>
+          <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: 'auto' }}>{body(true)}</div>
+          {side && (
+            <SideDocument
+              row={side}
+              narrow={splitNarrow}
+              invoices={invoices} deliveries={deliveries} statements={statements}
+              onClose={() => setSide(null)}
+              onOpenFull={side.open ? () => { const o = side.open!; setSide(null); openTarget(o) } : undefined}
+            />
+          )}
+        </div>
       </WorkMode>
     </>
+  )
+}
+
+// ── The document beside the ledger, in work mode ─────────────────────────────
+// Invoices, credit notes, delivery notes and statements carry a file; a payment
+// has none, so its details are what shows. "פתיחה במסך מלא" leaves work mode for
+// the record's own page, the way the button always did outside work mode.
+type SideRow = ReturnType<typeof buildSupplierTimeline>[number]
+function SideDocument({ row, narrow, invoices, deliveries, statements, onClose, onOpenFull }: {
+  row: SideRow; narrow: boolean
+  invoices: Invoice[]; deliveries: DeliveryNote[]; statements: VendorStatement[]
+  onClose: () => void; onOpenFull?: () => void
+}) {
+  const o = row.open
+  const src = useMemo<{ path: string; drive: string }>(() => {
+    if (!o) return { path: '', drive: '' }
+    if (o.kind === 'ledger') {
+      const inv = invoices.find(i => i.id === o.id)
+      return { path: (inv?.storage_url ?? '').trim(), drive: (inv?.driveFileLink ?? '').trim() }
+    }
+    if (o.kind === 'delivery') {
+      const n = deliveries.find(d => d.id === o.id)
+      return { path: (n?.storageUrl ?? '').trim(), drive: (n?.driveFileLink ?? '').trim() }
+    }
+    if (o.kind === 'statement') {
+      const st = statements.find(x => x.id === o.id)
+      return { path: (st?.storage_url ?? '').trim(), drive: (st?.drive_file_link ?? '').trim() }
+    }
+    return { path: '', drive: '' }
+  }, [o, invoices, deliveries, statements])
+  const [url, setUrl] = useState<string | null>(null)
+  const [state, setState] = useState<'loading' | 'ready' | 'none'>('loading')
+  useEffect(() => {
+    let live = true
+    const done = (u: string | null) => { if (live) { setUrl(u); setState(u ? 'ready' : 'none') } }
+    ;(async () => {
+      if (src.path) {
+        if (/^https?:\/\//i.test(src.path)) return done(src.path)
+        const { data } = await supabase.storage.from('documents').createSignedUrl(src.path, 3600)
+        if (data?.signedUrl) return done(data.signedUrl)
+      }
+      done(src.drive || null)
+    })()
+    return () => { live = false }
+  }, [src])
+  return (
+    <aside dir="rtl" className="flex flex-col bg-white"
+      style={narrow
+        ? { height: '60vh', borderTop: '2px solid var(--brand-primary)' }
+        : { width: 'min(42%, 680px)', borderInlineStart: '2px solid var(--brand-primary)', minHeight: 0 }}>
+      <div className="flex items-center gap-2 flex-wrap px-4 py-2.5 border-b" style={{ borderColor: '#E2E4E9', background: '#FAFAFB' }}>
+        <span className="rounded-md font-bold" style={{ fontSize: '11.5px', padding: '3px 8px', background: KIND_STYLE[row.kind].bg, color: KIND_STYLE[row.kind].fg }}>{row.typeLabel}</span>
+        <b className="text-gray-800 truncate" style={{ fontSize: '14px', minWidth: 0, flex: '1 1 120px' }}>{row.title || '—'}</b>
+        {onOpenFull && (
+          <button type="button" onClick={onOpenFull} style={{ ...btnStyle, minHeight: '36px', color: 'var(--brand-primary)', borderColor: 'var(--brand-primary)' }}>
+            פתיחה במסך מלא ←
+          </button>
+        )}
+        <button type="button" onClick={onClose} title="סגירת המסמך שבצד" aria-label="סגירת המסמך שבצד"
+          style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#6B7280', minWidth: 40, minHeight: 40 }}>
+          <X className="w-5 h-5" style={{ margin: '0 auto' }} />
+        </button>
+      </div>
+      {row.details.length > 0 && (
+        <dl className="grid gap-x-4 gap-y-1 px-4 py-2 border-b m-0" style={{ gridTemplateColumns: 'auto 1fr', fontSize: '13px', borderColor: '#EEEEF2' }}>
+          {row.details.map(([k, v]) => (
+            <Fragment key={k}>
+              <dt className="text-gray-400">{k}</dt>
+              <dd className="text-gray-700 m-0">{v}</dd>
+            </Fragment>
+          ))}
+        </dl>
+      )}
+      <div className="flex-1 flex" style={{ minHeight: 0, background: '#F3F4F6' }}>
+        {state === 'ready' && url
+          ? <DocumentBody url={url} />
+          : <div className="m-auto text-gray-400" style={{ fontSize: '14px', padding: '24px', textAlign: 'center' }}>
+              {state === 'loading' ? 'טוען את המסמך…' : 'אין מסמך מצורף לשורה הזו'}
+            </div>}
+      </div>
+    </aside>
   )
 }
 

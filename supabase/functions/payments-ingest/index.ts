@@ -692,7 +692,8 @@ async function ingestPayments(
         value_date:        parsed.valueDate,
         reference:         parsed.reference,
         notes:             parsed.notes,
-        status:            "pending",
+        // No payment status but "בוטל" (28.11.2026): a payment order is paid.
+        status:            "paid",
         source:            "email",
         email_received_at: emailTs,
         source_message_id: msgId,

@@ -118,6 +118,8 @@ interface NavEntry {
    *  there returns to the same tab and list (17.11). */
   settingsTab?: string
   matchingTab?: string
+  /** Land on the alerts screen with THIS approval alert's popup open (DOC-03). */
+  approvalAlertId?: string
 }
 
 interface AlertPrefillState {
@@ -377,6 +379,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
       onOpenStatement={(id)              => pushNav({ page: 'reconciliation', statementViewId: id })}
       onOpenDeliveryNote={(id)           => pushNav({ page: 'delivery-notes', deliverySelectedId: id })}
       onOpenPayment={(id)                => pushNav({ page: 'payments',  paymentOpenId:      id   })}
+      onOpenApproval={(alertId)          => pushNav({ page: 'alerts',    approvalAlertId:    alertId })}
       onCreateSupplierFromAlert={handleCreateSupplierFromAlert}
       onNavigate={handleOpenNoteRecord}
     />
@@ -395,7 +398,10 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     if (activePage === 'alerts' && countOnly) return <AlertsCountOnly count={newAlertsCount} />
     if (activePage === 'alerts')         return (
       <Alerts
+        key={currentNav.approvalAlertId ?? 'alerts'}
         alerts={alerts}
+        initialApprovalAlertId={currentNav.approvalAlertId ?? null}
+        onApprovalDone={goBack}
         onMarkRead={handleMarkRead}
         onMarkResolved={handleMarkResolved}
         onDelete={handleDeleteAlert}
@@ -452,7 +458,6 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
       <Invoices
         key="invoices"
         initialPayFilter={currentNav.listFilter === 'unpaid' ? 'unpaid' : null}
-        alerts={alerts}
         controlledSelectedId={currentNav.invoiceSelectedId ?? null}
         initialDuplicateInvoiceId={currentNav.invoiceDuplicateId ?? null}
         onOpenInvoice={(id) => pushNav({ page: 'invoices', invoiceSelectedId: id })}
@@ -467,7 +472,6 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
       <Invoices
         key="invoices-dup"
         initialFilter="כפילויות"
-        alerts={alerts}
         controlledSelectedId={currentNav.invoiceSelectedId ?? null}
         onOpenInvoice={(id) => pushNav({ page: 'invoices-duplicates', invoiceSelectedId: id })}
         onCloseInvoice={goBack}
@@ -481,6 +485,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
       <Payments
         initialSupplier={currentNav.paymentsSupplierFilter}
         initialPaymentId={currentNav.paymentOpenId}
+        onCloseInitial={currentNav.paymentOpenId ? goBack : undefined}
       />
     )
     // D24 — one area, one chain. `DeliveryNotes` used to be stacked UNDER the new
@@ -508,7 +513,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
         onCloseInitial={currentNav.deliverySelectedId ? goBack : undefined}
       />
     )
-    if (activePage === 'reconciliation') return <StatementReconciliation initialStatementId={currentNav.statementViewId ?? null} onOpenRow={openLedgerRow} />
+    if (activePage === 'reconciliation') return <StatementReconciliation initialStatementId={currentNav.statementViewId ?? null} onOpenRow={openLedgerRow} onCloseInitial={currentNav.statementViewId ? goBack : undefined} />
     if (activePage === 'returns')        return <Returns initialEditId={currentNav.returnsEditId} />
     if (activePage === 'capture')        return (
       // ── "קח אותי למסמך" ────────────────────────────────────────────────

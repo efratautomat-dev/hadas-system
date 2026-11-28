@@ -104,6 +104,22 @@ const DEMO_INVOICE_NOTES: Record<string, string> = {
   inv_018: 'הספק חייב 400 מטר וסיפק 380. סוכם זיכוי על ההפרש — לא לאשר לתשלום עד שהזיכוי מגיע.',
 }
 
+// ── When a document ENTERED, not only when it was dated ─────────────────────
+// Real invoices arrive by mail a few days after their date, and payments are
+// typed in after they were made. With every row entered on its own date, the
+// ledger's two orders ("פעילות אחרונה" / "תאריך ביצוע + יתרה") were identical
+// and the toggle looked dead (owner, 28.11 MON-05 / NEW-01). A fixed 0–4 day lag
+// per row, never past 14.06 — the seeded "תואם" check of 15.06 must stay matched.
+const ENTRY_CAP = '2026-06-14'
+function enteredOn(date: string, id: string, hour: string): string {
+  const lag = [...id].reduce((a, c) => a + c.charCodeAt(0), 0) % 5
+  if (!lag || date >= ENTRY_CAP) return `${date}T${hour}`
+  const d = new Date(`${date}T12:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + lag)
+  const iso = d.toISOString().slice(0, 10)
+  return `${iso < ENTRY_CAP ? iso : ENTRY_CAP}T${hour}`
+}
+
 const invoices: Row[] = seed.invoices.map((inv) => {
   const isDup = DUP_PAIR.has(inv.id)
   // Split at the rate in force on the invoice's own date (17% → 18% on 1.1.2025).
@@ -112,7 +128,7 @@ const invoices: Row[] = seed.invoices.map((inv) => {
     id: inv.id,
     invoice_number: isDup ? '4471' : inv.number,
     invoice_date: inv.date,
-    received_at: `${inv.date}T09:00:00`,
+    received_at: enteredOn(inv.date, inv.id, '09:00:00'),
     total_amount: inv.amount,
     amount_before_vat: before,
     vat_amount: inv.amount - before,
@@ -126,9 +142,6 @@ const invoices: Row[] = seed.invoices.map((inv) => {
     // The goods pipeline's ledger approval is gone (owner, 28.11): a link is final.
     ledger_approved_at: `${inv.date}T10:00:00`,
     notes: DEMO_INVOICE_NOTES[inv.id] ?? '',
-    // Paid invoices are treated as already forwarded to the accountant so the
-    // derived-status badges show a realistic mix (green "הועבר לרו״ח").
-    transferred_at: inv.status === 'שולם' ? `${inv.date}T12:00:00` : null,
     storage_url: DOC_URL,
     drive_file_link: DOC_URL,
     // Real invoices carry a month-folder link (ingest files them by year/month);
@@ -154,7 +167,7 @@ const payments: Row[] = seed.payments.map((p) => ({
   notes: DEMO_PAYMENT_NOTES[p.id] ?? '',
   status: 'paid',
   bizbox_exported_at: null,
-  created_at: `${p.date}T08:00:00`,
+  created_at: enteredOn(p.date, p.id, '08:00:00'),
 }))
 
 // ── returns ──────────────────────────────────────────────────────────────────
@@ -172,11 +185,11 @@ const payments: Row[] = seed.payments.map((p) => ({
 // תוויות פלוס would turn its `תואם` statement into a gap nobody made.
 const pendingPayments: Row[] = [
   { id: 'pay_p1', supplier_id: 'sup_07', amount: 3110, payment_type: 'צ׳ק', payment_date: '2026-06-01', value_date: '2026-06-17',
-    reference: 'CHK-30411', notes: '', status: 'pending', bizbox_exported_at: null, created_at: '2026-06-01T08:00:00' },
+    reference: 'CHK-30411', notes: '', status: 'paid', bizbox_exported_at: null, created_at: '2026-06-01T08:00:00' },
   { id: 'pay_p2', supplier_id: 'sup_04', amount: 8240, payment_type: 'צ׳ק', payment_date: '2026-06-02', value_date: '2026-06-18',
-    reference: '', notes: '', status: 'pending', bizbox_exported_at: null, created_at: '2026-06-02T08:00:00' },
+    reference: '', notes: '', status: 'paid', bizbox_exported_at: null, created_at: '2026-06-02T08:00:00' },
   { id: 'pay_p3', supplier_id: 'sup_06', amount: 12400, payment_type: 'העברה בנקאית', payment_date: '2026-06-10', value_date: '2026-06-22',
-    reference: 'TRF-88213', notes: '', status: 'pending', bizbox_exported_at: null, created_at: '2026-06-10T08:00:00' },
+    reference: 'TRF-88213', notes: '', status: 'paid', bizbox_exported_at: null, created_at: '2026-06-10T08:00:00' },
 ]
 
 const RETURN_STATUS: Record<string, string> = {
@@ -240,7 +253,6 @@ const ALERT_DATE: Record<string, string> = {
   al_03: '2026-06-10',
   al_04: '2026-06-09',
   al_05: '2026-06-08',
-  al_06: '2026-07-02',
 }
 const ALERT_STATUS: Record<string, string> = {
   al_01: 'unread',
@@ -248,7 +260,6 @@ const ALERT_STATUS: Record<string, string> = {
   al_03: 'unread',
   al_04: 'read',
   al_05: 'unread',
-  al_06: 'unread',
 }
 function alertPayload(a: (typeof seed.alerts)[number]): Row {
   switch (a.type) {
@@ -265,10 +276,6 @@ function alertPayload(a: (typeof seed.alerts)[number]): Row {
       return { typedSupplierName: 'מכבסת היוקרה', supplierName: 'מכבסת היוקרה', supplierId: 'sup_09' }
     case 'invoice_old_date':
       return { existingInvoiceId: a.entity_id ?? '', invoiceId: a.entity_id ?? '' }
-    // statementId is the routing key the alerts screen uses to deep-link into
-    // ONE statement's reconciliation page (Alerts.routeAlert).
-    case 'statement_mismatch':
-      return { statementId: a.entity_id ?? '', typedSupplierName: 'הדפסות רימון', supplierId: 'sup_03' }
     default:
       return {}
   }
