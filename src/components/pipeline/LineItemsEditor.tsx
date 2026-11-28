@@ -13,9 +13,13 @@ import { useHidePrices } from '../../lib/viewerRole'
 // The price column is OPTIONAL by design: goods often arrive with no price on
 // them, and a required field you cannot fill is a field people put a zero in.
 //
-// An employee gets the same grid WITHOUT the money: no unit price, no line
-// total, no VAT block (owner, 05.11 — an employee never sees or types a price).
-// She records what arrived and how many; the price stays whatever the line held.
+// An employee gets the same grid WITHOUT the money: no line total, no VAT block,
+// and no unit price (owner, 05.11 — an employee never sees a price).
+// ONE exception, `allowPriceEntry` (28.11): goods that arrived with no document
+// at all are typed in at the counter, and she copies the unit price off the
+// product labels. She may TYPE it there, never see a total, and once saved the
+// price is hidden from her like any other (the `_v` views strip it). Editing an
+// existing list stays price-free for her; hadas-api puts the stored prices back.
 
 const CELL: React.CSSProperties = {
   border: 'none', background: 'transparent', padding: '9px 11px',
@@ -23,16 +27,20 @@ const CELL: React.CSSProperties = {
 }
 
 export default function LineItemsEditor({
-  lines, onChange, isoDate,
+  lines, onChange, isoDate, allowPriceEntry = false,
 }: {
   lines: Line[]
   onChange: (next: Line[]) => void
   /** The delivery's date — the VAT rate is keyed on it, never on today. */
   isoDate?: string | null
+  /** Intake with no document: an employee may type a unit price (not see totals). */
+  allowPriceEntry?: boolean
 }) {
   const hidePrices = useHidePrices()
+  const priceInput = !hidePrices || allowPriceEntry
   const amounts = hidePrices ? null : lineAmounts(lines, isoDate)
-  const cols = hidePrices ? '1fr 96px 62px 38px' : '1fr 96px 62px 88px 80px 38px'
+  const cols = !hidePrices ? '1fr 96px 62px 88px 80px 38px'
+    : allowPriceEntry ? '1fr 96px 62px 88px 38px' : '1fr 96px 62px 38px'
   const set = (i: number, patch: Partial<Line>) =>
     onChange(lines.map((l, j) => j === i ? { ...l, ...patch, uncertain: false } : l))
 
@@ -50,7 +58,7 @@ export default function LineItemsEditor({
         {/* Said on the header, because it decides what the total means. The
             supplier's own note prints the price this way and the owner asked for
             the same: the column is pre-VAT and the total adds it. */}
-        {!hidePrices && <span style={{ padding: '7px 11px' }}>מחיר ליחידה<span style={{ fontWeight: 600, color: '#9CA3AF' }}> (לפני מע"מ)</span></span>}
+        {priceInput && <span style={{ padding: '7px 11px' }}>מחיר ליחידה<span style={{ fontWeight: 600, color: '#9CA3AF' }}> (לפני מע"מ)</span></span>}
         {/* Computed, never typed. Showing it makes the arithmetic visible, which
             is how a wrong unit price gets noticed on the line rather than in a
             grand total nobody can take apart. */}
@@ -81,7 +89,7 @@ export default function LineItemsEditor({
             onChange={e => set(i, { quantity: e.target.value })}
             style={{ ...CELL, borderInlineStart: '1px solid #F3F4F6' }}
           />
-          {!hidePrices && (<>
+          {priceInput && (
           <input
             value={l.price}
             inputMode="decimal"
@@ -89,6 +97,8 @@ export default function LineItemsEditor({
             onChange={e => set(i, { price: e.target.value })}
             style={{ ...CELL, borderInlineStart: '1px solid #F3F4F6', fontVariantNumeric: 'tabular-nums' }}
           />
+          )}
+          {!hidePrices && (
           <span
             style={{
               padding: '9px 11px', fontSize: '13px', color: '#6B6E73',
@@ -98,7 +108,7 @@ export default function LineItemsEditor({
           >
             {rowTotal(l) !== null ? `₪${rowTotal(l)!.toLocaleString('he-IL')}` : '—'}
           </span>
-          </>)}
+          )}
           <button
             onClick={() => onChange(lines.filter((_, j) => j !== i))}
             title="מחיקת שורה"

@@ -188,7 +188,7 @@ export default function HandwrittenSheet({
                 style={{ width: '100%', border: '1px solid #E2E4E9', objectFit: 'contain', maxHeight: '460px' }}
               />
             )}
-            <LineItemsEditor lines={rows} onChange={setRows} isoDate={new Date().toISOString().slice(0, 10)} />
+            <LineItemsEditor lines={rows} onChange={setRows} isoDate={new Date().toISOString().slice(0, 10)} allowPriceEntry />
           </div>
 
           {err && <p style={{ margin: 0, fontSize: '13px', color: '#DC2626' }}>{err}</p>}

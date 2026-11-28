@@ -369,7 +369,7 @@ export default function GoodsIntake({
               </div>
               <div>
                 <FieldLabel required>מה התקבל</FieldLabel>
-                <LineItemsEditor lines={lines} onChange={setLines} isoDate={isoDate} />
+                <LineItemsEditor lines={lines} onChange={setLines} isoDate={isoDate} allowPriceEntry />
                 <p style={{ margin: '5px 2px 0', fontSize: '11.5px', color: '#9CA3AF' }}>
                   {/* The price is optional and never reaches the ledger — it is
                       what the approval screen compares the invoice against. */}
