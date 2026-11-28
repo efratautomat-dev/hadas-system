@@ -663,7 +663,8 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
                     </span>
                     <span
                       className="text-center font-black"
-                      style={{ fontSize: fs('15px', '14px'), color: Math.abs(liveDiff) > 0.005 ? '#DC2626' : '#166534' }}
+                      // A number, not a verdict (28.11.2026: the check is manual) — no red/green.
+                      style={{ fontSize: fs('15px', '14px'), color: '#374151' }}
                     >
                       {formatILS(liveDiff)}
                     </span>
