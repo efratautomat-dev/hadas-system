@@ -1734,12 +1734,13 @@ function InvoicesScreen({
                           שייך ל-{String(c.invoice_number || c.id)}
                         </Button>
                       ))}
-                      {d.candidates.length === 0 && (
-                        <Button size="sm" variant="outline" style={{ minHeight: 44 }} disabled={linkBusy}
-                          onClick={() => { setPicked(new Set()); setLinkErr(null); setPickFor(d) }}>
-                          בחירת חשבוניות…
-                        </Button>
-                      )}
+                      {/* Always offered (owner, 28.11 MON-02: "אין אופציה של בחירה
+                          מרובה"): one payment can close several invoices, even when
+                          two of them happen to carry its exact amount. */}
+                      <Button size="sm" variant="outline" style={{ minHeight: 44 }} disabled={linkBusy}
+                        onClick={() => { setPicked(new Set()); setLinkErr(null); setPickFor(d) }}>
+                        {d.candidates.length ? 'בחירה מרובה…' : 'בחירת חשבוניות…'}
+                      </Button>
                     </div>
                   )
                 })}
