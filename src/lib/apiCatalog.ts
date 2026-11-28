@@ -181,7 +181,7 @@ export const API_GROUPS: ApiGroup[] = [
       {
         id: 'orders.arrived', method: 'PUT', path: '/v1/orders/{id}/arrived', title: 'סימון שההזמנה הגיעה',
         explain: 'אותו דבר כמו 👍 בחנות: ההזמנה עוברת ל"הגיעה" ונפתחת שורת סחורה. אם זו הזמנת לקוחה — הלקוחה עוברת ל"הגיעה לחנות".',
-        fields: [{ name: 'partial', type: 'כן/לא', desc: 'true = הגיע רק חלק; ההזמנה נשארת פתוחה ליתרה.' }],
+        fields: [],
         exampleId: c => c.orderId,
         example: () => ({}),
         response: '200 — { "success": true }',

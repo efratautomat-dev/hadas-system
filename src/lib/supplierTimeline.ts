@@ -463,7 +463,6 @@ export function buildSupplierTimeline(input: TimelineInput): TimelineRow[] {
     const extra: string[] = []
     if (o.cancelledAt) extra.push(`בוטלה${o.cancelReason ? ` · ${o.cancelReason}` : ''}`)
     else if (o.status === 'order_arrived') extra.push('הגיעה')
-    else if (o.status === 'order_partial') extra.push('הגיעה חלקית')
     else extra.push('ממתינה לסחורה')
     if (o.deliveryNoteId && dnById.get(o.deliveryNoteId)?.noteNumber) extra.push(`תעודה ${dnNo(o.deliveryNoteId)}`)
     const details: [string, string][] = [

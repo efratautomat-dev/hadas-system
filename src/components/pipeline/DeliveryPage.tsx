@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   ChevronRight, ChevronDown, Check, Link2, Unlink, UserCog, Scissors, FileText,
-  Truck, Eye, ExternalLink, PackageCheck, TriangleAlert, StickyNote, Pencil,
+  Truck, Eye, ExternalLink, PackageCheck, StickyNote, Pencil,
 } from 'lucide-react'
 import { WorkMode, WorkModeButton } from '../shared/WorkMode'
 import GoodsIntake from './GoodsIntake'
@@ -140,7 +140,7 @@ function LineItemsTable({ lines, isoDate }: { lines: ParsedLine[]; isoDate?: str
 export default function DeliveryPage({
   note, stage, linked, invoices, isWide,
   onBack, onLoadCandidates, onLink, onUnlink, onApprove,
-  onChangeSupplier, onDismantle, onOpenInvoice, onArrived, onMarkDiffers, customerOrders = [],
+  onChangeSupplier, onDismantle, onOpenInvoice, customerOrders = [],
   onSetCustomerStatus, pendingPair, onResolvePair, onSettleByReceipt, onUndoReceipt,
   onRecordGoods, onGoodsWithInvoice, onSaveNotes, onSaveLineItems, onOpenInvoiceDetail,
   capturedBy, onReload,
@@ -179,8 +179,6 @@ export default function DeliveryPage({
   onSettleByReceipt?: (paymentIds: string[]) => Promise<void>
   onUndoReceipt?: () => Promise<void>
   onOpenInvoice?: (invoiceId: string) => void
-  /** Present only while the goods have not arrived — an order still waiting. */
-  onArrived?: (partial: boolean) => Promise<void>
   /**
    * Record what arrived INTO this row, from this page.
    *
@@ -232,12 +230,6 @@ export default function DeliveryPage({
    *  go through `onRecordGoods`, so nothing else would know it changed). */
   onReload?: () => Promise<void> | void
   /**
-   * §7.j — mark that what came differs from what was ordered. Documentation only;
-   * the difference is settled against the invoice. Offered where the person is
-   * standing when she notices, which is here.
-   */
-  onMarkDiffers?: () => Promise<void>
-  /**
    * Customer orders riding on this delivery.
    *
    * Someone is waiting for these by name. Without them on this screen the person
@@ -264,7 +256,7 @@ export default function DeliveryPage({
   const hidePrices = useHidePrices()
   const [candidates, setCandidates] = useState<InvoiceCandidate[] | null>(null)
   const [busy, setBusy] = useState(false)
-  const [confirm, setConfirm] = useState<'approve' | 'dismantle' | 'arrived' | 'goodsWithInvoice' | null>(null)
+  const [confirm, setConfirm] = useState<'approve' | 'dismantle' | 'goodsWithInvoice' | null>(null)
   const [docView, setDocView] = useState<{ url: string; previewSrc?: string } | null>(null)
   // Shut until asked for. The block is the widest thing on the page and most
   // visits to a row are to READ it — what arrived, what it was billed against —
@@ -839,22 +831,6 @@ export default function DeliveryPage({
             <aside style={{ display: 'grid', gap: '7px', alignContent: 'start', position: 'sticky', top: '8px' }}>
               <span style={{ fontSize: '11px', fontWeight: 800, color: '#9CA3AF', letterSpacing: '.05em' }}>פעולות</span>
 
-              {onArrived && (
-                confirm === 'arrived' ? (
-                  <>
-                    <button disabled={busy} onClick={() => act(() => onArrived(false))} style={BTN_PRIMARY}>
-                      <PackageCheck className="w-4 h-4" />הכל הגיע
-                    </button>
-                    <button disabled={busy} onClick={() => act(() => onArrived(true))} style={BTN_BASE}>חלק הגיע</button>
-                    <button onClick={() => setConfirm(null)} style={BTN_QUIET}>ביטול</button>
-                  </>
-                ) : (
-                  <button onClick={() => setConfirm('arrived')} style={BTN_PRIMARY}>
-                    <PackageCheck className="w-4 h-4" />הסחורה הגיעה
-                  </button>
-                )
-              )}
-
               {/* The shortcut the owner asked for, and the reason it is a BUTTON
                   and not a rule: the system cannot know whether the goods came
                   with the invoice or are still on the way. A person can, and one
@@ -918,11 +894,6 @@ export default function DeliveryPage({
               {linked.length > 0 && !showMore && (
                 <button onClick={() => setShowMore(true)} style={BTN_BASE}>
                   <Link2 className="w-4 h-4" />הצמדת חשבונית נוספת
-                </button>
-              )}
-              {onMarkDiffers && (
-                <button disabled={busy} onClick={() => act(onMarkDiffers)} style={BTN_BASE}>
-                  <TriangleAlert className="w-4 h-4" />שונה מהמוזמן
                 </button>
               )}
               {onChangeSupplier && (

@@ -1109,8 +1109,8 @@ function isoToHe(iso: string): string {
  * would reject a perfectly good invoice that arrived between the order and the
  * delivery — the common case, not an edge one.
  *
- * The EARLIEST order, because a partial arrival splits one order into two rows
- * that both point here; the chain began at the first of them.
+ * The EARLIEST order, because several orders (a restock and the customer orders
+ * riding on it) can point here; the chain began at the first of them.
  *
  * `null` when no order opened this chain — then there is nothing to enforce and
  * the rule does not apply.
@@ -2125,20 +2125,14 @@ async function dismantlePipeline(
     && note.stage === "awaiting_goods";
   const keepsWaiting = !wasShell && note.stage === "awaiting_goods";
 
-  // Orders go back to waiting — except:
-  //  · split orders (`order_partial`). A split is the record of the part that DID
-  //    arrive; the original order is still `order_waiting` for the rest. Turning
-  //    the split back into a waiting order would make the same goods wanted twice.
-  //    It keeps pointing at the row that recorded its goods (or is nulled by the
-  //    FK if that row is the shell removed below).
+  // Orders go back to waiting — except
   //  · orders whose row is still waiting for their goods. That row IS their
   //    pipeline (createOrder opens it); detaching them leaves a "waiting for goods"
   //    line no order owns, and the order with no line at all.
   if (!keepsWaiting) {
     await supabase.from("orders")
       .update({ delivery_note_id: null, status: "order_waiting", arrived_at: null })
-      .eq("delivery_note_id", noteId)
-      .neq("status", "order_partial");
+      .eq("delivery_note_id", noteId);
   }
 
   if (wasShell) {
@@ -2186,7 +2180,7 @@ async function carryArrival(
 /**
  * Goods were recorded into this delivery row: every live order still WAITING on
  * it has arrived (status, date, the customer's forward step) and carries its
- * riders. A `order_partial` row is already the arrived part and is left alone.
+ * riders.
  */
 async function arriveOrdersOnNote(supabase: SupabaseClient, noteId: string): Promise<string | null> {
   const { data: orders, error } = await supabase.from("orders")
@@ -2238,14 +2232,12 @@ async function withCandidateExtras<T extends { id: string; stage?: string | null
 async function markOrderArrived(
   req: Request, supabase: SupabaseClient, id: string, actor?: string,
 ): Promise<Response> {
-  let partial = false;
-  let description: string | undefined;
+  // No partial arrival (owner, 28.11): an order arrived or it did not, and what
+  // was missing is written on the order's note. A `partial` in the body is ignored.
   let adoptId: string | null = null;
   let forceNew = false;
   try {
     const body = await req.json();
-    partial = !!body?.partial;
-    description = typeof body?.description === "string" ? body.description : undefined;
     // Set by the screen AFTER it asked: adopt this specific waiting delivery, or
     // go ahead and open a new one because none of them is this shipment.
     adoptId  = typeof body?.delivery_note_id === "string" ? body.delivery_note_id : null;
@@ -2261,8 +2253,7 @@ async function markOrderArrived(
   if (order.cancelled_at)
     return json({ error: "ההזמנה בוטלה — יש לבטל את הביטול לפני סימון הגעה", code: "ORDER_CANCELLED" }, 409);
   if (order.status !== "order_waiting") {
-    // Idempotent, and it protects the split: pressing "הגיע" twice on an order
-    // that already produced one must not produce a second.
+    // Idempotent: pressing "הגיע" twice changes nothing.
     return json({ success: true, alreadyArrived: true });
   }
 
@@ -2350,8 +2341,8 @@ async function markOrderArrived(
     // appeared and a new line appeared right behind it.
     //
     // The stage is derived, not set: an invoice attached while the goods were
-    // awaited makes the row ready for approval (or already in the ledger), and a
-    // row a previous partial arrival already moved on must not be dragged back.
+    // awaited makes the row final at once (a link is final — owner, 28.11), and a
+    // row already moved on must not be dragged back.
     const { error: dateErr } = await supabase.from("delivery_notes")
       .update({ date: today }).eq("id", ownRow);
     if (dateErr) return json({ error: dateErr.message }, 500);
@@ -2382,23 +2373,6 @@ async function markOrderArrived(
     noteId = String(note.id);
   }
   const note = { id: noteId };
-
-  if (partial) {
-    const { data: split, error: splitErr } = await supabase.from("orders").insert({
-      supplier_id:      order.supplier_id,
-      supplier_name:    order.supplier_name,
-      description:      description ?? `הגיע: ${order.description ?? ""}`.trim(),
-      date:             today,
-      status:           "order_partial",
-      arrived_at:       nowIso,
-      delivery_note_id: note.id,
-      created_by:       actor ?? null,
-    }).select("id").single();
-    if (splitErr) return json({ error: splitErr.message }, 500);
-    // The original is deliberately NOT touched: it stays `order_waiting` until the
-    // rest of the goods turn up.
-    return json({ success: true, partial: true, newOrderId: split?.id, deliveryNoteId: note.id });
-  }
 
   const { error } = await supabase.from("orders")
     .update({

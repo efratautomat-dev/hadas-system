@@ -380,9 +380,8 @@ const delivery_notes: Row[] = [
 //
 // The mix is deliberate: two still waiting so "הזמנות קרובות" has something to
 // scroll, one arrived-and-different so the documentation-only flag is visible,
-// and a split pair (ord_05 opened out of ord_04) so the most confusing moment in
-// the flow — a partial arrival producing a second row for the same supplier —
-// can be seen rather than described.
+// and an earlier arrival at the same supplier (ord_05) beside one still on its
+// way (ord_04). There is no partial arrival (owner, 28.11).
 const orders: Row[] = [
   { id: 'ord_01', supplier_id: 'sup_05', supplier_name: 'כפתורים ופרטים בע"מ',
     description: 'כפתורי צדף לבנים, 3 גדלים + סרט גומי שחור', date: '2026-06-08',
@@ -419,8 +418,8 @@ const orders: Row[] = [
     description: 'חוט כותנה — 6 גוונים', date: '2026-06-10',
     status: 'order_waiting', arrived_at: null, arrived_differs: false, delivery_note_id: 'dn_o4' },
   { id: 'ord_05', supplier_id: 'sup_07', supplier_name: 'חוטי זוהר',
-    description: 'הגיע: חוט כותנה, 4 גוונים', date: '2026-06-12',
-    status: 'order_partial', arrived_at: '2026-06-12T09:05:00', arrived_differs: false,
+    description: 'חוט כותנה, 4 גוונים', date: '2026-06-12',
+    status: 'order_arrived', arrived_at: '2026-06-12T09:05:00', arrived_differs: false,
     delivery_note_id: 'dn_06' },
 ]
 

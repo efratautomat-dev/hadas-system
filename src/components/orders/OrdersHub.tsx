@@ -70,7 +70,7 @@ export default function OrdersHub({ userEmail, initialNoteId = null, onOpenInvoi
     } else void arrive(o)
   }
   const arrive = async (o: Order, choice?: { adopt?: string; forceNew?: boolean }) => {
-    const res = await markArrived(o.id, false, choice)
+    const res = await markArrived(o.id, choice)
     if (res.needsChoice) { setArrival({ order: o, candidates: res.candidates ?? [] }); return }
     setArrival(null)
     await m.notesApi.reload()
@@ -272,7 +272,7 @@ export default function OrdersHub({ userEmail, initialNoteId = null, onOpenInvoi
           onClose={() => setIntake(null)}
           onSaved={intake.orderId && intake.adopt ? async () => {
             const ord = orders.find(o => o.id === intake.orderId)
-            if (ord && ord.status !== 'order_arrived') await markArrived(ord.id, false, { adopt: intake.adopt })
+            if (ord && ord.status !== 'order_arrived') await markArrived(ord.id, { adopt: intake.adopt })
           } : undefined}
           onOpenDelivery={id => { setIntake(null); setOpenNote(id) }}
           onCreate={async d => {

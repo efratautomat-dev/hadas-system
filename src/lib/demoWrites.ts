@@ -308,7 +308,8 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
   if (method === 'PUT' && arrived) {
     const order = find('orders', arrived[1])
     if (!order) return null
-    const partial = b.partial === true
+    // Idempotent, as on the server: a second 👍 changes nothing.
+    if (order.status === 'order_arrived') return { success: true, alreadyArrived: true } as unknown as Row
 
     // Mirrors the server: the supplier's note usually arrives by email BEFORE the
     // goods, so look for one already waiting instead of opening a second row for
@@ -348,32 +349,15 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
         // Nothing to merge with — the goods arrived into the row this order opened.
         const own = find('delivery_notes', ownRow)
         if (own) { own.stage = 'awaiting_invoice'; own.date = nowIso().slice(0, 10) }
-        if (partial) {
-          orders.unshift({
-            ...order, id: `ord_${Date.now()}`,
-            description: `הגיע: ${order.description}`,
-            status: 'order_partial', arrived_at: nowIso(), delivery_note_id: ownRow,
-          })
-          order.delivery_note_id = null
-        } else {
-          markOrderArrivedRow(order)
-        }
+        markOrderArrivedRow(order)
         return { success: true, deliveryNoteId: ownRow }
       }
     }
     if (adoptId) {
       const adopted = find('delivery_notes', adoptId)
       if (adopted) {
-        if (partial) {
-          orders.unshift({
-            ...order, id: `ord_${Date.now()}`,
-            description: `הגיע: ${order.description}`,
-            status: 'order_partial', arrived_at: nowIso(), delivery_note_id: adopted.id,
-          })
-        } else {
-          markOrderArrivedRow(order)
-          order.delivery_note_id = adopted.id
-        }
+        markOrderArrivedRow(order)
+        order.delivery_note_id = adopted.id
         return { success: true, deliveryNoteId: adopted.id }
       }
     }
@@ -397,21 +381,8 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
     }
     notes.unshift(note)
 
-    if (partial) {
-      // §7 — the arrived part becomes its OWN order and the original keeps
-      // waiting for the rest. Two rows, not one that changed its mind.
-      orders.unshift({
-        ...order,
-        id: `ord_${Date.now()}`,
-        description: `הגיע: ${order.description}`,
-        status: 'order_partial',
-        arrived_at: nowIso(),
-        delivery_note_id: note.id,
-      })
-    } else {
-      markOrderArrivedRow(order)
-      order.delivery_note_id = note.id
-    }
+    markOrderArrivedRow(order)
+    order.delivery_note_id = note.id
     return { success: true, deliveryNoteId: note.id }
   }
 

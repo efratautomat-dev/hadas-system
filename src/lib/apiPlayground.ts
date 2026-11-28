@@ -184,7 +184,7 @@ export async function runPlayground(ep: ApiEndpoint, id: string, query: string, 
       }
       case 'orders.arrived': {
         const nf = need('orders'); if (nf) return nf
-        out = await api.put(`/orders/${id}/arrived`, { partial: body.partial === true, force_new: true })
+        out = await api.put(`/orders/${id}/arrived`, { force_new: true })
         break
       }
       case 'orders.customerStatus': {

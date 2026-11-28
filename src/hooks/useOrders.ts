@@ -15,7 +15,7 @@ export type { CustomerStatus }
 // invoice, never from here, and nothing in this hook may ever reach the ledger.
 // It exists to catch goods early and to answer a waiting customer.
 
-export type OrderStatus = 'order_waiting' | 'order_arrived' | 'order_partial'
+export type OrderStatus = 'order_waiting' | 'order_arrived'
 
 
 /** A delivery already waiting for an invoice, offered instead of opening a new row. */
@@ -84,16 +84,15 @@ export const isWaitingCustomerOrder = (o: Order) =>
 /** Supplier orders still on their way — the employee's "upcoming" list and its count. */
 export const upcomingOrders = (orders: Order[]) => orders.filter(isOnTheWay)
 
-/** Goods for this row are here. `order_partial` IS the part that arrived — its own
- *  row ("הגיע: …"); the rest stays on the original order, which is still on its way. */
-export const hasArrived = (o: Order) => o.status === 'order_arrived' || o.status === 'order_partial'
+/** Goods for this row are here. (No partial arrival — owner, 28.11: an order
+ *  arrived or it did not; what was missing is written on the order's note.) */
+export const hasArrived = (o: Order) => o.status === 'order_arrived'
 
 /**
  * Still coming from the supplier — the ONE rule behind "בדרך", the employee's
  * upcoming list and the orders screen (05.11). Not here: a customer's request
  * nobody has ordered from the supplier yet (it waits in the customers book, and a
- * 👍 beside it claimed goods were on the way), and the arrived part of a partial
- * delivery (it read as a second open order).
+ * 👍 beside it claimed goods were on the way).
  */
 export const isOnTheWay = (o: Order) =>
   !o.cancelledAt && !o.carriedBy && !hasArrived(o)
@@ -226,12 +225,10 @@ export function useOrders() {
 
   const markArrived = async (
     id: string,
-    partial = false,
     choice?: { adopt?: string; forceNew?: boolean },
   ): Promise<{ needsChoice?: boolean; candidates?: ArrivalCandidate[]; deliveryNoteId?: string }> => {
     try {
       const res = await api.put(`/orders/${id}/arrived`, {
-        partial,
         delivery_note_id: choice?.adopt,
         force_new:        choice?.forceNew,
       }) as { needsChoice?: boolean; candidates?: ArrivalCandidate[]; deliveryNoteId?: string; delivery_note_id?: string }

@@ -61,7 +61,6 @@ const STATUS_MAP: Record<string, StatusStyle> = {
   // chapter; the Hebrew lives here, where every other Hebrew label lives.
   order_waiting: badge('ממתינה',       SEMANTIC.new),
   order_arrived: badge('הגיעה',        SEMANTIC.done),
-  order_partial: badge('הגיעה חלקית',  SEMANTIC.in_progress),
 
   // ── The customer's line, separate from the goods' ─────────────────────────
   // An order for a person carries two states at once: where the goods are, and

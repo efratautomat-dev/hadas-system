@@ -15,7 +15,7 @@ import type { ArrivalCandidate } from './useOrders'
 // the dialog sitting there with no word about what happened.
 
 type MarkArrived = (
-  id: string, partial?: boolean, choice?: { adopt?: string; forceNew?: boolean },
+  id: string, choice?: { adopt?: string; forceNew?: boolean },
 ) => Promise<{ needsChoice?: boolean; candidates?: ArrivalCandidate[]; deliveryNoteId?: string }>
 
 export function useArrival(markArrived: MarkArrived, onArrived: (orderId: string) => void) {
@@ -26,7 +26,7 @@ export function useArrival(markArrived: MarkArrived, onArrived: (orderId: string
     setError(null)
     let res: Awaited<ReturnType<MarkArrived>>
     try {
-      res = await markArrived(orderId, false, choice)
+      res = await markArrived(orderId, choice)
     } catch (e) {
       setError(`הסימון "הגיע" לא נשמר: ${e instanceof Error ? e.message : String(e)}`)
       return
