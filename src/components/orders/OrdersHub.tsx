@@ -5,13 +5,11 @@ import { useOrders } from '../../hooks/useOrders'
 import { useSuppliers } from '../../hooks/useSuppliers'
 import { useEmployees } from '../../hooks/useEmployees'
 import { intakeShort } from '../../lib/intakeSource'
-import { useBackToClose } from '../../hooks/useBackToClose'
 import { CUSTOMER_STATUS_LABEL } from '../../lib/customerStatus'
 import OrderForm from '../pipeline/OrderForm'
 import GoodsIntake from '../pipeline/GoodsIntake'
 import ArrivalChoice from '../pipeline/ArrivalChoice'
 import CustomerOrdersBook from '../pipeline/CustomerOrdersBook'
-import DeliveryNotePopup from './DeliveryNotePopup'
 import { useNoteMatching } from './useNoteMatching'
 import { useNarrow } from '../useNarrow'
 import { isOnTheWay, type ArrivalCandidate, type Order } from '../../hooks/useOrders'
@@ -27,11 +25,10 @@ import { isOnTheWay, type ArrivalCandidate, type Order } from '../../hooks/useOr
 type Tab = 'future' | 'intake' | 'customers'
 const HAIRLINE = '#E2E4E9'
 
-export default function OrdersHub({ userEmail, initialNoteId = null, onOpenInvoice, onGoNotesPage }: {
+export default function OrdersHub({ userEmail, onOpenNote }: {
   userEmail?: string
-  initialNoteId?: string | null
-  onOpenInvoice?: (invoiceId: string) => void
-  onGoNotesPage?: () => void
+  /** A delivery note opens as its own PAGE (IN-10, 28.11) — never a dialog here. */
+  onOpenNote: (noteId: string) => void
 }) {
   const m = useNoteMatching()
   const { data: orders, create: createOrder, markArrived, setCustomerStatus, cancel, uncancel, update: updateOrder } = useOrders()
@@ -39,8 +36,7 @@ export default function OrdersHub({ userEmail, initialNoteId = null, onOpenInvoi
   const { data: employees } = useEmployees()
   const [tab, setTab] = useState<Tab>('future')
   const narrow = useNarrow()
-  const [openNote, setOpenNote] = useState<string | null>(initialNoteId)
-  useBackToClose(!!openNote, () => setOpenNote(null))
+  const setOpenNote = onOpenNote
   const [newOrder, setNewOrder] = useState(false)
   const [intake, setIntake] = useState<null | { supplier?: { id: string; name: string }; adopt?: string; orderId?: string }>(null)
   const [arrival, setArrival] = useState<{ order: Order; candidates: ArrivalCandidate[] } | null>(null)
@@ -246,10 +242,6 @@ export default function OrdersHub({ userEmail, initialNoteId = null, onOpenInvoi
         <CustomerOrdersBook orders={orders} onOpen={setOpenNote} onSetStatus={setCustomerStatus} onCancel={cancel} onUncancel={uncancel} onUpdate={updateOrder} />
       )}
 
-      {openNote && (
-        <DeliveryNotePopup noteId={openNote} m={m} orders={orders} onClose={() => setOpenNote(null)}
-          onOpenInvoice={onOpenInvoice} onGoNotesPage={onGoNotesPage} />
-      )}
 
       {newOrder && (
         <OrderForm
@@ -274,7 +266,7 @@ export default function OrdersHub({ userEmail, initialNoteId = null, onOpenInvoi
             const ord = orders.find(o => o.id === intake.orderId)
             if (ord && ord.status !== 'order_arrived') await markArrived(ord.id, { adopt: intake.adopt })
           } : undefined}
-          onOpenDelivery={id => { setIntake(null); setOpenNote(id) }}
+          onOpenDelivery={id => { setIntake(null); onOpenNote(id) }}
           onCreate={async d => {
             const res = await m.notesApi.create(d)
             if (res?.needsChoice) return res

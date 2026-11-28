@@ -668,7 +668,7 @@ export default function DeliveryPage({
                           onClick={() => act(() => onUnlink(note.id, inv.id))}
                           className="inline-flex items-center gap-1.5"
                           style={{ background: 'transparent', border: 'none', color: '#9CA3AF', fontSize: '12px', cursor: busy ? 'wait' : 'pointer', padding: 0 }}
-                        ><Unlink className="w-3.5 h-3.5" />ניתוק</button>
+                        ><Unlink className="w-3.5 h-3.5" />ביטול קישור</button>
                       </div>
                     </div>
                   ))

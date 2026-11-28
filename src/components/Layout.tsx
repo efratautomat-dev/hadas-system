@@ -492,9 +492,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     if (activePage === 'deliveries') return (
       <OrdersHub
         userEmail={userEmail}
-        initialNoteId={currentNav.deliverySelectedId ?? null}
-        onOpenInvoice={(id) => pushNav({ page: 'invoices', invoiceSelectedId: id })}
-        onGoNotesPage={() => pushNav({ page: 'delivery-notes' })}
+        onOpenNote={(id) => pushNav({ page: 'delivery-notes', deliverySelectedId: id })}
       />
     )
     if (activePage === 'delivery-notes') return (
@@ -503,6 +501,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
         initialFilter={currentNav.listFilter === 'open' ? 'open' : 'all'}
         initialNoteId={currentNav.deliverySelectedId ?? null}
         onOpenInvoice={(id) => pushNav({ page: 'invoices', invoiceSelectedId: id })}
+        userEmail={userEmail}
         // Every entry point opens a note HERE (search, invoice, home, supplier
         // card, duplicates, camera — 05.11), and closing it goes back to where
         // she was rather than leaving her on a list she did not ask for.

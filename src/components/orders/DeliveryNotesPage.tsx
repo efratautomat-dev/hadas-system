@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useOrders } from '../../hooks/useOrders'
 import { intakeShort } from '../../lib/intakeSource'
 import NoteInvoiceCell from './NoteInvoiceCell'
-import DeliveryNotePopup from './DeliveryNotePopup'
+import ManagerDeliveryPage from './ManagerDeliveryPage'
 import { useNoteMatching } from './useNoteMatching'
 import { useNarrow } from '../useNarrow'
 import { daysBetween, todayIso } from '../../lib/clock'
@@ -23,8 +23,9 @@ import { NewDot } from '../ui/NewDot'
 type Filter = 'all' | 'open' | 'ambiguous'
 const HAIRLINE = '#E2E4E9'
 
-export default function DeliveryNotesPage({ initialNoteId = null, onOpenInvoice, onCloseInitial, initialFilter = 'all' }: {
+export default function DeliveryNotesPage({ initialNoteId = null, onOpenInvoice, onCloseInitial, initialFilter = 'all', userEmail }: {
   initialNoteId?: string | null
+  userEmail?: string
   /** Opened from a home tile: start on what the tile counted. */
   initialFilter?: Filter
   onOpenInvoice?: (invoiceId: string) => void
@@ -84,6 +85,19 @@ export default function DeliveryNotesPage({ initialNoteId = null, onOpenInvoice,
     { key: 'open', label: 'פתוחות, עוד אין חשבונית', value: String(openNotes.length),
       sub: oldestAge != null ? `הוותיקה מחכה ${oldestAge} ימים` : 'אין פתוחות', tone: '#C2410C' },
   ]
+
+  // One note open = its PAGE, not a dialog over the list (IN-10, 28.11): the
+  // document on one side, what was read from it on the other — the employee's
+  // page, with the manager's figures and actions.
+  const openNote = openId ? m.noteById.get(openId) : undefined
+  if (openNote) {
+    return (
+      <div style={{ direction: 'rtl' }}>
+        <ManagerDeliveryPage key={openNote.id} note={openNote} m={m} onBack={closeNote}
+          onOpenInvoice={onOpenInvoice} capturedBy={userEmail} />
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-4" style={{ direction: 'rtl' }}>
@@ -183,9 +197,6 @@ export default function DeliveryNotesPage({ initialNoteId = null, onOpenInvoice,
       </div>
       )}
 
-      {openId && (
-        <DeliveryNotePopup noteId={openId} m={m} orders={orders} onClose={closeNote} onOpenInvoice={onOpenInvoice} />
-      )}
     </div>
   )
 }
