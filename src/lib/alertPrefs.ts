@@ -53,6 +53,7 @@ export const ALERT_SETTING_GROUPS: AlertSettingGroup[] = [
     { types: ['supplier_incomplete'], label: 'ספק חדש — חסרים פרטים', desc: 'נוצר ספק אוטומטית מחשבונית; צריך להשלים ח.פ, טלפון, קטגוריה.' },
     { types: ['supplier_details_review'], label: 'ספק — לבדוק פרטים', desc: 'חשבונית עם ח.פ של ספק קיים אבל בשם אחר.' },
     { types: ['unmatched_credit_note'], label: 'זיכוי בלי חזרה', desc: 'הגיע זיכוי שלא נמצאה לו חזרה פתוחה.' },
+    { types: ['ambiguous_credit_note'], label: 'זיכוי מתאים לכמה חזרות', desc: 'הגיע זיכוי שמתאים בסכום ליותר מחזרה פתוחה אחת — צריך לבחור לאיזו.' },
     { types: ['statement_save_failed'], label: 'שמירת כרטסת נכשלה', desc: 'הכרטסת נקראה אבל לא נשמרה.' },
     { types: ['invoice_approval_required'], label: 'חשבונית גדולה — נדרש אישור', desc: 'חשבונית מעל הסכום שהגדרת לאישור.' },
     { types: ['invoice_amount_unreadable', 'delivery_note_amount_unreadable'], label: 'סכום לא נקרא', desc: 'חשבונית או תעודה שנקלטו בלי סכום.' },

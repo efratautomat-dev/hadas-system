@@ -583,15 +583,76 @@ export function explainDelivery(n: Row, o: { notes: Row[]; invoices: Row[]; link
 // ─── Credit note → return ────────────────────────────────────────────────────
 
 /**
- * Where a credit note lands in the returns record: an open return of the same
- * supplier with the same amount — exactly one — or a new closed one.
+ * The status a return takes when a credit note closes it — on arrival (ingest),
+ * in the weekly run, by her hand (PUT /returns/:id/credit) and in the demo. ONE
+ * constant on purpose: the owner is about to unify the return vocabulary, and
+ * the day she does, this is the single line that changes.
  */
-export function returnForCredit(credit: Row, returns: Row[]): { attachTo: Row } | { create: true } {
+export const RETURN_CREDITED_STATUS = 'אושר'
+
+/** Statuses no credit note can land on: rejected, or closed by the old ingest. */
+const RETURN_NOT_WAITING = new Set(['נדחה', 'הסתיים'])
+
+/** A return still waiting for its credit note: no credit on it, not rejected or closed. */
+export function isOpenReturn(r: Row): boolean {
+  return !r.credit_invoice_id && !r.supplier_credit_note_number && !RETURN_NOT_WAITING.has(str(r.status).trim())
+}
+
+/**
+ * Where a credit note lands in the returns record (owner, 25.11.2026):
+ *   · exactly ONE open return of the same supplier and amount → `attachTo` it;
+ *   · NONE → `create` a closed return of its own ("נפתח מחשבונית זיכוי");
+ *   · TWO OR MORE → `ambiguous`: nothing is created and none of them is touched.
+ *     She picks, from the alert (`ambiguousCreditAlert`).
+ */
+export type CreditPlacement = { attachTo: Row } | { create: true } | { ambiguous: Row[] }
+
+export function returnForCredit(credit: Row, returns: Row[]): CreditPlacement {
   const open = returns.filter(r =>
-    str(r.supplier_id) === str(credit.supplier_id) &&
-    !r.credit_invoice_id && !r.supplier_credit_note_number &&
+    str(r.supplier_id) === str(credit.supplier_id) && isOpenReturn(r) &&
     sameMoney(r.amount, credit.total_amount))
-  return open.length === 1 ? { attachTo: open[0] } : { create: true }
+  if (open.length === 1) return { attachTo: open[0] }
+  if (open.length === 0) return { create: true }
+  return { ambiguous: open }
+}
+
+/** The alert raised for `{ ambiguous }`. Manager-only, like every alert. */
+export const AMBIGUOUS_CREDIT_ALERT = 'ambiguous_credit_note'
+
+export type AmbiguousCreditCandidate = {
+  id: string; date: string; amount: number; reason: string; status: string; createdBy: string
+}
+
+/**
+ * The one shape of that alert — ingest, the weekly run and the demo all write
+ * it from here, so the screen reads one payload. `invoiceId` is the dedup key:
+ * one alert per credit note, ever.
+ */
+export function ambiguousCreditAlert(credit: Row, candidates: Row[], supplierName: string): {
+  type: string; title: string; message: string; payload: Row
+} {
+  const amount = round2(Math.abs(num(credit.total_amount)))
+  const number = str(credit.invoice_number)
+  const list: AmbiguousCreditCandidate[] = candidates.map(r => ({
+    id: str(r.id), date: day(r.date), amount: round2(Math.abs(num(r.amount))),
+    reason: str(r.reason), status: str(r.status), createdBy: str(r.created_by),
+  }))
+  return {
+    type: AMBIGUOUS_CREDIT_ALERT,
+    title: 'זיכוי מתאים לכמה חזרות',
+    message: `זיכוי${number ? ` ${number}` : ''}${supplierName ? ` מ-${supplierName}` : ''} בסך ${ils(amount)} מתאים ל-${list.length} חזרות פתוחות באותו סכום — יש לבחור לאיזו חזרה לשייך.`,
+    payload: {
+      invoiceId: str(credit.id),
+      supplierId: str(credit.supplier_id),
+      supplierName,
+      typedSupplierName: supplierName,
+      invoiceNumber: number,
+      invoiceDate: day(credit.invoice_date),
+      amount,
+      candidateReturnIds: list.map(c => c.id),
+      candidates: list,
+    },
+  }
 }
 
 // ─── Statement check (manual "תואם") ─────────────────────────────────────────
