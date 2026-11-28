@@ -265,7 +265,7 @@ export function useDeliveryNotes() {
     }
   }
 
-  // A receipt instead of an invoice. Named payments only — see ReceiptSettle for
+  // A receipt instead of an invoice. Named payments only — (the button was removed 28.11; kept for the API) see git history for
   // why guessing which payment a receipt covers is not on offer.
   const settleByReceipt = async (id: string, paymentIds: string[]) => {
     try {

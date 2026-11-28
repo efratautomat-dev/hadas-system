@@ -10,7 +10,6 @@ import { intakeLong, noDocumentReason, documentExpected } from '../../lib/intake
 import { CopyButton } from '../ui/CopyButton'
 import LineItemsEditor from './LineItemsEditor'
 import { newLine, linesToText as linesToStored, type Line } from '../../lib/lineItems'
-import { ReceiptSettle } from './ReceiptSettle'
 import { parseLines, parsedTotal, type ParsedLine } from '../../lib/lineItemsFormat'
 import { useHidePrices } from '../../lib/viewerRole'
 import { PdfPreviewButton, PdfPreviewModal, DocumentBody } from '../PdfPreviewModal'
@@ -141,7 +140,7 @@ export default function DeliveryPage({
   note, stage, linked, invoices, isWide,
   onBack, onLoadCandidates, onLink, onUnlink,
   onChangeSupplier, onDismantle, onOpenInvoice, customerOrders = [],
-  onSetCustomerStatus, pendingPair, onResolvePair, onSettleByReceipt, onUndoReceipt,
+  onSetCustomerStatus, pendingPair, onResolvePair,
   onRecordGoods, onGoodsWithInvoice, onSaveNotes, onSaveLineItems, onOpenInvoiceDetail,
   capturedBy, onReload,
 }: {
@@ -169,14 +168,6 @@ export default function DeliveryPage({
   onChangeSupplier?: () => void
   /** Manager only. Absent = the control is not rendered at all. */
   onDismantle?: () => Promise<void>
-  /**
-   * For the suppliers who never issue an invoice: a receipt closes the payment and
-   * with it this delivery. Absent = the control is not rendered — the same
-   * convention onDismantle uses, and the reason both are optional rather than
-   * role-checked inside this component.
-   */
-  onSettleByReceipt?: (paymentIds: string[]) => Promise<void>
-  onUndoReceipt?: () => Promise<void>
   onOpenInvoice?: (invoiceId: string) => void
   /**
    * Record what arrived INTO this row, from this page.
@@ -852,20 +843,6 @@ export default function DeliveryPage({
                     <PackageCheck className="w-4 h-4" />הסחורה הגיעה עם החשבונית
                   </button>
                 )
-              )}
-
-              {/* Only while the delivery is still waiting for a document, or once
-                  it has been closed this way. Offering it beside "אישור — הכנס
-                  לכרטסת" on a delivery that HAS its invoice would be offering two
-                  different endings to the same story. */}
-              {onSettleByReceipt && onUndoReceipt && (stage === 'awaiting_invoice' || note.receiptSettledAt) && (
-                <ReceiptSettle
-                  supplierId={note.supplierId ?? ''}
-                  settledAt={note.receiptSettledAt}
-                  onSettle={onSettleByReceipt}
-                  onUndo={onUndoReceipt}
-                  btnStyle={BTN_BASE}
-                />
               )}
 
               {linked.length > 0 && !showMore && (
