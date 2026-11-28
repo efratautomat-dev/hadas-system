@@ -268,9 +268,12 @@ interface PaymentsProps {
   /** Open this payment's row on arrival — how a collected note in the supplier
    *  notes panel gets back to the payment it was written on. */
   initialPaymentId?: string
+  /** Closing the payment that was opened on arrival goes back to where she came
+   *  from (the supplier's ledger), not to the payments list (28.11 MON-05). */
+  onCloseInitial?: () => void
 }
 
-export default function Payments({ initialSupplier, initialPaymentId }: PaymentsProps = {}) {
+export default function Payments({ initialSupplier, initialPaymentId, onCloseInitial }: PaymentsProps = {}) {
   const isTablet = useIsTablet()
   const isMobile = useIsMobile()
   const { data: serverSuppliers, loading: suppliersLoading } = useSuppliers()
@@ -584,6 +587,12 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
     setEditId(null)
     setEditForm(null)
   }
+  /** Close the open payment; the one she arrived with returns to where she was. */
+  function leaveEdit() {
+    const wasInitial = !!initialPaymentId && editId === initialPaymentId
+    closeEdit()
+    if (wasInitial) onCloseInitial?.()
+  }
 
   // Arriving with a payment to open. The rows load asynchronously, so this waits
   // for the one asked for and opens it once: without the ref, closing the row
@@ -619,7 +628,7 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
       })
       // Closed only once it is saved — closing first threw away what she typed
       // whenever the write failed.
-      closeEdit()
+      leaveEdit()
       showToast('💾 תשלום עודכן בהצלחה')
     } catch (err) {
       showToast(`❌ התשלום לא עודכן: ${err instanceof Error ? err.message : String(err)}`, 'error')
@@ -1523,7 +1532,7 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-6"
           style={{ background: 'rgba(0,0,0,0.4)', backdropFilter: 'blur(3px)' }}
-          onClick={closeEdit}
+          onClick={leaveEdit}
         >
           <div
             className="bg-white rounded-2xl shadow-2xl w-full overflow-hidden"
@@ -1538,7 +1547,7 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
               <button
                 className="rounded-xl flex items-center justify-center text-gray-400 transition-colors"
                 style={{ background: '#F3F4F6', width: '40px', height: '40px' }}
-                onClick={closeEdit}
+                onClick={leaveEdit}
                 onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.color = '#1F2937')}
                 onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.color = '')}
               >
@@ -1645,7 +1654,7 @@ export default function Payments({ initialSupplier, initialPaymentId }: Payments
                 <Button type="submit" variant="primary" disabled={editSaving}>
                   💾 שמור שינויים
                 </Button>
-                <Button type="button" variant="outline" onClick={closeEdit}>
+                <Button type="button" variant="outline" onClick={leaveEdit}>
                   ביטול
                 </Button>
                 <Button

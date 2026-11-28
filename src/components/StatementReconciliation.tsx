@@ -990,7 +990,13 @@ function useIsMobile(below = 640) {
   return v
 }
 
-type ReconProps = { initialStatementId?: string | null; onOpenRow?: OpenLedgerRow }
+type ReconProps = {
+  initialStatementId?: string | null
+  onOpenRow?: OpenLedgerRow
+  /** Back from the statement she arrived with returns to where she came from
+   *  (the supplier's ledger), not to the statements list (28.11 MON-05). */
+  onCloseInitial?: () => void
+}
 type ChecksApi = ReturnType<typeof useStatementChecks>
 
 // The demo carries her manual checks; production renders the screen exactly as
@@ -1006,7 +1012,7 @@ function ReconciliationWithChecks(props: ReconProps) {
 
 type CheckFilter = 'all' | 'never' | 'match' | 'mismatch'
 
-function ReconciliationScreen({ initialStatementId, onOpenRow, checksApi }: ReconProps & { checksApi?: ChecksApi }) {
+function ReconciliationScreen({ initialStatementId, onOpenRow, onCloseInitial, checksApi }: ReconProps & { checksApi?: ChecksApi }) {
   const { data: serverStatements, loading, error, resolve: resolveStatement, remove: removeStatement, changeType } = useStatements()
   // The statement whose type is being changed — the popup is open while set.
   const [changingType, setChangingType] = useState<VendorStatement | null>(null)
@@ -1288,7 +1294,11 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, checksApi }: Reco
           docUrl={selectedDocUrl}
           isMobile={stackPanes}
           onOpenRow={onOpenRow && ((row) => onOpenRow(row, { statementViewId: selectedStmt.id }))}
-          onBack={() => { setDetailError(null); setSelectedId(null) }}
+          onBack={() => {
+            setDetailError(null)
+            if (onCloseInitial && initialStatementId && selectedId === initialStatementId) { onCloseInitial(); return }
+            setSelectedId(null)
+          }}
           onExpandDoc={() => void openDoc(selectedStmt)}
           onOpenSource={() => void openStoredFile(selectedStmt.drive_file_link || selectedStmt.storage_url)}
           onAssignSupplier={async (id, supplierId) => {

@@ -490,6 +490,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
       <Payments
         initialSupplier={currentNav.paymentsSupplierFilter}
         initialPaymentId={currentNav.paymentOpenId}
+        onCloseInitial={currentNav.paymentOpenId ? goBack : undefined}
       />
     )
     // D24 — one area, one chain. `DeliveryNotes` used to be stacked UNDER the new
@@ -518,7 +519,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
         onCloseInitial={currentNav.deliverySelectedId ? goBack : undefined}
       />
     )
-    if (activePage === 'reconciliation') return <StatementReconciliation initialStatementId={currentNav.statementViewId ?? null} onOpenRow={openLedgerRow} />
+    if (activePage === 'reconciliation') return <StatementReconciliation initialStatementId={currentNav.statementViewId ?? null} onOpenRow={openLedgerRow} onCloseInitial={currentNav.statementViewId ? goBack : undefined} />
     if (activePage === 'returns')        return <Returns initialEditId={currentNav.returnsEditId} />
     if (activePage === 'capture')        return (
       // ── "קח אותי למסמך" ────────────────────────────────────────────────
