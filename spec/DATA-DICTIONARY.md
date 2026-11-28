@@ -160,8 +160,9 @@ note can later close a return.
 
 **Indexes:** `returns_pkey` UNIQUE(`id`); `idx_returns_supplier` (`supplier_id`).
 
-> **Status vocabulary mismatch:** the UI uses `אושר` / `בטיפול` / `נדחה`; the ingest path also
-> closes returns with `הסתיים`. Both are live.
+> **Status (28.11.2026):** `ממתינה לזיכוי` / `זוכתה` / `נדחתה` — a stored copy of `returnState()`
+> (`matching.ts`), which decides by the credit link. The old vocabulary is migrated by
+> `20261128100700_return_three_states.sql`.
 
 ---
 

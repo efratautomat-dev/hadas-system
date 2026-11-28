@@ -170,26 +170,29 @@ const STATUS_CONFIG: Record<AlertStatus, {
   indicator: string
 }> = {
   new:      { label: 'חדש',  bg: '#FEE2E2', color: '#DC2626', indicator: '#EF4444' },
-  read:     { label: 'נקרא', bg: '#F3F4F6', color: '#6B7280', indicator: '#D1D5DB' },
+  read:     { label: 'נקראה', bg: '#F3F4F6', color: '#6B7280', indicator: '#D1D5DB' },
   resolved: { label: 'טופל', bg: '#DCFCE7', color: '#166534', indicator: '#22C55E' },
 }
 
-// Map the alert status vocabulary onto the unified taxonomy (spec/06-RULES.md §1):
-// new → new, read → in_progress, resolved → done. (STATUS_CONFIG above still drives
-// the per-status row indicator color.)
+// An alert has exactly three states (owner, 28.11.2026):
+//   חדש    — nobody has opened it yet. The ONLY state the bell counts.
+//   נקראה  — set automatically the moment it is opened/clicked. There is no
+//            "סמן כנקרא" button any more: opening it IS reading it.
+//   טופל   — set by hand ("סמן כטופל"). A handled alert leaves the list, the
+//            counters and every other screen — useAlerts drops it at the source.
+// Stored values are unchanged (`new`/`unread`, `read`, `resolved`); only the
+// words moved. `read` used to be shown as `בטיפול`, which said someone was
+// working on it when all that had happened was a click.
 const ALERT_STATUS_INTERNAL: Record<AlertStatus, string> = {
   new:      'new',
-  read:     'in_progress',
+  read:     'alert_read',
   resolved: 'done',
 }
 
-// Status-filter chip labels — the unified taxonomy (spec/06-RULES.md §1):
-// new=חדש, read→in_progress=בטיפול, resolved→done=טופל. (Selecting טופל is the
-// only way to surface resolved alerts, which are hidden from the default view.)
-const STATUS_LABELS: Record<AlertStatus, string> = {
+// Status-filter chip labels. No `טופל` chip: handled alerts are hidden.
+const STATUS_LABELS: Partial<Record<AlertStatus, string>> = {
   new:      'חדש',
-  read:     'בטיפול',
-  resolved: 'טופל',
+  read:     'נקראה',
 }
 
 interface AlertCardProps {
@@ -288,6 +291,8 @@ function AlertCard({ alert, onMarkRead, onMarkResolved, onDelete, onClick }: Ale
             {messageLink && (
               <button
                 onClick={async () => {
+                  // Opening the source email is opening the alert: it is read now.
+                  if (alert.status === 'new') onMarkRead(alert.id)
                   const how = await openEmail(messageLink, subject)
                   if (how !== 'opened') {
                     setMailResult(how)
@@ -305,16 +310,6 @@ function AlertCard({ alert, onMarkRead, onMarkResolved, onDelete, onClick }: Ale
               <span style={{ fontSize: '11.5px', color: '#6B7280', lineHeight: 1.5 }}>
                 {emailOpenNote(mailResult)}
               </span>
-            )}
-            {!isResolved && alert.status === 'new' && (
-              <button
-                onClick={() => onMarkRead(alert.id)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-opacity hover:opacity-80"
-                style={{ background: '#F3F4F6', color: '#374151' }}
-              >
-                <Eye className="w-3 h-3" />
-                סמן כנקרא
-              </button>
             )}
             {!isResolved && (
               <button
@@ -459,7 +454,7 @@ export function resolveAlertDestination(
     t === 'invoice_low_confidence' || t === 'invoice_ingest_failed' ||
     t === 'invoice_link_failed'    || t === 'invoice_old_date'      ||
     t === 'needs_review'           || t === 'invoice_unclassified'  ||
-    t === 'extraction_failed'
+    t === 'extraction_failed'      || t === 'invoice_amount_unreadable'
   ) {
     if (invoiceId       && handlers.onOpenInvoice)                { handlers.onOpenInvoice(invoiceId);                 return }
     if (gmailMessageId  && handlers.onOpenInvoiceByGmailMessageId){ handlers.onOpenInvoiceByGmailMessageId(gmailMessageId, openSourceEmail); return }
@@ -480,7 +475,8 @@ export function resolveAlertDestination(
     t === 'invoice_no_attachment'  || t === 'invoice_no_valid_attachment' ||
     t === 'statement_no_file'      || t === 'delivery_note_no_file'       ||
     t === 'return_no_file'         || t === 'delivery_note_ingest_failed' ||
-    t === 'statement_ingest_failed'|| t === 'return_ingest_failed'
+    t === 'statement_ingest_failed'|| t === 'return_ingest_failed' ||
+    t === 'receipt_skipped'
   ) {
     openSourceEmail()
     return
@@ -507,6 +503,14 @@ export function resolveAlertDestination(
   // supplier's page so the details can be completed/verified.
   if (t === 'supplier_incomplete' || t === 'supplier_details_review') {
     if (supplierId && handlers.onOpenSupplier) { handlers.onOpenSupplier(supplierId); return }
+    // No supplier id: ingest failed to create the card (the alert is raised with
+    // the name it read). Open the new-supplier form prefilled with that name —
+    // the form's own duplicate check catches a supplier that does exist under it.
+    const typedName = (p.typedSupplierName as string | undefined)?.trim()
+    if (t === 'supplier_incomplete' && typedName && handlers.onCreateSupplierFromAlert) {
+      handlers.onCreateSupplierFromAlert(alert)
+      return
+    }
     handlers.onPageChange?.('suppliers')
     return
   }
@@ -550,11 +554,13 @@ export function resolveAlertDestination(
   }
 
   if (t === 'delivery_note')      { handlers.onPageChange?.('deliveries');     return }
+  // The weekly backup lives in Settings (its "גיבוי" tab); there is no row to open.
+  if (t === 'backup_failed' || t === 'backup_table_unlisted') { handlers.onPageChange?.('settings'); return }
   // Unknown type — leave the user on the alerts page (no-op).
 }
 
 export default function Alerts({
-  alerts, onMarkRead, onMarkResolved, onDelete,
+  alerts, onMarkRead, onMarkResolved, onDelete, onCreateSupplierFromAlert,
   onOpenInvoice, onOpenInvoiceDuplicate, onOpenInvoiceByGmailMessageId,
   onOpenSupplier, onOpenSupplierByName, onOpenReturn, onOpenStatement, onOpenDeliveryNote, onPageChange,
   savedScrollY, onScrollSave,
@@ -578,28 +584,20 @@ export default function Alerts({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const newCount      = alerts.filter(a => a.status === 'new').length
-  const readCount     = alerts.filter(a => a.status === 'read').length
-  const resolvedCount = alerts.filter(a => a.status === 'resolved').length
+  // Handled (טופל) alerts never reach this screen — useAlerts drops them — but
+  // the guard stays so an optimistic mark cannot flash a handled row.
+  const active    = alerts.filter(a => a.status !== 'resolved')
+  const newCount  = active.filter(a => a.status === 'new').length
+  const readCount = active.filter(a => a.status === 'read').length
 
-  // Resolved alerts drop out of the main view: the default ("all") status filter
-  // shows only unresolved alerts, and resolved ones surface only when the "טופל"
-  // status filter is explicitly selected.
-  const filtered = alerts.filter(a => {
+  const filtered = active.filter(a => {
     if (typeFilter !== 'all' && getAlertTypeConf(a.type).bucket !== typeFilter) return false
-    if (statusFilter === 'all') {
-      if (a.status === 'resolved') return false
-    } else if (a.status !== statusFilter) {
-      return false
-    }
+    if (statusFilter !== 'all' && a.status !== statusFilter) return false
     return true
   })
 
-  // Denominator for the "showing X of Y" line — the count in the current status
-  // scope (unresolved by default), so it never includes hidden resolved alerts.
-  const visibleTotal = alerts.filter(a =>
-    statusFilter === 'all' ? a.status !== 'resolved' : a.status === statusFilter,
-  ).length
+  // Denominator for the "showing X of Y" line — the count in the current status scope.
+  const visibleTotal = active.filter(a => statusFilter === 'all' || a.status === statusFilter).length
 
   return (
     <div className="space-y-6">
@@ -612,9 +610,8 @@ export default function Alerts({
 
       {/* Summary stat cards */}
       <SummaryCards items={[
-        { label: 'חדש',    value: newCount,      Icon: Bell, tone: 'blue' },
-        { label: 'בטיפול', value: readCount,     Icon: Eye,  tone: 'neutral' },
-        { label: 'טופל',   value: resolvedCount, Icon: Check, tone: 'green' },
+        { label: 'חדש',   value: newCount,  Icon: Bell, tone: 'blue' },
+        { label: 'נקראה', value: readCount, Icon: Eye,  tone: 'neutral' },
       ]} />
 
       {/* Filters — two rows of tabs rather than two rows of chips inside a card.
@@ -632,7 +629,7 @@ export default function Alerts({
         <FilterTabs
           tabs={[
             { key: 'all' as const, label: 'הכל' },
-            ...(Object.keys(STATUS_LABELS) as AlertStatus[]).map(s => ({ key: s, label: STATUS_LABELS[s] })),
+            ...(Object.keys(STATUS_LABELS) as AlertStatus[]).map(s => ({ key: s, label: STATUS_LABELS[s] ?? s })),
           ]}
           value={statusFilter}
           onChange={setStatusFilter}
@@ -689,6 +686,7 @@ export default function Alerts({
                   onOpenDeliveryNote,
                   onOpenStatement,
                   onPageChange,
+                  onCreateSupplierFromAlert,
                 })
               }}
             />
@@ -1099,7 +1097,7 @@ function CreditPickModal({
               <div style={{ flex: '1 1 220px', minWidth: 0 }}>
                 <div style={{ fontSize: '14px', fontWeight: 700, color: '#1F2125' }}>{c.reason || 'חזרה'}</div>
                 <div style={{ fontSize: '12.5px', color: '#6B7280', marginTop: '2px' }}>
-                  {dmy(c.date)} · {ils(c.amount)}{c.status ? ` · ${c.status}` : ''}{c.createdBy ? ` · ${c.createdBy}` : ''}
+                  {dmy(c.date)} · {ils(c.amount)}{c.createdBy ? ` · ${c.createdBy}` : ''}
                 </div>
               </div>
               <button

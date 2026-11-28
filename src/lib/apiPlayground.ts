@@ -2,6 +2,7 @@ import { api } from './api'
 import { demoTables } from '../data/demoData'
 import { nowIso, todayIso } from './clock'
 import { persistDemoTables } from './demoPersist'
+import { RETURN_AWAITING_STATUS, RETURN_REJECTED_STATUS } from './matching'
 import type { ApiEndpoint, ExampleCtx } from './apiCatalog'
 
 // ── "נסו עכשיו" — the documented API, run against the demo's data ──────────
@@ -265,8 +266,11 @@ export async function runPlayground(ep: ApiEndpoint, id: string, query: string, 
       }
       case 'returns.update': {
         const nf = need('returns'); if (nf) return nf
-        if (body.status !== undefined && !['בטיפול', 'אושר', 'נדחה'].includes(s(body.status))) return bad('status', 'status: בטיפול · אושר · נדחה')
-        out = await api.put(`/returns/${id}`, pick(body, ['reason', 'detail', 'status']))
+        // זוכתה comes only from a credit note; by hand a return is rejected or un-rejected.
+        const statuses = [RETURN_REJECTED_STATUS, RETURN_AWAITING_STATUS]
+        if (body.status !== undefined && !statuses.includes(s(body.status))) return bad('status', `status: ${statuses.join(' · ')}`)
+        if (body.reason !== undefined || body.detail !== undefined) out = await api.put(`/returns/${id}`, pick(body, ['reason', 'detail']))
+        if (body.status !== undefined) out = await api.put(`/returns/${id}/status`, { status: body.status })
         break
       }
       case 'notes.create': {

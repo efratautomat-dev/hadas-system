@@ -351,10 +351,10 @@ export const API_GROUPS: ApiGroup[] = [
         fields: [
           { name: 'reason', type: 'טקסט', desc: 'סיבת ההחזרה.' },
           { name: 'detail', type: 'טקסט', desc: 'מה חזר.' },
-          { name: 'status', type: 'טקסט', desc: 'בטיפול · אושר · נדחה' },
+          { name: 'status', type: 'טקסט', desc: 'נדחתה · ממתינה לזיכוי (זוכתה נקבע רק מזיכוי מקושר)' },
         ],
         exampleId: c => c.returnId,
-        example: () => ({ status: 'אושר' }),
+        example: () => ({ status: 'נדחתה' }),
         response: '200 — { "success": true }',
         seeIn: 'חזרות',
       },

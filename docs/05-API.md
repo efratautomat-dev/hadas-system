@@ -109,12 +109,11 @@ Path is normalized by stripping `/functions/v1/hadas-api` (or `/hadas-api`) and 
 | PUT | `/returns/:id/status` | `{status*}` | `{success:true}` |
 
 - `dateIso` → `date` column; `originalInvoiceId` → `invoice_id`.
-- **Balance side-effects via RPC** (status `אושר` = "approved"):
-  - create with `status='אושר'` → `decrement_supplier_balance(supplierId, amount)`.
-  - update non-`אושר` → `אושר` → decrement by new amount.
-  - update `אושר` → non-`אושר` → `increment_supplier_balance` by the **previous** amount.
-  - update `אושר` → `אושר` with changed amount → decrement by the **difference**.
-  - `/status` route applies the same approve/unapprove logic on the previous amount.
+- **No balance side-effects** — a return never moves a balance (its credit note does, as a
+  negative invoice).
+- **Status (28.11.2026):** create always writes `ממתינה לזיכוי`; `PUT /returns/:id` ignores
+  `status`; `PUT /returns/:id/status` accepts only `נדחתה` or `ממתינה לזיכוי` and answers 409 on a
+  return that already has a credit. `זוכתה` is written only by a credit link.
 - There is **no DELETE** route for returns in the router.
 
 #### Statements (`vendor_statements`)

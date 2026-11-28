@@ -555,19 +555,49 @@ export function explainDelivery(n: Row, o: { notes: Row[]; invoices: Row[]; link
 // ─── Credit note → return ────────────────────────────────────────────────────
 
 /**
- * The status a return takes when a credit note closes it — on arrival (ingest),
- * in the weekly run, by her hand (PUT /returns/:id/credit) and in the demo. ONE
- * constant on purpose: the owner is about to unify the return vocabulary, and
- * the day she does, this is the single line that changes.
+ * A return has exactly THREE states (owner, 28.11.2026), and every screen — the
+ * returns list, the supplier card, the ledger, the server — reads them from here:
+ *
+ *   · `credited` זוכתה — a credit note is on it: `credit_invoice_id` (the credit
+ *     recorded as a negative invoice), or a credit-note number written onto the
+ *     return by the ingest that predates the link;
+ *   · `rejected` נדחתה — she marked it rejected by hand (stored status
+ *     `RETURN_REJECTED_STATUS`, or the old `נדחה` until the data migration runs);
+ *   · `awaiting` ממתינה לזיכוי — anything else.
+ *
+ * The CREDIT LINK decides, not the stored status: a return that says `אושר` /
+ * `הסתיים` with no credit on it is still waiting. Credited wins over rejected —
+ * a supplier who credited a rejected return has credited it.
+ *
+ * Stored `returns.status` (from migration 20261128100000): one of the three
+ * words below. It is written for search and export only; nothing decides on it
+ * except `rejected`, which no link can express.
  */
-export const RETURN_CREDITED_STATUS = 'אושר'
+export type ReturnState = 'awaiting' | 'credited' | 'rejected'
 
-/** Statuses no credit note can land on: rejected, or closed by the old ingest. */
-const RETURN_NOT_WAITING = new Set(['נדחה', 'הסתיים'])
+export const RETURN_STATE_LABEL: Record<ReturnState, string> = {
+  awaiting: 'ממתינה לזיכוי',
+  credited: 'זוכתה',
+  rejected: 'נדחתה',
+}
 
-/** A return still waiting for its credit note: no credit on it, not rejected or closed. */
+/** The status written when a credit note closes a return (ingest, the weekly run, her hand, the demo). */
+export const RETURN_CREDITED_STATUS = RETURN_STATE_LABEL.credited
+/** The status a new return is created with, and what "ביטול דחייה" writes back. */
+export const RETURN_AWAITING_STATUS = RETURN_STATE_LABEL.awaiting
+/** The status "נדחתה" writes. The old `נדחה` is read as the same until migrated. */
+export const RETURN_REJECTED_STATUS = RETURN_STATE_LABEL.rejected
+const RETURN_REJECTED_LEGACY = new Set([RETURN_REJECTED_STATUS, 'נדחה'])
+
+export function returnState(r: Row): ReturnState {
+  if (r.credit_invoice_id || str(r.supplier_credit_note_number).trim()) return 'credited'
+  if (RETURN_REJECTED_LEGACY.has(str(r.status).trim())) return 'rejected'
+  return 'awaiting'
+}
+
+/** A return still waiting for its credit note: no credit on it and not rejected. */
 export function isOpenReturn(r: Row): boolean {
-  return !r.credit_invoice_id && !r.supplier_credit_note_number && !RETURN_NOT_WAITING.has(str(r.status).trim())
+  return returnState(r) === 'awaiting'
 }
 
 /**

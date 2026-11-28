@@ -2,11 +2,15 @@ import { useState } from 'react'
 import { useRecordNotes, noteKey, type RecordType, type RecordNote } from '../../hooks/useRecordNotes'
 import { RECORD_NOTE_MAX } from '../../lib/demoWrites'
 
-// ── The notes on one record, oldest first, with a box for one more ───────────
+// ── The notes on one record, NEWEST FIRST, with a box for one more on top ─────
+//
+// Newest first (owner, NOTE-02, 28.11.2026: "ההערה לא מופיעה למעלה"): the box is
+// at the top and the note just written appears right under it, the same order
+// as the supplier's notes panel and the notes board.
 //
 // `legacy` is the record's own `notes` column — what was written before threads
-// existed. It is shown as the first entry and never copied, so there is still
-// exactly one place each string lives.
+// existed. It is the OLDEST entry, so it comes last, and is never copied, so
+// there is still exactly one place each string lives.
 //
 // `notes` may be passed in by a caller that already read a whole supplier's
 // threads (the ledger opens many rows; one read beats one per row). Without it
@@ -32,7 +36,8 @@ export function RecordNotesThread(props: {
 }) {
   const { supplierId, recordType, recordId, legacy, canAdd = true, addLabel } = props
   const own = useRecordNotes(props.notes ? { recordId: '__none__' } : { recordType, recordId })
-  const thread = props.notes ?? own.byRecord.get(noteKey(recordType, recordId)) ?? []
+  const thread = [...(props.notes ?? own.byRecord.get(noteKey(recordType, recordId)) ?? [])]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -54,21 +59,6 @@ export function RecordNotesThread(props: {
 
   return (
     <div className="flex flex-col gap-2" dir="rtl">
-      {legacy?.trim() && (
-        <div className="rounded-lg px-3 py-2 text-sm" style={{ background: '#F8F8FA' }}>
-          <div className="text-xs" style={{ color: '#6B6E73' }}>הערה על הרשומה</div>
-          <div className="whitespace-pre-wrap">{legacy}</div>
-        </div>
-      )}
-      {thread.map(n => (
-        <div key={n.id} className="rounded-lg px-3 py-2 text-sm" style={{ background: '#F8F8FA' }}>
-          <div className="text-xs" style={{ color: '#6B6E73' }}>{n.authorName} · {fmt(n.createdAt)}</div>
-          <div className="whitespace-pre-wrap">{n.body}</div>
-        </div>
-      ))}
-      {!legacy?.trim() && thread.length === 0 && (
-        <div className="text-sm" style={{ color: '#6B6E73' }}>אין עדיין הערות</div>
-      )}
       {canAdd && (
         <div className="flex flex-col gap-2">
           <label className="text-xs font-bold" style={{ color: '#6B6E73' }}>
@@ -95,6 +85,21 @@ export function RecordNotesThread(props: {
             {err && <span className="text-xs" style={{ color: '#B91C1C' }}>{err}</span>}
           </div>
         </div>
+      )}
+      {thread.map(n => (
+        <div key={n.id} className="rounded-lg px-3 py-2 text-sm" style={{ background: '#F8F8FA' }}>
+          <div className="text-xs" style={{ color: '#6B6E73' }}>{n.authorName} · {fmt(n.createdAt)}</div>
+          <div className="whitespace-pre-wrap">{n.body}</div>
+        </div>
+      ))}
+      {legacy?.trim() && (
+        <div className="rounded-lg px-3 py-2 text-sm" style={{ background: '#F8F8FA' }}>
+          <div className="text-xs" style={{ color: '#6B6E73' }}>הערה על הרשומה</div>
+          <div className="whitespace-pre-wrap">{legacy}</div>
+        </div>
+      )}
+      {!legacy?.trim() && thread.length === 0 && (
+        <div className="text-sm" style={{ color: '#6B6E73' }}>אין עדיין הערות</div>
       )}
     </div>
   )

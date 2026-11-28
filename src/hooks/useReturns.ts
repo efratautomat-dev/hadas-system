@@ -3,8 +3,14 @@ import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
 import { isoToDisplay } from '../lib/dates'
 import { subscribe } from '../lib/dataBus'
+import { returnState, RETURN_AWAITING_STATUS, RETURN_REJECTED_STATUS, type ReturnState } from '../lib/matching'
 
-export type ReturnStatus = 'אושר' | 'בטיפול' | 'נדחה'
+/**
+ * The STORED status column — free text on old rows (`אושר`/`בטיפול`/`נדחה`/
+ * `הסתיים`), the three words of `RETURN_STATE_LABEL` from 28.11.2026 on. Never
+ * read it to decide anything: `state` below is the one answer.
+ */
+export type ReturnStatus = string
 
 export interface ReturnEntry {
   id:                       string
@@ -17,6 +23,8 @@ export interface ReturnEntry {
   detail:                   string        // DB: detail
   originalInvoiceId:        string | null // DB: invoice_id
   status:                   ReturnStatus
+  /** ממתינה לזיכוי / זוכתה / נדחתה — `returnState` (lib/matching.ts), the ONE derivation. */
+  state:                    ReturnState
   employeeId:               string | null  // DB: employee_id (FK → employees)
   createdBy:                string         // display only — derived from employees join or legacy created_by text
   driveFileLink?:           string         // DB: drive_file_link
@@ -74,7 +82,8 @@ export function useReturns() {
           reason:                    r.reason       ?? '',
           detail:                    r.detail       ?? '',
           originalInvoiceId:         r.invoice_id   ?? null,
-          status:                    r.status       as ReturnStatus ?? 'בטיפול',
+          status:                    (r.status as ReturnStatus | null) ?? RETURN_AWAITING_STATUS,
+          state:                     returnState(r),
           employeeId:                r.employee_id  ?? null,
           createdBy:                 empMap[r.employee_id] ?? r.created_by ?? '',
           driveFileLink:             r.drive_file_link ?? '',
@@ -106,9 +115,9 @@ export function useReturns() {
 
   useEffect(() => subscribe(['returns'], load), [load])
 
-  const create = async (body: Omit<ReturnEntry, 'id'>) => {
+  const create = async (body: Omit<ReturnEntry, 'id' | 'state'>) => {
     // Strip display-only fields before sending to API
-    const { supplier: _s, date: _d, createdBy: _cb, ...rest } = body as ReturnEntry
+    const { supplier: _s, date: _d, createdBy: _cb, state: _st, ...rest } = body as ReturnEntry
     console.log('[useReturns] create payload:', rest)
     try {
       const res = await api.post('/returns', rest)
@@ -124,7 +133,7 @@ export function useReturns() {
 
   const update = async (id: string, body: Partial<ReturnEntry>) => {
     // Strip display-only fields before sending to API
-    const { supplier: _s, date: _d, id: _id, createdBy: _cb, ...rest } = body as ReturnEntry
+    const { supplier: _s, date: _d, id: _id, createdBy: _cb, state: _st, ...rest } = body as ReturnEntry
     console.log('[useReturns] update payload:', { id, ...rest })
     try {
       const res = await api.put(`/returns/${id}`, rest)
@@ -152,11 +161,15 @@ export function useReturns() {
     }
   }
 
+  /** Mark a waiting return rejected by the supplier, or undo it ("ביטול דחייה"). */
+  const setRejected = (id: string, rejected: boolean) =>
+    updateStatus(id, rejected ? RETURN_REJECTED_STATUS : RETURN_AWAITING_STATUS)
+
   /** Attach a credit note (a negative invoice) to an open return by hand. */
   const attachCredit = async (id: string, invoiceId: string) => {
     await api.put(`/returns/${encodeURIComponent(id)}/credit`, { invoiceId })
     await load()
   }
 
-  return { data, loading, error, create, update, updateStatus, attachCredit }
+  return { data, loading, error, create, update, updateStatus, setRejected, attachCredit }
 }

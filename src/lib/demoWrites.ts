@@ -3,7 +3,7 @@ import { todayIso, nowIso } from './clock'
 import { getDemoRole } from './demoGate'
 import { restoreStoredPrices } from './lineItemsFormat'
 import { upsertSetting } from './demoSettings'
-import { matchDeliveries, autoMatchPayments, returnForCredit, ambiguousCreditAlert, AMBIGUOUS_CREDIT_ALERT, RETURN_CREDITED_STATUS, MATCHING_START_KEY, PAY_AUTO_KEY, MATCHING_LAST_RUN_KEY, type DnLink, type InvoicePaymentLink, type PaymentReject } from './matching'
+import { matchDeliveries, autoMatchPayments, returnForCredit, ambiguousCreditAlert, AMBIGUOUS_CREDIT_ALERT, RETURN_CREDITED_STATUS, RETURN_AWAITING_STATUS, RETURN_REJECTED_STATUS, returnState, MATCHING_START_KEY, PAY_AUTO_KEY, MATCHING_LAST_RUN_KEY, type DnLink, type InvoicePaymentLink, type PaymentReject } from './matching'
 
 /**
  * The few writes demo mode actually APPLIES, against its in-memory tables.
@@ -1185,7 +1185,7 @@ function returnToRow(b: Row): Row {
   if (b.reason !== undefined) row.reason = b.reason
   if (b.detail !== undefined) row.detail = b.detail
   if (b.originalInvoiceId !== undefined) row.invoice_id = b.originalInvoiceId
-  if (b.status !== undefined) row.status = b.status
+  // No `status` from the body — same as hadas-api (28.11.2026): derived state.
   if (b.employeeId !== undefined) row.employee_id = b.employeeId || null
   return row
 }
@@ -1319,7 +1319,7 @@ function applyRecordWrite(method: string, path: string, b: Row): Row | null {
     if (!returns || !b.supplierId || !b.reason) return null
     const emp = b.employeeId ? find('employees', String(b.employeeId)) : undefined
     const row: Row = {
-      id: `ret_${Date.now()}`, status: 'בטיפול', detail: '', invoice_id: null, employee_id: null,
+      id: `ret_${Date.now()}`, status: RETURN_AWAITING_STATUS, detail: '', invoice_id: null, employee_id: null,
       drive_file_link: '', supplier_credit_note_number: null, supplier_credit_note_date: null,
       supplier_credit_note_amount: null, created_at: nowIso(),
       ...returnToRow(b),
@@ -1333,7 +1333,10 @@ function applyRecordWrite(method: string, path: string, b: Row): Row | null {
   const retStatus = path.match(/^\/returns\/([^/]+)\/status$/)
   if (method === 'PUT' && retStatus) {
     const row = find('returns', retStatus[1])
-    if (!row || !b.status) return null
+    if (!row) return null
+    // Same rules as hadas-api updateReturnStatus: only reject / undo, never on a credited return.
+    if (b.status !== RETURN_REJECTED_STATUS && b.status !== RETURN_AWAITING_STATUS) throw new Error(`status must be ${RETURN_REJECTED_STATUS} or ${RETURN_AWAITING_STATUS}`)
+    if (returnState(row) === 'credited') throw new Error('לחזרה יש זיכוי — אי אפשר לסמן אותה כנדחתה')
     row.status = b.status
     return { success: true }
   }

@@ -886,7 +886,7 @@ function InvoiceDetailScreen({
                 <button
                   type="button"
                   onClick={() => {
-                    setLineDraft(parseLines(form.lineDetails ?? '').map(l => ({
+                    setLineDraft(parseLines((employee ? stripPrices(form.lineDetails ?? '') : form.lineDetails) ?? '').map(l => ({
                       ...newLine(), item: l.item, sku: l.sku, quantity: l.quantity, price: l.price,
                     })))
                     setLineDraftOpen(true)

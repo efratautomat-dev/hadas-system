@@ -446,7 +446,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
           between them) and four large money cards. The six section cards —
           the thing this screen exists for — started below the fold.
           Borrowed from the employee view: say it once, say it tightly. */}
-      <SupplierInfoStrip supplier={supplier} />
+      <SupplierInfoStrip supplier={supplier} onFill={onEdit} />
 
       {/* This supplier's newest documents — inside the card on Hadas's side too
           (owner, 05.11 §11), the same block the employee's card shows. */}

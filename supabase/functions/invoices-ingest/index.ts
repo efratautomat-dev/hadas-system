@@ -2812,7 +2812,7 @@ async function autoLinkCreditToReturn(
       if (hit) {
         if (!hit.credit_invoice_id) {
           const { error } = await supabase.from("returns")
-            .update({ credit_invoice_id: c.invoiceId }).eq("id", hit.id).is("credit_invoice_id", null);
+            .update({ credit_invoice_id: c.invoiceId, status: RETURN_CREDITED_STATUS }).eq("id", hit.id).is("credit_invoice_id", null);
           if (error) throw new Error(`return update failed: ${error.message}`);
           await log("info", `credit note joined return ${hit.id}, already closed by the same credit-note number`,
             { ...ctx, returnId: hit.id, creditNoteNumber: number }, msgId);

@@ -180,10 +180,10 @@
     exposes delete actions. ⚠️ confirm how deletion is performed (anon client? unimplemented?).
 
 ## Data-model inconsistencies
-16. **Return status vocabulary mismatch.**
-    UI uses `אושר`/`בטיפול`/`נדחה` (`Returns.tsx`); ingest closes returns with `הסתיים` and looks
-    for "open" as `!= הסתיים` (`invoices-ingest`). The two vocabularies don't line up — a return
-    closed by ingest may not map cleanly to a UI status.
+16. ~~**Return status vocabulary mismatch.**~~ **Resolved 28.11.2026.** Three states
+    (`ממתינה לזיכוי` / `זוכתה` / `נדחתה`) from one function, `returnState` in `matching.ts`,
+    shared by the UI, hadas-api and ingest; stored values migrated by
+    `20261128100700_return_three_states.sql` (draft).
 
 17. **Category list drift (UI 9 vs seeded 10).**
     `Suppliers.tsx` hard-codes 9 category colors; migration `20260520` seeds 10 (adds `תשלומי מעמ`

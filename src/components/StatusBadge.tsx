@@ -24,6 +24,8 @@ const STATUS_MAP: Record<string, StatusStyle> = {
   mismatch:    badge('אי-התאמה', SEMANTIC.mismatch),
   matched:     badge('תואם', SEMANTIC.matched),
   closed:      badge('נסגר', SEMANTIC.closed),
+  // An alert that was opened but not yet handled (Alerts.tsx).
+  alert_read:  badge('נקראה', SEMANTIC.neutral),
 
   // ── An invoice's three states, in the invoice's own words ─────────────────
   // These used to be mapped onto the generic trio above, so a row read `חדש` /
