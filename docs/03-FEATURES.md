@@ -79,7 +79,7 @@
   `/link` / `/unlink`.
 
 ## Returns (`Returns.tsx`)
-- **Sees:** returns list (supplier, date, amount, reason, status `אושר`/`בטיפול`/`נדחה`); detail
+- **Sees:** returns list (supplier, date, amount, reason, state `ממתינה לזיכוי` / `זוכתה` / `נדחתה` from `returnState`); detail
   with credit-note info.
 - **Does:** create / edit / delete-status; set status (drives balance RPCs, B3); link to original
   invoice; record supplier credit note (number/date/amount).

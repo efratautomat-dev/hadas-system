@@ -65,7 +65,7 @@ mapped to new ones there (per table). High level:
 |---|---|---|
 | `invoices` | `ממתין`, sent-to-accountant | `new`, `done` |
 | `payments` | `פעיל`, `cancelled` | `new`/`done`, `cancelled` |
-| `returns` | `בטיפול`/`אושר`/`הסתיים`/`נדחה` (all) | `new`; `closed` (set when a matching credit note is linked) |
+| `returns` | `ממתינה לזיכוי`/`זוכתה`/`נדחתה` (28.11.2026) | derived by `returnState` from the credit link; only `נדחתה` is set by hand |
 | `delivery_notes` | `pending`, `linked`, `unlinked`, `archived` | `new`, `matched`, `new`, `done` |
 | `vendor_statements` | `pending`, `matched`, `mismatch`, `investigating`/`needs_review` | `new`, `matched`, `mismatch`, `in_progress` |
 | `alerts` | `unread`, `read`, `resolved` | `new`, `in_progress`, `done` |

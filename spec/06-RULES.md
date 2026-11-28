@@ -35,7 +35,7 @@ a **Hebrew label**, and a **color**.
 | `invoices` | sent-to-accountant | `done` |
 | `payments` | פעיל | `new` / `done` |
 | `payments` | cancelled | `cancelled` |
-| `returns` | (legacy: בטיפול / אושר / הסתיים / נדחה — all) | `new` |
+| `returns` | ממתינה לזיכוי / זוכתה / נדחתה (`returnState`, 28.11.2026) | `awaiting` / `credited` / `rejected` |
 | `returns` | — | `closed` (set when a matching credit note is linked) |
 | `delivery_notes` | pending | `new` |
 | `delivery_notes` | linked | `matched` |

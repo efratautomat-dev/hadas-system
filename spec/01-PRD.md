@@ -67,8 +67,7 @@ the two sections that were missing entirely — **חזרות** and **התאמת 
   sections at once, unlike the invoice screen where the scan and the fields are used together.
 - Header, identity fields and the four financial stat cards stay **above** the cards, always visible.
 - Everything links by **`supplier_id`**, never by name (`06-RULES.md §2b`).
-- Return statuses render through the **gray-fallback** rule (`06-RULES.md §1`) — returns carry a
-  mixed vocabulary (`אושר`/`בטיפול`/`נדחה` from the UI, `הסתיים` from ingest).
+- Return states are `ממתינה לזיכוי` / `זוכתה` / `נדחתה` (28.11.2026), all from `returnState` in `matching.ts`.
 - **NEW vs current:**
   - **Active/inactive toggle:** inactive suppliers drop out of the default list and are reachable
     only via the inactive filter — the supported way to retire a supplier while keeping history

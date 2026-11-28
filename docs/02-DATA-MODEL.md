@@ -175,7 +175,7 @@ credit-note path never inserts a `returns` row), and is whitelisted in `hadas-ap
 `returnToRow` so a hand correction can carry it too. An **unmatched** credit note has no
 return row at all, so its address stays in the `unmatched_credit_note` alert payload
 (`senderEmail`) — that is the only place it can live.
-UI status vocabulary: `אושר` / `בטיפול` / `נדחה`; the ingest path also uses `הסתיים` ("completed").
+Status (28.11.2026): `ממתינה לזיכוי` / `זוכתה` / `נדחתה`, a stored copy of `returnState()` (`matching.ts`), which decides by the credit link. Legacy `אושר`/`בטיפול`/`נדחה`/`הסתיים` are migrated by `20261128100700`.
 (Vocabulary mismatch flagged in 07.)
 
 ---

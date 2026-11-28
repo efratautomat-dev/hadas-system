@@ -83,12 +83,10 @@ by **name**, payments group by **id** — an intentional asymmetry to watch when
 computed **chronologically**, so each row still shows the correct cumulative figure.
 (Ledger data is currently demo/hard-coded — see 07.)
 
-### B3. Returns adjust supplier balance through RPCs
-`hadas-api` `createReturn` / `updateReturn` / `updateReturnStatus`. Status `אושר` ("approved")
-is the trigger:
-- approve → `decrement_supplier_balance`
-- un-approve → `increment_supplier_balance` (by the previous amount)
-- approved amount changed → decrement by the **difference**.
+### B3. Returns never move a balance
+`hadas-api` `createReturn` / `updateReturn` / `updateReturnStatus` write the returns row only.
+A return is documentation; only its credit note — a negative invoice — counts, once. (The old
+`אושר` → balance-RPC rule is gone, and `אושר` is no longer a return status — see D3.)
 
 ---
 
@@ -126,18 +124,21 @@ one prior categorized invoice from that vendor (not retroactive).
 extractor's sign guess is never trusted. The composite msgid index lets the credit note share a
 `gmail_message_id` with the original invoice (different number).
 
-### D2. Credit-note → return matching, ±10 % tolerance
-`invoices-ingest` (return/credit handler). An incoming credit note is matched to an **open
-return** (status not `הסתיים` / "completed"). Three outcomes:
-- **A — clean match:** `|creditAmount − returnAmount| / returnAmount ≤ 0.10` → close the return,
-  write `supplier_credit_note_number/date/amount`, set status `הסתיים`.
-- **B — amount mismatch > 10 %:** still close the return **but** raise a `return_amount_mismatch`
-  alert. (If `existing.amount == 0`, treated as full mismatch, pct = 1.)
-- **C — no open return:** raise an `unmatched_credit_note` alert for manual review.
+### D2. Credit-note → return matching (`returnForCredit`)
+`invoices-ingest` `autoLinkCreditToReturn`, the weekly `POST /matching/run`, and the demo all
+call `returnForCredit` (`_shared/matching.ts`). Among the supplier's **open** returns
+(`isOpenReturn`, i.e. state `ממתינה לזיכוי` — not credited, not rejected) with the **same amount
+to the agora**:
+- **exactly one** → attach: `credit_invoice_id` + `supplier_credit_note_*`, status `זוכתה`;
+- **none** → a new return of its own, `opened_by_credit`, status `זוכתה`;
+- **two or more** → nothing is written; an `ambiguous_credit_note` alert lets her pick.
 
-### D3. Return status vocabulary (UI)
-`src/components/Returns.tsx`: `אושר` (approved) / `בטיפול` (in progress) / `נדחה` (rejected).
-Note the ingest path uses `הסתיים` for "completed" — a **vocabulary mismatch** flagged in 07.
+### D3. Return states — three, derived (owner, 28.11.2026)
+`returnState()` in `src/lib/matching.ts` (Deno twin identical): a credit on the return →
+`זוכתה`; rejected by hand → `נדחתה`; else `ממתינה לזיכוי`. Every screen (returns list, supplier
+card, ledger, search) reads that, never `returns.status`. Rejection is the only hand-set state
+(`PUT /returns/:id/status`, refused on a credited return). The old `אושר` / `בטיפול` / `נדחה` /
+`הסתיים` are migrated by `20261128100700_return_three_states.sql`.
 
 ---
 

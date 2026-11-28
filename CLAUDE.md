@@ -198,8 +198,15 @@ raising `statement_mismatch` on a gap. A statement never creates a supplier card
   *silently* — `loadDerived` skips a failing source — and the demo cannot catch it,
   because `demoClient` has no permissions and aliases `_v` back to the base table.
   The supplier-card note shipped this way and never appeared in production.
-- **Return vocabulary mismatch:** UI uses `אושר`/`בטיפול`/`נדחה`; ingest closes returns with
-  `הסתיים`. Both are live — don't unify them without checking `docs/07-OPEN-ISSUES.md`.
+- **A return has three states, and ONE function decides them** (owner, 28.11.2026):
+  `ממתינה לזיכוי` / `זוכתה` / `נדחתה`, from `returnState()` in `src/lib/matching.ts` (and its
+  byte-twin in `_shared/matching.ts`). The **credit link** decides — a credit on the return
+  (`credit_invoice_id`, or a legacy `supplier_credit_note_number`) → `זוכתה`; rejected by hand
+  → `נדחתה`; else `ממתינה לזיכוי`. `isOpenReturn` = `awaiting`, so a rejected return never
+  catches a credit. Screens read `ReturnEntry.state`, **never** `status`. The stored column
+  holds the same three words (migration `20261128100700`; `נדחה` is still read as rejected
+  until it runs), and only `PUT /returns/:id/status` writes it by hand — `נדחתה` or back to
+  `ממתינה לזיכוי`, refused on a credited return. The old `אושר`/`בטיפול`/`הסתיים` are gone.
 
 ## Demo mode
 
