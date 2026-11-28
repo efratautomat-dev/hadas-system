@@ -8,9 +8,10 @@
 --    `invoices.line_items` (text) and `delivery_notes.line_items` (jsonb, holding
 --    the same string). So an employee reading `invoices_v` / `delivery_notes_v`
 --    still reads every price. The owner's rule (05.11): an employee never sees or
---    types a price. The views strip the trailing `· ₪<number>` from every line for
---    a non-manager — the same anchor `parseLines` / `stripPrices` use on screen
---    (src/lib/lineItemsFormat.ts).
+--    types a price. The views strip EVERY money figure from every line for a
+--    non-manager — `₪4.90`, `4.90 ₪`, `12 ש״ח`, anywhere on the line, not only the
+--    trailing one — the same expression as `PRICE_TOKEN` / `stripPrices` on screen
+--    (src/lib/lineItemsFormat.ts). Change one, change the other.
 --
 -- 2. `is_credit`.
 --    The supplier card files a credit note under "זיכויים וחזרות" by its sign, and
@@ -24,8 +25,9 @@
 --    owner's prices are erased by the employee's correction of a quantity.
 --    ✓ DONE (step ג, 25.11.2026): `setLineItems` in hadas-api re-reads the stored
 --    text for a non-manager, drops any price she sent, and puts each stored price
---    back on its line (item + sku; a renamed line takes the price of the stored
---    line in the same position). Deploy hadas-api BEFORE or WITH this migration.
+--    back on its line (item + sku only — a renamed or added line gets NO price;
+--    `restoreStoredPrices` in _shared/lineItemsFormat.ts). Deploy hadas-api
+--    BEFORE or WITH this migration.
 --
 -- Column lists are copied from the LATEST definitions — invoices_v from
 -- 20260823000000_goods_pipeline, delivery_notes_v from
@@ -41,7 +43,7 @@ select
   case when public.current_user_role() = 'manager' then vat_amount        end as vat_amount,
   category,
   case when public.current_user_role() = 'manager' then line_items
-       else regexp_replace(line_items, '[ \t]*[·|-]?[ \t]*₪[ \t]*[0-9.,]+[ \t]*$', '', 'gn')
+       else regexp_replace(line_items, '[ \t]*[·|]?[ \t]*(-[ \t]*)?₪[ \t]*-?[ \t]*[0-9.,]*[0-9][0-9.,]*|[ \t]*[·|]?[ \t]*-?[0-9.,]*[0-9][0-9.,]*[ \t]*(₪|ש["״'']?ח(?![֐-׿]))', '', 'g')
   end as line_items,
   status, invoice_type, external_link, drive_file_link,
   drive_folder_link, message_link, sender_name, email_sender, received_at,
@@ -70,11 +72,11 @@ select
   case
     when public.current_user_role() = 'manager' then line_items
     when jsonb_typeof(line_items) = 'string' then
-      to_jsonb(regexp_replace(line_items #>> '{}', '[ \t]*[·|-]?[ \t]*₪[ \t]*[0-9.,]+[ \t]*$', '', 'gn'))
+      to_jsonb(regexp_replace(line_items #>> '{}', '[ \t]*[·|]?[ \t]*(-[ \t]*)?₪[ \t]*-?[ \t]*[0-9.,]*[0-9][0-9.,]*|[ \t]*[·|]?[ \t]*-?[0-9.,]*[0-9][0-9.,]*[ \t]*(₪|ש["״'']?ח(?![֐-׿]))', '', 'g'))
     when jsonb_typeof(line_items) = 'array' then
       (select coalesce(jsonb_agg(
                 case when jsonb_typeof(e) = 'string'
-                     then to_jsonb(regexp_replace(e #>> '{}', '[ \t]*[·|-]?[ \t]*₪[ \t]*[0-9.,]+[ \t]*$', '', 'gn'))
+                     then to_jsonb(regexp_replace(e #>> '{}', '[ \t]*[·|]?[ \t]*(-[ \t]*)?₪[ \t]*-?[ \t]*[0-9.,]*[0-9][0-9.,]*|[ \t]*[·|]?[ \t]*-?[0-9.,]*[0-9][0-9.,]*[ \t]*(₪|ש["״'']?ח(?![֐-׿]))', '', 'g'))
                      else e - 'price' - 'unit_price' - 'total' - 'amount' end), '[]'::jsonb)
          from jsonb_array_elements(line_items) e)
     else null

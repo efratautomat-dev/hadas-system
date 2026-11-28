@@ -11,7 +11,7 @@ import { buildLedger, statementDiff, statementVerdict, type ResetLike } from "..
 // The line-item text format, byte-locked twin of src/lib/lineItemsFormat.ts — used to
 // put the stored prices back when an employee saves an item list she was shown
 // without them (20261106000000_employee_line_items_mask).
-import { linesToText, parseLines, type ParsedLine } from "../_shared/lineItemsFormat.ts";
+import { linesToText, restoreStoredPrices } from "../_shared/lineItemsFormat.ts";
 // The matching rules — Deno twin of src/lib/matching.ts (scripts/check-twins.mjs).
 // POST /matching/run must decide exactly as the screens that explain its results,
 // or Settings → התאמות would list a reason the job does not act on.
@@ -1828,34 +1828,6 @@ function storedLineText(v: unknown): string {
     }).filter(Boolean).join("\n");
   }
   return "";
-}
-
-/**
- * Put each stored unit price back on the matching line of an employee's edit.
- *
- * Matched by item + model (דגם / מק״ט), the identity of a line; each stored line
- * gives its price once, so two identical lines keep two prices. A line she
- * RENAMED (the misread "חוט כותנה 6" that was really 8) no longer matches by
- * name, so a second pass takes the price of the stored line in the same position
- * — but only when that line was not already claimed by name. A line she added has
- * no stored counterpart and is saved without a price, which is the honest state.
- */
-function restoreStoredPrices(edited: string, stored: string): string {
-  const old = parseLines(stored);
-  const neu: ParsedLine[] = parseLines(edited).map(l => ({ ...l, price: "" }));
-  if (old.length === 0) return linesToText(neu);
-  const key = (l: ParsedLine) => `${l.item.trim().replace(/\s+/g, " ")}|${(l.sku ?? "").trim()}`;
-  const used = new Set<number>();
-  const given = new Set<number>();
-  neu.forEach((l, i) => {
-    const j = old.findIndex((o, k) => !used.has(k) && key(o) === key(l));
-    if (j >= 0) { used.add(j); given.add(i); l.price = old[j].price; }
-  });
-  neu.forEach((l, i) => {
-    if (given.has(i) || i >= old.length || used.has(i)) return;
-    used.add(i); l.price = old[i].price;
-  });
-  return linesToText(neu);
 }
 
 async function setInvoiceNotes(

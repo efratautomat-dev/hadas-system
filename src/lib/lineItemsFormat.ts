@@ -127,19 +127,81 @@ export function parsedTotal(lines: ParsedLine[]): number | null {
 }
 
 /**
- * The same text with every unit price taken out — what an employee is shown.
+ * A money figure written inside free text, in any of the shapes it turns up in:
+ * `₪4.90`, `· ₪ 1,234.50`, `₪-4.90`, `- ₪4.90`, `4.90 ₪`, `4.90₪`, `12 ש״ח`.
+ * Anywhere on the line, not only at its end — a price in the middle of a line is
+ * still a price (`עגבניות ₪4.90 — 12` is how a pasted note can read, and how a
+ * typed one could be made to read on purpose). The separator in front of it goes
+ * with it, so `עגבניות — 12 · ₪4.90` becomes `עגבניות — 12`.
+ *
+ * Mirrored in SQL by the employee line-items mask migration — change both.
+ */
+const PRICE_TOKEN =
+  /[ \t]*[·|]?[ \t]*(?:-[ \t]*)?₪[ \t]*-?[ \t]*[\d.,]*\d[\d.,]*|[ \t]*[·|]?[ \t]*-?[\d.,]*\d[\d.,]*[ \t]*(?:₪|ש["״']?ח(?![֐-׿]))/g
+
+/**
+ * The same text with every price taken out — what an employee is shown.
  *
  * Delivery-note line items are stored as TEXT with the price inline
  * (`עגבניות — 12 · ₪4.90`), so masking the amount columns alone still leaves
- * the price readable inside the line. Same anchor `parseLines` uses: the ₪ at
- * the end of the line. The database view applies the same expression for
+ * the price readable inside the line. Every `PRICE_TOKEN` on every line goes,
+ * wherever it sits. The database view applies the same expression for
  * production (see the employee line-items mask migration); this is the screen's
  * copy, so the demo — which has no views — shows what production will.
  */
 export function stripPrices(text: string | null | undefined): string {
   if (!text) return ''
   return String(text)
-    .split('\n')
-    .map(l => l.replace(/\s*[·|-]?\s*₪\s*[\d.,]+\s*$/, ''))
+    .split(/\r?\n/)
+    .map(l => l.replace(PRICE_TOKEN, ''))
     .join('\n')
+}
+
+/** Item / SKU text from an employee: every price figure out, and the ₪ sign
+ *  itself, so nothing she types can be read back as a price by `parseLines`. */
+function scrubText(s: string | null | undefined): string {
+  return stripPrices(s ?? '').replace(/₪/g, '').replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * An employee's edit of an item list, with the STORED prices put back — the
+ * only prices it can carry. The owner's rule: an employee never sees or types a
+ * price. She reads the list without prices (the `_v` views strip them), so the
+ * text she saves has none, and saving it as-is would erase the owner's.
+ *
+ * Every price in her text is dropped, wherever it sits — the trailing one, and
+ * one typed into the item or the מק״ט (`Foo ₪999 —` would otherwise be stored as
+ * item `Foo ₪999` and read back by `parseLines` later as a price of 999).
+ *
+ * Then each line takes a stored price only from a stored line with the SAME
+ * identity (item + מק״ט, whitespace collapsed, price figures ignored):
+ *   1. the stored line in the same position, when its identity is the same —
+ *      so two identical lines keep their own prices where they stand;
+ *   2. otherwise the first unclaimed stored line with that identity.
+ * Each stored price is given once. A line she RENAMED, or added, gets no price:
+ * a price never moves to a line whose item text differs from the one it was
+ * stored on. The rename is the honest cost — the line keeps its quantity, the
+ * manager sees it unpriced and can enter the price again. Before, a renamed line
+ * took the price of its position, which let a price be walked from one item to
+ * another by renaming, saving and renaming back.
+ */
+export function restoreStoredPrices(edited: string, stored: string): string {
+  const old = parseLines(stored)
+  const neu: ParsedLine[] = parseLines(edited).map(l => ({
+    item: scrubText(l.item), sku: scrubText(l.sku), quantity: l.quantity, price: '',
+  }))
+  const ident = (l: ParsedLine) => `${scrubText(l.item)}|${scrubText(l.sku)}`
+  const used = new Set<number>()
+  const given = new Set<number>()
+  neu.forEach((l, i) => {
+    if (i < old.length && ident(old[i]) === ident(l)) {
+      used.add(i); given.add(i); l.price = old[i].price
+    }
+  })
+  neu.forEach((l, i) => {
+    if (given.has(i)) return
+    const j = old.findIndex((o, k) => !used.has(k) && ident(o) === ident(l))
+    if (j >= 0) { used.add(j); l.price = old[j].price }
+  })
+  return linesToText(neu)
 }

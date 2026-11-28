@@ -1,6 +1,7 @@
 import { demoTables, demoUser } from '../data/demoData'
 import { todayIso, nowIso } from './clock'
 import { getDemoRole } from './demoGate'
+import { restoreStoredPrices } from './lineItemsFormat'
 import { upsertSetting } from './demoSettings'
 import { matchDeliveries, autoMatchPayments, returnForCredit, MATCHING_START_KEY, DN_MATCH_MODE_KEY, PAY_AUTO_KEY, MATCHING_LAST_RUN_KEY, type DnLink, type InvoicePaymentLink, type PaymentReject } from './matching'
 
@@ -452,18 +453,28 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
   }
 
   // ── PUT /delivery-notes/:id/line-items · /invoices/:id/line-items ────────
+  // Same as hadas-api's setLineItems: an employee's list arrives without prices
+  // (she is shown it stripped), so the stored prices are put back and any price
+  // she typed is dropped. Without this the demo erases the owner's prices on the
+  // first quantity fix, which production does not.
+  const employeeLines = (edited: string, stored: unknown): string => {
+    if (getDemoRole() !== 'employee') return edited
+    const text = typeof stored === 'string' ? stored
+      : Array.isArray(stored) ? stored.filter(x => typeof x === 'string').join('\n') : ''
+    return restoreStoredPrices(edited, text)
+  }
   const dnLines = path.match(/^\/delivery-notes\/([^/]+)\/line-items$/)
   if (method === 'PUT' && dnLines) {
     const note = find('delivery_notes', dnLines[1])
     if (!note) return null
-    note.line_items = String(b.lineItems ?? '')
+    note.line_items = employeeLines(String(b.lineItems ?? ''), note.line_items)
     return { success: true }
   }
   const invLines = path.match(/^\/invoices\/([^/]+)\/line-items$/)
   if (method === 'PUT' && invLines) {
     const inv = find('invoices', invLines[1])
     if (!inv) return null
-    inv.line_items = String(b.lineItems ?? '')
+    inv.line_items = employeeLines(String(b.lineItems ?? ''), inv.line_items)
     return { success: true }
   }
 
