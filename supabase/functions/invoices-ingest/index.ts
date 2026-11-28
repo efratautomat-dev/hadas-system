@@ -21,8 +21,8 @@ import { linesToText, parseLines, type ParsedLine } from "../_shared/lineItemsFo
 // arrival here, the weekly run in hadas-api and the demo all decide with the SAME
 // functions, so a pair the screen calls "will close" is the pair that closes.
 import {
-  matchDeliveries, returnForCredit, ambiguousCreditAlert, AMBIGUOUS_CREDIT_ALERT, RETURN_CREDITED_STATUS, MATCHING_START_KEY, DN_MATCH_MODE_KEY, DN_WINDOW_DAYS,
-  type DnLink, type DnMatchMode,
+  matchDeliveries, returnForCredit, ambiguousCreditAlert, AMBIGUOUS_CREDIT_ALERT, RETURN_CREDITED_STATUS, MATCHING_START_KEY, DN_WINDOW_DAYS,
+  type DnLink,
 } from "../_shared/matching.ts";
 
 // ─── Config ────────────────────────────────────────────────────────────────
@@ -2521,8 +2521,7 @@ async function openPipelineForInvoice(
 //     candidate (same supplier, same amount to the agora, within DN_WINDOW_DAYS,
 //     neither side already taken). Two candidates, a partial, a combination —
 //     nothing is linked, and Settings → התאמות says why;
-//   · `dn_match_mode` decides what a new automatic link starts as: 'pending'
-//     (the default — closed, waiting for her ✓) or 'auto' (approved at link time);
+//   · a link is final, automatic or not (owner, 28.11 — no approval step);
 //   · a credit note lands on the one open return of the same amount, opens a
 //     closed one of its own when there is none, and raises an
 //     `ambiguous_credit_note` alert — touching nothing — when there are two or
@@ -2532,11 +2531,11 @@ async function openPipelineForInvoice(
 // already filed, and the weekly run (hadas-api `POST /matching/run`) applies the
 // same rules again. Losing a document over a link would be the larger loss.
 
-type MatchingSettings = { startDate: string | null; dnMode: DnMatchMode };
+type MatchingSettings = { startDate: string | null };
 
 /**
- * `matching_start_date` and `dn_match_mode`, read per document — the owner moves
- * them in Settings and a run must not act on a value she already changed. An
+ * `matching_start_date`, read per document — the owner moves it in Settings and
+ * a run must not act on a value she already changed. An
  * unreadable setting means NO start date, i.e. nothing links: guessing one would
  * link history nobody asked to have linked.
  */
@@ -2544,10 +2543,10 @@ async function loadMatchingSettings(
   supabase: SupabaseClient, log: Logger, msgId: string,
 ): Promise<MatchingSettings> {
   const { data, error } = await supabase.from("app_settings")
-    .select("key, value").in("key", [MATCHING_START_KEY, DN_MATCH_MODE_KEY]);
+    .select("key, value").in("key", [MATCHING_START_KEY]);
   if (error) {
     await log("warn", `matching settings unreadable — no automatic linking: ${error.message}`, {}, msgId);
-    return { startDate: null, dnMode: "pending" };
+    return { startDate: null };
   }
   const rows = (data ?? []) as Array<{ key: string; value: unknown }>;
   const get = (k: string) => String(rows.find(r => r.key === k)?.value ?? "").trim();
@@ -2555,7 +2554,6 @@ async function loadMatchingSettings(
   return {
     // Same test as the screen's useMatchingStart: a YYYY-MM-DD or nothing.
     startDate: /^\d{4}-\d{2}-\d{2}$/.test(start) ? start : null,
-    dnMode:    get(DN_MATCH_MODE_KEY) === "auto" ? "auto" : "pending",
   };
 }
 
@@ -2569,7 +2567,6 @@ function shiftIsoDay(iso: string, days: number): string {
 function legacyNoteStatusFor(stage: string, linkCount: number): string {
   switch (stage) {
     case "in_ledger":         return "archived";
-    case "awaiting_approval": return "linked";
     case "awaiting_invoice":  return "unlinked";
     default:                  return linkCount > 0 ? "linked" : "pending";
   }
@@ -2581,8 +2578,7 @@ function legacyNoteStatusFor(stage: string, linkCount: number): string {
  * without its `goodsArrived` branch: nothing at ingest witnesses goods arriving.
  *
  *   still awaiting_goods                  → stays awaiting_goods
- *   has invoices, ALL ledger-approved     → in_ledger
- *   has invoices, any not approved        → awaiting_approval
+ *   has invoices                          → in_ledger  (a link is final — owner, 28.11)
  *   no invoices, settled by a receipt     → in_ledger
  *   no invoices                           → awaiting_invoice
  *
@@ -2603,12 +2599,7 @@ async function recomputeNoteStageAtIngest(supabase: SupabaseClient, noteId: stri
   if (note.stage === "awaiting_goods") {
     stage = "awaiting_goods";
   } else if (links.length > 0) {
-    const { data: invs, error: invErr } = await supabase.from("invoices")
-      .select("id, ledger_approved_at").in("id", links);
-    if (invErr) return invErr.message;
-    const approved = new Set(((invs ?? []) as Array<{ id: string; ledger_approved_at: string | null }>)
-      .filter(i => i.ledger_approved_at).map(i => String(i.id)));
-    stage = links.every(l => approved.has(l)) ? "in_ledger" : "awaiting_approval";
+    stage = "in_ledger";
   } else {
     stage = note.receipt_settled_at ? "in_ledger" : "awaiting_invoice";
   }
@@ -2721,14 +2712,11 @@ async function autoLinkDelivery(
       return null;
     }
 
-    // "התאמה אוטומטית מוחלטת" approves at link time; the default waits for her ✓.
-    const approved = settings.dnMode === "auto";
+    // A link is final (owner, 28.11) — no approval step.
     const { error: insErr } = await supabase.from("delivery_note_invoices").insert({
       delivery_note_id: mine.delivery_note_id,
       invoice_id:       mine.invoice_id,
       matched_by:       "auto",
-      approved_at:      approved ? now : null,
-      approved_by:      approved ? "אוטומטי" : null,
     });
     if (insErr) {
       // 23505: the pair exists already (a concurrent run made it) — that is the
@@ -2743,8 +2731,6 @@ async function autoLinkDelivery(
     await log("info", "auto-matched delivery note ↔ invoice", {
       deliveryNoteId: mine.delivery_note_id,
       invoiceId:      mine.invoice_id,
-      mode:           settings.dnMode,
-      approved,
       from:           isInvoice ? "invoice" : "delivery_note",
     }, msgId);
     return isInvoice ? mine.delivery_note_id : mine.invoice_id;
@@ -4386,7 +4372,7 @@ async function handleNonInvoice(
       if (target.stage === "awaiting_goods") {
         const { data: links } = await supabase.from("delivery_note_invoices")
           .select("invoice_id").eq("delivery_note_id", attachId).limit(1);
-        patch.stage = (links && links.length > 0) ? "awaiting_approval" : "awaiting_invoice";
+        patch.stage = (links && links.length > 0) ? "in_ledger" : "awaiting_invoice";
       }
 
       const { error: updErr } = await supabase.from("delivery_notes")

@@ -17,7 +17,7 @@ import { linesToText, restoreStoredPrices } from "../_shared/lineItemsFormat.ts"
 // or Settings → התאמות would list a reason the job does not act on.
 import {
   autoMatchPayments, matchDeliveries, returnForCredit, ambiguousCreditAlert, AMBIGUOUS_CREDIT_ALERT, RETURN_CREDITED_STATUS,
-  MATCHING_START_KEY, DN_MATCH_MODE_KEY, PAY_AUTO_KEY, MATCHING_LAST_RUN_KEY,
+  MATCHING_START_KEY, PAY_AUTO_KEY, MATCHING_LAST_RUN_KEY,
   type DnLink, type InvoicePaymentLink, type PaymentReject,
 } from "../_shared/matching.ts";
 
@@ -477,8 +477,8 @@ async function deleteInvoice(supabase: SupabaseClient, id: string): Promise<Resp
 
   // 3b. Delivery notes attached to this invoice. `delivery_note_invoices` cascades on
   //     the delete below, but a cascade only removes the LINK — it cannot know what
-  //     state the note should land in, and a note left at `awaiting_approval` pointing
-  //     at an invoice that no longer exists is a pair nobody can ever resolve.
+  //     state the note should land in, and a note left "closed" pointing at an
+  //     invoice that no longer exists is a pair nobody can ever resolve.
   //     Rejecting a ₪20K invoice is exactly this path, so it is not a rare case.
   //     Captured BEFORE the delete, because afterwards the link rows are gone.
   const { data: linkedNotes } = await supabase.from("delivery_note_invoices")
@@ -491,7 +491,7 @@ async function deleteInvoice(supabase: SupabaseClient, id: string): Promise<Resp
   if (error) return json({ error: error.message }, 500);
 
   // 4b. Re-derive each of those notes from what it STILL holds. A note that also
-  //     carries another invoice is still paired (and maybe now fully approved); one
+  //     carries another invoice is still paired (and closed); one
   //     left with none goes back to waiting for an invoice; one still waiting for
   //     goods stays waiting — withdrawing a bill does not make goods arrive.
   //     The empty shell an invoice opened (no goods, no number, no other invoice,
@@ -746,7 +746,7 @@ async function createDeliveryNote(req: Request, supabase: SupabaseClient): Promi
   //                      the employee saw and leave the stage alone.
   //   awaiting_goods   — his INVOICE arrived first and opened a chain. The goods
   //                      just closed that gap, so with an invoice already attached
-  //                      the pair is now ready for a person: awaiting_approval.
+  //                      the pair is complete: in_ledger (a link is final).
   //
   // Nothing is adopted automatically. Two deliveries from one supplier in a week
   // are ordinary, and a silent merge loses a shipment while a duplicate only shows
@@ -828,12 +828,9 @@ async function createDeliveryNote(req: Request, supabase: SupabaseClient): Promi
     // photograph never displaces a file that is already on the row.
     if (storageUrl && !target.storage_url) patch.storage_url = storageUrl;
     // Goods have now been seen, so a row that was waiting for them moves on — but
-    // to WHERE depends on what it already holds. An invoice-first chain has its
-    // invoice and is now ready for a person; an order's shell holds nothing yet
-    // and is still waiting for one. Reading the link table rather than assuming:
-    // sending an order to `awaiting_approval` would ask someone to approve a
-    // delivery against an invoice that does not exist. recomputeNoteStage reads
-    // the links (and their approval) and writes the legacy mirror with the stage.
+    // to WHERE depends on what it already holds: an invoice-first chain is
+    // complete (a link is final), an order's shell still waits for its invoice.
+    // recomputeNoteStage reads the links and writes the legacy mirror with the stage.
     if (Object.keys(patch).length > 0) {
       const { error: updErr } = await supabase.from("delivery_notes")
         .update(patch).eq("id", String(adoptId));
@@ -984,7 +981,8 @@ async function matchDeliveryNote(supabase: SupabaseClient, arrivedId: string): P
 // The legacy `status` column and the single `invoice_id` are still WRITTEN here, as
 // a mirror, because screens and scripts still read them. They are no longer the
 // truth: stage and the link table are. Dropping the mirror is a later, separate step.
-type PipelineStage = "awaiting_goods" | "awaiting_invoice" | "awaiting_approval" | "in_ledger";
+// No "awaiting_approval" (owner, 28.11): a linked note is final.
+type PipelineStage = "awaiting_goods" | "awaiting_invoice" | "in_ledger";
 
 /** Which invoices is this delivery note attached to? */
 async function linkedInvoiceIds(supabase: SupabaseClient, noteId: string): Promise<string[]> {
@@ -1001,7 +999,6 @@ async function linkedInvoiceIds(supabase: SupabaseClient, noteId: string): Promi
 function legacyStatusFor(stage: PipelineStage, linkCount: number): string {
   switch (stage) {
     case "in_ledger":         return "archived";
-    case "awaiting_approval": return "linked";
     case "awaiting_invoice":  return "unlinked";
     case "awaiting_goods":    return linkCount > 0 ? "linked" : "pending";
   }
@@ -1016,8 +1013,8 @@ function legacyStatusFor(stage: PipelineStage, linkCount: number): string {
  *   still waiting for goods (and the caller does not say they arrived)
  *                                        → awaiting_goods. Nothing here makes goods
  *                                          appear; only a person saying so does.
- *   has invoices, ALL ledger-approved    → in_ledger
- *   has invoices, any not approved       → awaiting_approval  (ledgerApproveInvoice's rule)
+ *   has invoices                         → in_ledger  (a link is final — owner, 28.11;
+ *                                          there is no approval step any more)
  *   no invoices, settled by a receipt    → in_ledger
  *   no invoices                          → awaiting_invoice
  *
@@ -1039,12 +1036,7 @@ async function recomputeNoteStage(
   if (note.stage === "awaiting_goods" && !opts.goodsArrived) {
     stage = "awaiting_goods";
   } else if (links.length > 0) {
-    const { data: invs, error: invErr } = await supabase.from("invoices")
-      .select("id, ledger_approved_at").in("id", links);
-    if (invErr) return { stage: null, remaining: links.length, error: invErr.message };
-    const approved = new Set((invs ?? [])
-      .filter(i => i.ledger_approved_at).map(i => String(i.id)));
-    stage = links.every(l => approved.has(l)) ? "in_ledger" : "awaiting_approval";
+    stage = "in_ledger";
   } else {
     stage = note.receipt_settled_at ? "in_ledger" : "awaiting_invoice";
   }
@@ -1068,18 +1060,14 @@ async function moveNoteLinks(
   supabase: SupabaseClient, fromId: string, toId: string,
 ): Promise<string | null> {
   const { data: links, error: readErr } = await supabase.from("delivery_note_invoices")
-    .select("invoice_id, created_by, matched_by, approved_at, approved_by").eq("delivery_note_id", fromId);
+    .select("invoice_id, created_by, matched_by").eq("delivery_note_id", fromId);
   if (readErr) return readErr.message;
-  // How the link was made and whether she approved it travel with it — a moved
-  // link must not come back "ממתינה לאישור" after she already approved it.
-  type MovedLink = {
-    invoice_id: string; created_by: string | null; matched_by: string | null;
-    approved_at: string | null; approved_by: string | null;
-  };
+  // How the link was made travels with it.
+  type MovedLink = { invoice_id: string; created_by: string | null; matched_by: string | null };
   const rows = ((links ?? []) as MovedLink[])
     .map(l => ({
       delivery_note_id: toId, invoice_id: String(l.invoice_id), created_by: l.created_by ?? null,
-      matched_by: l.matched_by ?? null, approved_at: l.approved_at ?? null, approved_by: l.approved_by ?? null,
+      matched_by: l.matched_by ?? null,
     }));
   if (rows.length > 0) {
     const { error: insErr } = await supabase.from("delivery_note_invoices")
@@ -1131,11 +1119,8 @@ async function linkDeliveryNote(
   const { invoice_id } = await req.json();
   if (!invoice_id) return json({ error: "invoice_id is required" }, 400);
 
-  // The invoice decides the resulting stage. Attaching a note to an invoice that is
-  // ALREADY in the ledger (the consolidated case, where a late note joins an invoice
-  // the owner approved last week) must not reopen an approval nobody is waiting on.
   const { data: inv } = await supabase.from("invoices")
-    .select("id, ledger_approved_at, invoice_date, invoice_number").eq("id", invoice_id).maybeSingle();
+    .select("id, invoice_date, invoice_number").eq("id", invoice_id).maybeSingle();
   if (!inv) return json({ error: "Invoice not found" }, 404);
 
   // ── An invoice cannot predate the order it is supposed to be for ─────────
@@ -1156,25 +1141,21 @@ async function linkDeliveryNote(
     }, 409);
   }
 
-  // A person chose this pair, so it is approved at once — in both
-  // `dn_match_mode`s (05.11 §35). Only an AUTOMATIC link waits for her approval.
-  // Who approved comes from the JWT, never from the body.
-  const stamp = new Date().toISOString();
+  // A link is final (owner, 28.11) — no approval step; a mistake is undone with
+  // "ביטול קישור". Who linked comes from the JWT, never from the body.
   const { error: linkErr } = await supabase.from("delivery_note_invoices")
     .upsert(
       {
         delivery_note_id: id, invoice_id, created_by: actor ?? null,
-        matched_by: "manual", approved_at: stamp, approved_by: actor ?? null,
+        matched_by: "manual",
       },
       { onConflict: "delivery_note_id,invoice_id" },
     );
   if (linkErr) return json({ error: linkErr.message }, 500);
 
-  // The stage is DERIVED from every link the note now holds, not from this one
-  // invoice: an approved invoice joining a note that also carries an unapproved one
-  // must not put the note in the ledger (the rule ledgerApproveInvoice enforces),
-  // and an invoice attached to a row still waiting for goods leaves it waiting —
-  // goodsArrivedWithInvoice is the witness for that step, not the link.
+  // The stage is DERIVED: an invoice attached to a row still waiting for goods
+  // leaves it waiting — goodsArrivedWithInvoice is the witness for that step,
+  // not the link.
   const { stage, error } = await recomputeNoteStage(supabase, id);
   if (error) return json({ error }, 500);
   return json({ success: true, stage });
@@ -1189,12 +1170,10 @@ async function linkDeliveryNote(
  * supplier's invoice in the box; asking someone to type a grid describing a
  * document that is already attached is asking her to copy it out by hand.
  *
- * A PERSON says it, and that is the whole design. `ledgerApproveInvoice`
- * deliberately refuses to move a row that is still waiting for goods, because
- * approving an invoice does not make goods appear and "בכרטסת" on a delivery
- * nobody witnessed is the system asserting something it cannot know. That stays
- * exactly as it is. This route is the witness — one click that says the goods
- * came with the invoice — and only then does the row become approvable.
+ * A PERSON says it, and that is the whole design: a link alone never moves a row
+ * that is still waiting for goods, because "בכרטסת" on a delivery nobody
+ * witnessed is the system asserting something it cannot know. This route is the
+ * witness — one click that says the goods came with the invoice.
  *
  * Employees may call it: it is a statement about goods, made by whoever took
  * them in, and it carries no figure.
@@ -1217,10 +1196,7 @@ async function goodsArrivedWithInvoice(
   if (attached.length === 0)
     return json({ error: "אין חשבונית מוצמדת לשורה הזו" }, 409);
 
-  // Goods are now witnessed; the next stage is DERIVED, not assumed. If every
-  // attached invoice was already ledger-approved (approved before the goods came),
-  // the row goes straight to in_ledger — a fixed awaiting_approval would leave it
-  // there forever, since approving an approved invoice re-derives nothing.
+  // Goods are now witnessed; the next stage is DERIVED, not assumed.
   const { stage, error } = await recomputeNoteStage(supabase, noteId, { goodsArrived: true });
   if (error) return json({ error }, 500);
   return json({ success: true, stage });
@@ -1247,102 +1223,6 @@ async function unlinkDeliveryNote(
   const { stage, remaining, error } = await recomputeNoteStage(supabase, id);
   if (error) return json({ error }, 500);
   return json({ success: true, stage, remaining });
-}
-
-// ─── The gate into the ledger (§6.e, §6.7) ────────────────────────────────────
-//
-// Approval is stamped on the INVOICE, not on the note, because the money is the
-// invoice's and it must enter the balance exactly ONCE however many deliveries it
-// covers (§6.c). Approving therefore moves every note attached to it in one go —
-// which is precisely what makes a consolidated invoice one decision instead of five.
-//
-// NOTE this is not `invoices.awaiting_approval`. That is the ₪20K threshold gate and
-// it is a different question, decided on a different screen. They coexist.
-async function ledgerApproveInvoice(
-  supabase: SupabaseClient, id: string, actor?: string,
-): Promise<Response> {
-  const { data: inv, error: fetchErr } = await supabase.from("invoices")
-    .select("id, ledger_approved_at").eq("id", id).maybeSingle();
-  if (fetchErr) return json({ error: fetchErr.message }, 500);
-  if (!inv)     return json({ error: "Invoice not found" }, 404);
-
-  // Idempotent: approving twice must not re-stamp the date or re-report the move.
-  if (inv.ledger_approved_at) return json({ success: true, alreadyApproved: true, notesMoved: 0 });
-
-  const { error } = await supabase.from("invoices")
-    .update({ ledger_approved_at: new Date().toISOString(), ledger_approved_by: actor ?? null })
-    .eq("id", id);
-  if (error) return json({ error: error.message }, 500);
-
-  const { data: links } = await supabase.from("delivery_note_invoices")
-    .select("delivery_note_id").eq("invoice_id", id);
-  const noteIds = ((links ?? []) as Array<{ delivery_note_id: string }>)
-    .map(r => String(r.delivery_note_id));
-
-  // ⚠️ Rows still WAITING FOR GOODS are left where they are.
-  //
-  // This used to move every linked row to `in_ledger`, which said the chain was
-  // complete — of a row whose goods have not arrived. Approving an invoice does
-  // not make goods turn up, and "בכרטסת" on a delivery that never happened is the
-  // system asserting something nobody witnessed.
-  //
-  // The invoice is approved either way; only the rows that were actually waiting
-  // on this decision move.
-  // ── A row moves only when ALL of its invoices are approved ────────────────
-  //
-  // One delivery can carry several invoices — a supplier who bills it in parts —
-  // and the owner's rule is that they live on ONE row. So approving one of them
-  // does not finish the row: "בכרטסת" on a delivery that still has an unapproved
-  // bill against it says the money is settled when part of it is not.
-  //
-  // The other direction is unchanged and is the consolidated case: one invoice
-  // across several deliveries closes all of them at once, and the amount enters
-  // the balance once, from the invoice.
-  // recomputeNoteStage applies exactly that rule (and leaves awaiting_goods rows
-  // alone), so approval and every other handler cannot disagree about it.
-  const moved = await recomputeNotes(supabase, noteIds);
-  return json({ success: true, notesMoved: moved });
-}
-
-/** Re-derive several notes; returns how many actually changed stage. */
-async function recomputeNotes(supabase: SupabaseClient, noteIds: string[]): Promise<number> {
-  if (noteIds.length === 0) return 0;
-  const { data: before } = await supabase.from("delivery_notes")
-    .select("id, stage").in("id", noteIds);
-  const prior = new Map((before ?? []).map(n => [String(n.id), String(n.stage)]));
-  let moved = 0;
-  for (const noteId of noteIds) {
-    const res = await recomputeNoteStage(supabase, noteId);
-    if (res.error) console.error("[ledger] note re-derive failed:", noteId, res.error);
-    else if (res.stage && res.stage !== prior.get(noteId)) moved++;
-  }
-  return moved;
-}
-
-// The reverse (§6.14: "ביטול הצמדה אחרי אישור"). Reversible on purpose — an approval
-// given by mistake is a mistake about a pair, not about a document, and nothing is
-// destroyed by taking it back.
-async function ledgerUnapproveInvoice(supabase: SupabaseClient, id: string): Promise<Response> {
-  const { data: inv, error: fetchErr } = await supabase.from("invoices")
-    .select("id, ledger_approved_at").eq("id", id).maybeSingle();
-  if (fetchErr) return json({ error: fetchErr.message }, 500);
-  if (!inv)     return json({ error: "Invoice not found" }, 404);
-  if (!inv.ledger_approved_at) return json({ success: true, alreadyPending: true, notesMoved: 0 });
-
-  const { error } = await supabase.from("invoices")
-    .update({ ledger_approved_at: null, ledger_approved_by: null })
-    .eq("id", id);
-  if (error) return json({ error: error.message }, 500);
-
-  const { data: links } = await supabase.from("delivery_note_invoices")
-    .select("delivery_note_id").eq("invoice_id", id);
-  const noteIds = ((links ?? []) as Array<{ delivery_note_id: string }>)
-    .map(r => String(r.delivery_note_id));
-  // Same derivation as the approve side: a row waiting for goods stays there
-  // (un-approving does not make goods appear), and the rest fall back to
-  // awaiting_approval because this invoice is no longer approved.
-  const moved = await recomputeNotes(supabase, noteIds);
-  return json({ success: true, notesMoved: moved });
 }
 
 // ─── Suggested matches (§6.f) ─────────────────────────────────────────────────
@@ -3891,22 +3771,6 @@ async function attachReturnCredit(req: Request, supabase: SupabaseClient, id: st
   return json(data);
 }
 
-/**
- * PUT /delivery-notes/:id/approve | unapprove — "אשר התאמה" (05.11 §35). Every link
- * row of the note gets her stamp; the note closes as approved and leaves the lists
- * (kept, under "ארכיון"). Manager-only.
- */
-async function setDeliveryLinkApproval(
-  supabase: SupabaseClient, noteId: string, on: boolean, actor?: string,
-): Promise<Response> {
-  const { data, error } = await supabase.from("delivery_note_invoices")
-    .update({ approved_at: on ? new Date().toISOString() : null, approved_by: on ? (actor ?? null) : null })
-    .eq("delivery_note_id", noteId).select("invoice_id");
-  if (error) return json({ error: error.message }, 500);
-  if (!data || data.length === 0) return json({ error: "אין חשבונית מקושרת לתעודה" }, 404);
-  return json({ success: true, approved: on });
-}
-
 /** Every row of a table, paged — PostgREST answers at most ~1000 rows a request. */
 async function fetchAll(
   supabase: SupabaseClient, table: string, columns: string, orderBy: string[],
@@ -3925,9 +3789,6 @@ async function fetchAll(
   return out;
 }
 
-/** approved_by on a link the job approves itself (dn_match_mode = 'auto'). */
-const AUTO_APPROVER = "אוטומטי";
-
 /**
  * POST /matching/run — one run of the matching job. Manager-only; the weekly cron
  * calls it with the machine key (supabase/SCHEDULE-MATCHING-RUN.sql).
@@ -3935,8 +3796,8 @@ const AUTO_APPROVER = "אוטומטי";
  * Exactly the demo's run, on the shared rules (`_shared/matching.ts`):
  *   · payments ↔ invoices — only while app_settings `payment_auto_match` is not
  *     'off'; only pairs unique on BOTH sides; never a pair she undid;
- *   · delivery notes ↔ invoices — exactly one candidate on both sides; approved
- *     at once only in `dn_match_mode` = 'auto', otherwise waiting for her;
+ *   · delivery notes ↔ invoices — exactly one candidate on both sides; a link
+ *     is final (owner, 28.11);
  *   · credit notes → returns — the one open return with the same supplier and
  *     amount; a new closed return when there is none; with two or more, an
  *     `ambiguous_credit_note` alert (once per credit, never twice) and nothing
@@ -3948,7 +3809,7 @@ const AUTO_APPROVER = "אוטומטי";
  */
 async function runMatching(supabase: SupabaseClient, auth: AuthResult): Promise<Response> {
   const { data: settingRows, error: setErr } = await supabase.from("app_settings")
-    .select("key, value").in("key", [MATCHING_START_KEY, PAY_AUTO_KEY, DN_MATCH_MODE_KEY]);
+    .select("key, value").in("key", [MATCHING_START_KEY, PAY_AUTO_KEY]);
   if (setErr) return json({ error: setErr.message }, 500);
   const setting = (k: string) =>
     ((settingRows ?? []) as Array<{ key: string; value: string | null }>).find(r => r.key === k)?.value ?? null;
@@ -3969,7 +3830,7 @@ async function runMatching(supabase: SupabaseClient, auth: AuthResult): Promise<
       fetchAll(supabase, "invoice_payments", "invoice_id, payment_id, paid_date, matched_by, matched_at", ["id"]),
       fetchAll(supabase, "invoice_payment_rejects", "invoice_id, payment_id", ["invoice_id", "payment_id"]),
       fetchAll(supabase, "delivery_notes", "id, supplier_id, date, amount, invoice_id, receipt_settled_at, intake_source, is_duplicate", ["id"]),
-      fetchAll(supabase, "delivery_note_invoices", "delivery_note_id, invoice_id, created_at, matched_by, approved_at, approved_by", ["delivery_note_id", "invoice_id"]),
+      fetchAll(supabase, "delivery_note_invoices", "delivery_note_id, invoice_id, created_at, matched_by", ["delivery_note_id", "invoice_id"]),
       fetchAll(supabase, "returns", "id, supplier_id, amount, date, reason, created_by, credit_invoice_id, supplier_credit_note_number, status", ["id"]),
     ]);
 
@@ -3994,14 +3855,12 @@ async function runMatching(supabase: SupabaseClient, auth: AuthResult): Promise<
     }
 
     // ── Delivery notes ↔ invoices ──────────────────────────────────────────
-    const absolute = setting(DN_MATCH_MODE_KEY) === "auto";
     const dn = matchDeliveries({ notes, invoices, links: dnLinks as unknown as DnLink[], startDate: start, now });
     let delivered = 0;
     for (const l of dn.add) {
       const { data, error } = await supabase.from("delivery_note_invoices").upsert({
         delivery_note_id: l.delivery_note_id, invoice_id: l.invoice_id, created_by: "matching",
         matched_by: "auto",
-        approved_at: absolute ? now : null, approved_by: absolute ? AUTO_APPROVER : null,
       }, { onConflict: "delivery_note_id,invoice_id", ignoreDuplicates: true }).select("invoice_id");
       if (error) throw new Error(`delivery_note_invoices insert failed: ${error.message}`);
       if ((data ?? []).length === 0) continue;
@@ -4203,8 +4062,6 @@ const EMPLOYEE_PIPELINE_WRITES: RegExp[] = [
   // a judgement about goods she handled, which is hers to make.
   /^\/delivery-notes\/[^/]+\/pair$/,
   /^\/delivery-notes\/[^/]+\/unlink$/,
-  /^\/invoices\/[^/]+\/ledger-approve$/,
-  /^\/invoices\/[^/]+\/ledger-unapprove$/,
 ];
 
 function employeeMayAccess(method: string, path: string): boolean {
@@ -4370,15 +4227,6 @@ Deno.serve(async (req: Request) => {
     const invoiceApproveMatch = path.match(/^\/invoices\/([^/]+)\/approve$/);
     if (invoiceApproveMatch && req.method === "PUT")
       return await approveInvoice(supabase, invoiceApproveMatch[1]);
-
-    // The GOODS pipeline's gate — distinct from /approve above, which clears the ₪20K
-    // threshold flag. Named in full so the two can never be confused at a call site.
-    const ledgerApproveMatch = path.match(/^\/invoices\/([^/]+)\/ledger-approve$/);
-    if (ledgerApproveMatch && req.method === "PUT")
-      return await ledgerApproveInvoice(supabase, ledgerApproveMatch[1], auth.email);
-    const ledgerUnapproveMatch = path.match(/^\/invoices\/([^/]+)\/ledger-unapprove$/);
-    if (ledgerUnapproveMatch && req.method === "PUT")
-      return await ledgerUnapproveInvoice(supabase, ledgerUnapproveMatch[1]);
 
     const invoiceMatch = path.match(/^\/invoices\/([^/]+)$/);
     if (invoiceMatch) {
@@ -4601,9 +4449,6 @@ Deno.serve(async (req: Request) => {
     const retCredit = path.match(/^\/returns\/([^/]+)\/credit$/);
     if (retCredit && req.method === "PUT")
       return await attachReturnCredit(req, supabase, decodeURIComponent(retCredit[1]));
-    const dnApproval = path.match(/^\/delivery-notes\/([^/]+)\/(approve|unapprove)$/);
-    if (dnApproval && req.method === "PUT")
-      return await setDeliveryLinkApproval(supabase, dnApproval[1], dnApproval[2] === "approve", auth.email);
     if (path === "/matching/run" && req.method === "POST")
       return await runMatching(supabase, auth);
 
