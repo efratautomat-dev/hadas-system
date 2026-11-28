@@ -117,6 +117,22 @@ const DEMO_INVOICE_NOTES: Record<string, string> = {
   inv_018: 'הספק חייב 400 מטר וסיפק 380. סוכם זיכוי על ההפרש — לא לאשר לתשלום עד שהזיכוי מגיע.',
 }
 
+// ── When a document ENTERED, not only when it was dated ─────────────────────
+// Real invoices arrive by mail a few days after their date, and payments are
+// typed in after they were made. With every row entered on its own date, the
+// ledger's two orders ("פעילות אחרונה" / "תאריך ביצוע + יתרה") were identical
+// and the toggle looked dead (owner, 28.11 MON-05 / NEW-01). A fixed 0–4 day lag
+// per row, never past 14.06 — the seeded "תואם" check of 15.06 must stay matched.
+const ENTRY_CAP = '2026-06-14'
+function enteredOn(date: string, id: string, hour: string): string {
+  const lag = [...id].reduce((a, c) => a + c.charCodeAt(0), 0) % 5
+  if (!lag || date >= ENTRY_CAP) return `${date}T${hour}`
+  const d = new Date(`${date}T12:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + lag)
+  const iso = d.toISOString().slice(0, 10)
+  return `${iso < ENTRY_CAP ? iso : ENTRY_CAP}T${hour}`
+}
+
 const invoices: Row[] = seed.invoices.map((inv) => {
   const isDup = DUP_PAIR.has(inv.id)
   // Split at the rate in force on the invoice's own date (17% → 18% on 1.1.2025).
@@ -125,7 +141,7 @@ const invoices: Row[] = seed.invoices.map((inv) => {
     id: inv.id,
     invoice_number: isDup ? '4471' : inv.number,
     invoice_date: inv.date,
-    received_at: `${inv.date}T09:00:00`,
+    received_at: enteredOn(inv.date, inv.id, '09:00:00'),
     total_amount: inv.amount,
     amount_before_vat: before,
     vat_amount: inv.amount - before,
@@ -164,7 +180,7 @@ const payments: Row[] = seed.payments.map((p) => ({
   notes: DEMO_PAYMENT_NOTES[p.id] ?? '',
   status: 'paid',
   bizbox_exported_at: null,
-  created_at: `${p.date}T08:00:00`,
+  created_at: enteredOn(p.date, p.id, '08:00:00'),
 }))
 
 // ── returns ──────────────────────────────────────────────────────────────────
