@@ -64,13 +64,18 @@ export default function EmployeeSupplierPicker({ suppliers, invoices, deliveryNo
     return { color: ATTENTION_COLOR[a.level], title: a.label }
   }
 
-  const listed = showAll ? ordered : ordered.slice(0, FIRST)
   // The owner (03.11): "לספק זה קיימות הזמנות מלקוחות" — by supplier only.
   const waiting = useMemo(() => {
     const m = new Map<string, number>()
     for (const o of orders) if (isWaitingCustomerOrder(o)) m.set(o.supplierId, (m.get(o.supplierId) ?? 0) + 1)
     return m
   }, [orders])
+  // A supplier with customers waiting is never cut off below the fold (CU-01,
+  // 28.11): the activity order counts documents, not orders, so a customer
+  // order just written left its supplier outside the first six — and the flag
+  // she was told to look for was on a row the list did not show.
+  const listedAll = [...ordered.filter(s => waiting.has(s.id)), ...ordered.filter(s => !waiting.has(s.id))]
+  const listed = showAll ? listedAll : listedAll.slice(0, Math.max(FIRST, waiting.size))
 
   return (
     <>
