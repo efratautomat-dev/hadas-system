@@ -1,3 +1,4 @@
+import { hex } from '../../theme/palette'
 import { PDF_BASE_CSS, PDF_BRAND, PDF_BRAND_LIGHT, getPdfLogoUrl, fmtILS, todayHebrew, escHtml, openPrintWindow } from './pdfConfig'
 
 export interface StatementActivityRow {
@@ -41,17 +42,17 @@ const STATUS_HE: Record<string, string> = {
 }
 
 const STATUS_STYLE: Record<string, { bg: string; color: string }> = {
-  matched:       { bg: '#DCFCE7', color: '#166534' },
-  mismatch:      { bg: '#FEE2E2', color: '#DC2626' },
-  pending:       { bg: '#FEF9C3', color: '#A16207' },
-  investigating: { bg: '#DBEAFE', color: '#1E40AF' },
-  needs_review:  { bg: '#FEF9C3', color: '#A16207' },
+  matched:       { bg: hex('--ds-tint-done-2'), color: hex('--ds-st-done') },
+  mismatch:      { bg: hex('--ds-tint-error-2'), color: hex('--ds-st-error') },
+  pending:       { bg: hex('--ds-tint-wait-2'), color: hex('--ds-st-wait') },
+  investigating: { bg: hex('--ds-tint-open-2'), color: hex('--ds-st-open') },
+  needs_review:  { bg: hex('--ds-tint-wait-2'), color: hex('--ds-st-wait') },
 }
 
 export function printStatementPDF(data: StatementPDFData): void {
   const logoUrl   = getPdfLogoUrl()
   const today     = todayHebrew()
-  const st        = STATUS_STYLE[data.status] ?? { bg: '#F3F4F6', color: '#6B7280' }
+  const st        = STATUS_STYLE[data.status] ?? { bg: hex('--ds-tag-bg'), color: hex('--ds-text-2') }
   const statusHe  = STATUS_HE[data.status] ?? data.status
   const suppSlug  = data.supplierName.replace(/[^א-תa-zA-Z0-9]/g, '-')
   const title     = `התאמת-כרטסת-${data.id}-ספק-${suppSlug}-${data.month.replace('/', '-')}`
@@ -67,16 +68,16 @@ export function printStatementPDF(data: StatementPDFData): void {
   <style>
     ${PDF_BASE_CSS}
     .balance-grid { display: grid; grid-template-columns: repeat(5,1fr); gap: 10px; margin-bottom: 4px; }
-    .balance-card { border: 1px solid #EEEEF2; border-radius: 10px; padding: 10px 12px; }
-    .balance-lbl  { font-size: 10px; color: #9CA3AF; font-weight: 600; margin-bottom: 4px; }
-    .balance-val  { font-size: 15px; font-weight: 700; color: #1F2937; direction: ltr; text-align: right; }
+    .balance-card { border: 1px solid ${hex('--ds-border')}; border-radius: 10px; padding: 10px 12px; }
+    .balance-lbl  { font-size: 10px; color: ${hex('--ds-muted')}; font-weight: 600; margin-bottom: 4px; }
+    .balance-val  { font-size: 15px; font-weight: 700; color: ${hex('--ds-text')}; direction: ltr; text-align: right; }
     .tbl          { width: 100%; border-collapse: collapse; font-size: 12px; }
     .tbl thead tr { background: ${PDF_BRAND}; }
     .tbl th       { padding: 8px 10px; color: white; font-weight: 700; text-align: right; font-size: 11px; }
     .tbl th.num   { text-align: left; }
-    .tbl td       { padding: 8px 10px; border-bottom: 1px solid #EEEEF2; vertical-align: middle; }
+    .tbl td       { padding: 8px 10px; border-bottom: 1px solid ${hex('--ds-border')}; vertical-align: middle; }
     .tbl td.num   { text-align: left; font-weight: 500; }
-    .tbl tr:nth-child(even) td { background: #FAFAFC; }
+    .tbl tr:nth-child(even) td { background: ${hex('--ds-th-bg')}; }
     .tbl tfoot tr td { background: ${PDF_BRAND_LIGHT}; font-weight: 700; border-top: 2px solid ${PDF_BRAND}; }
     .type-badge   { display: inline-block; padding: 2px 7px; border-radius: 5px; font-size: 10px; font-weight: 700; }
   </style>
@@ -147,7 +148,7 @@ export function printStatementPDF(data: StatementPDFData): void {
       </div>
       <div class="balance-card">
         <p class="balance-lbl">הפרש</p>
-        <p class="balance-val" style="color:${data.diff > 0 ? '#DC2626' : data.diff < 0 ? '#1E40AF' : '#166534'}">
+        <p class="balance-val" style="color:${data.diff > 0 ? hex('--ds-st-error') : data.diff < 0 ? hex('--ds-st-open') : hex('--ds-st-done')}">
           ${data.diff !== 0 ? fmtILS(data.diff) : '—'}
         </p>
       </div>
@@ -180,10 +181,10 @@ export function printStatementPDF(data: StatementPDFData): void {
 }
 
 const TYPE_BADGE: Record<string, { bg: string; color: string }> = {
-  'חשבונית': { bg: '#FEF9C3', color: '#A16207' },
-  'תשלום':   { bg: '#DCFCE7', color: '#166534' },
-  'חזרה':    { bg: '#DBEAFE', color: '#1E40AF' },
-  'זיכוי':   { bg: '#F3E8FF', color: '#7C3AED' },
+  'חשבונית': { bg: hex('--ds-tint-wait-2'), color: hex('--ds-st-wait') },
+  'תשלום':   { bg: hex('--ds-tint-done-2'), color: hex('--ds-st-done') },
+  'חזרה':    { bg: hex('--ds-tint-open-2'), color: hex('--ds-st-open') },
+  'זיכוי':   { bg: hex('--ds-cat-violet-bg'), color: hex('--ds-cat-violet') },
 }
 
 function buildActivityTable(rows: StatementActivityRow[] | undefined, opening?: number, periodLabel?: string): string {
@@ -192,22 +193,22 @@ function buildActivityTable(rows: StatementActivityRow[] | undefined, opening?: 
   const withMarks = rows.some(r => r.marked !== undefined)
   const markTh = withMarks ? '<th style="width:28px;text-align:center">✓</th>' : ''
   const markTd = (r: StatementActivityRow) => withMarks
-    ? `<td style="text-align:center;font-weight:800;color:#166534">${r.marked ? '✓' : ''}</td>` : ''
+    ? `<td style="text-align:center;font-weight:800;color:${hex('--ds-st-done')}">${r.marked ? '✓' : ''}</td>` : ''
   let runningBalance = opening ?? 0
   const openingRow = opening !== undefined
     ? `<tr>${withMarks ? '<td></td>' : ''}<td>—</td><td></td><td></td><td style="font-weight:700">יתרה לפני התקופה</td><td class="num">—</td><td class="num">—</td><td class="num" style="font-weight:700">${fmtILS(opening)}</td></tr>`
     : ''
   const rowsHtml = openingRow + rows.map(row => {
     runningBalance += row.debit - row.credit
-    const tb = TYPE_BADGE[row.type] ?? { bg: '#F3F4F6', color: '#6B7280' }
+    const tb = TYPE_BADGE[row.type] ?? { bg: hex('--ds-tag-bg'), color: hex('--ds-text-2') }
     return `<tr>
       ${markTd(row)}
       <td>${escHtml(row.date)}</td>
       <td><span class="type-badge" style="background:${tb.bg};color:${tb.color}">${escHtml(row.type)}</span></td>
       <td style="direction:ltr;text-align:right">${escHtml(row.docId)}</td>
       <td>${escHtml(row.description)}</td>
-      <td class="num" style="color:#A16207">${row.debit > 0 ? fmtILS(row.debit) : '—'}</td>
-      <td class="num" style="color:#166534">${row.credit > 0 ? fmtILS(row.credit) : '—'}</td>
+      <td class="num" style="color:${hex('--ds-st-wait')}">${row.debit > 0 ? fmtILS(row.debit) : '—'}</td>
+      <td class="num" style="color:${hex('--ds-st-done')}">${row.credit > 0 ? fmtILS(row.credit) : '—'}</td>
       <td class="num" style="font-weight:700">${fmtILS(runningBalance)}</td>
     </tr>`
   }).join('')
@@ -230,9 +231,9 @@ function buildActivityTable(rows: StatementActivityRow[] | undefined, opening?: 
       <tbody>${rowsHtml}</tbody>
       <tfoot>
         <tr>
-          <td colspan="${withMarks ? 5 : 4}" style="color:#6B7280;font-size:12px">סה"כ</td>
-          <td class="num" style="color:#A16207">${fmtILS(rows.reduce((s, r) => s + r.debit, 0))}</td>
-          <td class="num" style="color:#166534">${fmtILS(rows.reduce((s, r) => s + r.credit, 0))}</td>
+          <td colspan="${withMarks ? 5 : 4}" style="color:${hex('--ds-text-2')};font-size:12px">סה"כ</td>
+          <td class="num" style="color:${hex('--ds-st-wait')}">${fmtILS(rows.reduce((s, r) => s + r.debit, 0))}</td>
+          <td class="num" style="color:${hex('--ds-st-done')}">${fmtILS(rows.reduce((s, r) => s + r.credit, 0))}</td>
           <td class="num" style="color:${PDF_BRAND};font-size:14px">${fmtILS(runningBalance)}</td>
         </tr>
       </tfoot>

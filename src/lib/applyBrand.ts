@@ -1,4 +1,5 @@
 import { brand } from '../brand.config'
+import { DS_PALETTE } from '../theme/palette'
 
 // Applies the brand config (src/brand.config.ts) to the document at startup:
 //   • writes each brand color to its --brand-* CSS variable on :root, so every
@@ -26,6 +27,8 @@ export function applyBrand(): void {
     '--brand-border':       c.border,
   }
   for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v)
+  // The fixed v2 palette (theme/palette.ts) — one source for the screens and the PDF.
+  for (const [k, v] of Object.entries(DS_PALETTE)) root.style.setProperty(k, v)
 
   document.title = brand.tabTitle
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', c.primary)

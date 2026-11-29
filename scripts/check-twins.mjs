@@ -177,6 +177,27 @@ for (const pair of PAIRS) {
   say('')
 }
 
+// ── The v2 palette and its pre-JS fallback ─────────────────────────────────
+// src/theme/palette.ts is the source of every fixed colour (the screens get it
+// from applyBrand at startup, the PDF imports it). src/index.css keeps a copy in
+// :root only so the first paint, before any JS, is already right. Same value on
+// both sides, token by token — or the first paint and the app disagree.
+{
+  const pal = readFileSync(resolve(ROOT, 'src/theme/palette.ts'), 'utf8')
+  const css = readFileSync(resolve(ROOT, 'src/index.css'), 'utf8')
+  const want = new Map([...pal.matchAll(/'(--ds-[a-z0-9-]+)':\s*'(#[0-9A-Fa-f]{6})'/g)].map(m => [m[1], m[2].toUpperCase()]))
+  const have = new Map([...css.matchAll(/(--ds-[a-z0-9-]+):\s*(#[0-9A-Fa-f]{6})/g)].map(m => [m[1], m[2].toUpperCase()]))
+  const off = [...want].filter(([k, v]) => have.get(k) !== v).map(([k, v]) => `${k}: palette ${v} / index.css ${have.get(k) ?? '(missing)'}`)
+  const extra = [...have.keys()].filter(k => !want.has(k)).map(k => `${k}: in index.css only`)
+  if (off.length || extra.length) {
+    failed++
+    say('')
+    say('  PALETTE   src/theme/palette.ts  !=  src/index.css :root fallback')
+    for (const l of [...off, ...extra]) say(`            ${l}`)
+    say('            palette.ts is the source; copy its value into index.css.')
+  }
+}
+
 if (failed) {
   say(`check-twins: ${failed} twin pair(s) out of sync.`)
   process.exit(1)

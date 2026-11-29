@@ -141,9 +141,12 @@ textarea:focus {
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
-   DESIGN TOKENS v2 — approved 29.11.2026. THE place for every colour, radius,
-   shadow and type size of the new look. Screens read these (here as CSS vars,
-   in TS via src/theme/tokens.ts) — never a hex of their own.
+   DESIGN TOKENS v2 — approved 29.11.2026. Every colour, radius, shadow and type
+   size of the new look. Screens read these as CSS vars (in TS via
+   src/theme/tokens.ts) — never a hex of their own.
+   ⚠️ The COLOUR values below are the pre-JS fallback. Their source is
+   src/theme/palette.ts (applyBrand writes them at startup; the PDF imports
+   them). scripts/check-twins.mjs fails the build if a value here differs.
 
    Applied to every screen on 29.11.2026 (first הזמנות וסחורה, then the rest).
    The rule it was rolled out under: nothing moves, no text changes, status

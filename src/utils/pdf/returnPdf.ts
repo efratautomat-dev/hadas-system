@@ -1,3 +1,4 @@
+import { hex } from '../../theme/palette'
 import { PDF_BASE_CSS, getPdfLogoUrl, todayHebrew, escHtml, openPrintWindow } from './pdfConfig'
 
 export interface ReturnPDFData {
@@ -30,7 +31,7 @@ export function printReturnPDF(data: ReturnPDFData): void {
   <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;900&display=swap" rel="stylesheet">
   <style>
     ${PDF_BASE_CSS}
-    .sig-line   { border-bottom: 1px solid #9CA3AF; height: 36px; margin-top: 8px; width: 55%; }
+    .sig-line   { border-bottom: 1px solid ${hex('--ds-muted')}; height: 36px; margin-top: 8px; width: 55%; }
   </style>
 </head>
 <body>
