@@ -541,7 +541,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
 
   return (
     <AppLogoProvider>
-    <div className="min-h-screen" style={{ backgroundColor: '#F8F8FA', direction: 'rtl' }}>
+    <div className="min-h-screen" style={{ backgroundColor: 'var(--ds-bg)', direction: 'rtl' }}>
       {searchOpen && (
         <GlobalSearch onClose={() => setSearchOpen(false)} onSelect={openSearchResult} />
       )}
@@ -609,7 +609,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
         {/* Top bar */}
         <header
           className="bg-white border-b sticky top-0 z-40 flex items-center justify-between"
-          style={{ borderColor: '#EEEEF2', height: '64px', paddingLeft: pad, paddingRight: pad }}
+          style={{ borderColor: 'var(--ds-border)', height: '64px', paddingLeft: pad, paddingRight: pad }}
         >
           {/* Left: hamburger (mobile) + search */}
           <div className="flex items-center gap-2">
@@ -629,7 +629,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
               aria-label="חיפוש"
               title="חיפוש (Ctrl+K)"
               className="flex items-center gap-2 rounded-xl text-gray-400 border transition-all"
-              style={{ borderColor: '#EEEEF2', minHeight: '44px', minWidth: '44px', padding: '0 12px', fontSize: '14px', background: 'white', cursor: 'pointer' }}
+              style={{ borderColor: 'var(--ds-border)', minHeight: '44px', minWidth: '44px', padding: '0 12px', fontSize: '14px', background: 'white', cursor: 'pointer' }}
               onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.borderColor = 'var(--brand-primary)')}
               onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.borderColor = '#EEEEF2')}
             >
@@ -649,12 +649,12 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
           {/* Right: title + bell + avatar */}
           <div className="flex items-center gap-3">
             {!isMobile && (
-              <h2 className="font-medium" style={{ fontSize: isTablet ? '17px' : '16px', color: '#1A1A2E' }}>
+              <h2 className="font-medium" style={{ fontSize: isTablet ? '17px' : '16px', color: 'var(--ds-text)' }}>
                 {activePage === 'dashboard' ? pageLabels.dashboard : pageLabels[activePage]}
               </h2>
             )}
             {isMobile && (
-              <h2 className="font-medium" style={{ fontSize: '15px', color: '#1A1A2E' }}>
+              <h2 className="font-medium" style={{ fontSize: '15px', color: 'var(--ds-text)' }}>
                 {activePage === 'dashboard' ? brand.appName : pageLabels[activePage]}
               </h2>
             )}
@@ -665,7 +665,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
             <button
               onClick={() => handlePageChange('alerts')}
               className="relative rounded-xl flex items-center justify-center transition-colors flex-shrink-0"
-              style={{ background: 'var(--brand-active-bg)', color: '#9CA3AF', width: '36px', height: '36px' }}
+              style={{ background: 'var(--brand-active-bg)', color: 'var(--ds-muted)', width: '36px', height: '36px' }}
               onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.color = 'var(--brand-primary)')}
               onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.color = '#9CA3AF')}
             >
@@ -737,7 +737,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
                   height: '38px',
                   borderRadius: '50%',
                   background: 'white',
-                  border: '1px solid #EEEEF2',
+                  border: '1px solid var(--ds-border)',
                   color: 'var(--brand-primary)',
                   cursor: 'pointer',
                   boxShadow: 'none',

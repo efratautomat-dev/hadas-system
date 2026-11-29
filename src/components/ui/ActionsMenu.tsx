@@ -95,13 +95,13 @@ export function ActionsMenu({ items, label = 'פעולות' }: { items: MenuItem
       style={{
         padding: '10px 14px', fontSize: '14px', fontFamily: 'inherit',
         background: 'transparent', border: 'none',
-        color: i.disabled ? '#C9C7CC' : i.danger ? '#B91C1C' : '#1D1E22',
+        color: i.disabled ? '#C9C7CC' : i.danger ? 'var(--ds-st-error)' : '#1D1E22',
         cursor: i.disabled ? 'default' : 'pointer',
       }}
       onMouseEnter={e => { if (!i.disabled) (e.currentTarget as HTMLElement).style.background = '#FAFAFC' }}
       onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = 'transparent' }}
     >
-      {i.Icon && <i.Icon className="w-4 h-4" style={{ flex: 'none', color: i.danger ? '#B91C1C' : '#9CA3AF' }} />}
+      {i.Icon && <i.Icon className="w-4 h-4" style={{ flex: 'none', color: i.danger ? 'var(--ds-st-error)' : 'var(--ds-muted)' }} />}
       {i.label}
     </button>
   )
@@ -116,7 +116,7 @@ export function ActionsMenu({ items, label = 'פעולות' }: { items: MenuItem
         className="flex items-center justify-center rounded-xl transition-all"
         style={{
           minHeight: '44px', width: '44px',
-          background: open ? '#E5E7EB' : '#F3F4F6', color: '#6B7280',
+          background: open ? 'var(--ds-border)' : 'var(--ds-tag-bg)', color: 'var(--ds-text-2)',
           border: 'none', cursor: 'pointer',
         }}
       >
@@ -130,14 +130,14 @@ export function ActionsMenu({ items, label = 'פעולות' }: { items: MenuItem
           dir="rtl"
           style={{
             position: 'fixed', top: at.top, right: at.right,
-            minWidth: '220px', background: 'white', border: '1px solid #E2E4E9',
+            minWidth: '220px', background: 'white', border: '1px solid var(--ds-border)',
             boxShadow: '0 8px 24px rgba(16,17,21,.13)', zIndex: 70,
             padding: '4px 0', borderRadius: 'var(--ui-radius, 2px)',
           }}
         >
           {ordinary.map(row)}
           {danger.length > 0 && ordinary.length > 0 && (
-            <div style={{ height: '1px', background: '#EEEEF2', margin: '4px 0' }} />
+            <div style={{ height: '1px', background: 'var(--ds-count-bg)', margin: '4px 0' }} />
           )}
           {danger.map(row)}
         </div>,

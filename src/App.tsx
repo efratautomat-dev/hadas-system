@@ -72,7 +72,7 @@ function LoadingScreen() {
           width: '40px',
           height: '40px',
           borderRadius: '50%',
-          border: '3px solid #E2E4E9',
+          border: '3px solid var(--ds-border)',
           borderTopColor: 'var(--brand-primary-dark)',
           animation: 'spin 0.8s linear infinite',
         }}
@@ -80,15 +80,15 @@ function LoadingScreen() {
 
       {stalled && (
         <div style={{ maxWidth: '380px', fontFamily: 'system-ui, Arial, sans-serif' }}>
-          <p style={{ fontSize: '15px', fontWeight: 700, color: '#1F2937', margin: '0 0 6px' }}>
+          <p style={{ fontSize: '15px', fontWeight: 700, color: 'var(--ds-text)', margin: '0 0 6px' }}>
             {reach === 'blocked' ? 'אין גישה לשרת הנתונים' : 'הטעינה נמשכת יותר מהרגיל'}
           </p>
-          <p style={{ fontSize: '13px', color: '#6B7280', margin: 0, lineHeight: 1.7 }}>
+          <p style={{ fontSize: '13px', color: 'var(--ds-text-2)', margin: 0, lineHeight: 1.7 }}>
             {reach === 'blocked'
               ? 'המכשיר לא מצליח להגיע לשרת של המערכת. אם יש סינון אינטרנט על המכשיר, ייתכן שהוא חוסם את האפליקציה.'
               : 'בודקים חיבור לשרת…'}
           </p>
-          <p style={{ fontSize: '11px', color: '#9CA3AF', margin: '14px 0 0', direction: 'ltr' }}>
+          <p style={{ fontSize: '11px', color: 'var(--ds-muted)', margin: '14px 0 0', direction: 'ltr' }}>
             engine: Chrome {engine} · server: {reach}
           </p>
         </div>
@@ -110,13 +110,13 @@ function AuthErrorScreen({ message, onRetry, onSignOut }: { message: string; onR
         direction: 'rtl', textAlign: 'center', fontFamily: 'system-ui, Arial, sans-serif',
       }}
     >
-      <p style={{ fontSize: '15px', fontWeight: 700, color: '#1F2937', margin: 0 }}>
+      <p style={{ fontSize: '15px', fontWeight: 700, color: 'var(--ds-text)', margin: 0 }}>
         לא הצלחנו לבדוק את הרשאת המשתמש
       </p>
-      <p style={{ fontSize: '13px', color: '#6B7280', margin: 0, lineHeight: 1.7, maxWidth: '380px' }}>
+      <p style={{ fontSize: '13px', color: 'var(--ds-text-2)', margin: 0, lineHeight: 1.7, maxWidth: '380px' }}>
         ייתכן שיש בעיית חיבור לשרת. לא נותקת מהמערכת — אפשר לנסות שוב.
       </p>
-      <p style={{ fontSize: '11px', color: '#9CA3AF', margin: 0, direction: 'ltr' }}>{message}</p>
+      <p style={{ fontSize: '11px', color: 'var(--ds-muted)', margin: 0, direction: 'ltr' }}>{message}</p>
       <div style={{ display: 'flex', gap: '10px' }}>
         <button
           onClick={onRetry}
@@ -124,7 +124,7 @@ function AuthErrorScreen({ message, onRetry, onSignOut }: { message: string; onR
         >נסי שוב</button>
         <button
           onClick={onSignOut}
-          style={{ background: 'white', color: '#374151', border: '1px solid #E2E4E9', borderRadius: '10px', padding: '8px 18px', fontSize: '14px', cursor: 'pointer' }}
+          style={{ background: 'white', color: 'var(--ds-text)', border: '1px solid var(--ds-border)', borderRadius: '10px', padding: '8px 18px', fontSize: '14px', cursor: 'pointer' }}
         >התנתקות</button>
       </div>
     </div>

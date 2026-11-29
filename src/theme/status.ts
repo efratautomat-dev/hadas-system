@@ -15,16 +15,20 @@
 // Each token is a soft {bg, fg} pair suited to a badge / pill.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export interface Swatch { bg: string; fg: string }
+export interface Swatch { bg: string; fg: string; dot: string }
 
 // The five fixed functional colors (+ neutral gray fallback).
 export const STATUS = {
-  blue:   { bg: '#DBEAFE', fg: '#1E40AF' },
-  orange: { bg: '#FFEDD5', fg: '#C2410C' },
-  yellow: { bg: '#FEF9C3', fg: '#A16207' },
-  green:  { bg: '#DCFCE7', fg: '#166534' },
-  red:    { bg: '#FEE2E2', fg: '#DC2626' },
-  gray:   { bg: '#F3F4F6', fg: '#6B7280' },
+  // v2 (29.11.2026): four meanings, each a TEXT colour and an 8px DOT colour —
+  // statuses are drawn as dot + word, no fill (StatusBadge). `bg` stays for the
+  // few chips and alert badges that still fill. Orange folded into amber: v2 has
+  // four status colours, and "in progress" is "something to do or wait for".
+  blue:   { bg: '#DBEAFE', fg: '#1E40AF', dot: '#3B6FD8' },
+  orange: { bg: '#FEF3C7', fg: '#92400E', dot: '#D97706' },
+  yellow: { bg: '#FEF3C7', fg: '#92400E', dot: '#D97706' },
+  green:  { bg: '#DCFCE7', fg: '#166534', dot: '#22A05A' },
+  red:    { bg: '#FEE2E2', fg: '#B42318', dot: '#D64535' },
+  gray:   { bg: '#F3F4F6', fg: '#5A5E69', dot: '#A3A7B0' },
 } satisfies Record<string, Swatch>
 
 // Semantic status/alert keys → fixed swatch. What a screen MEANS, mapped once.

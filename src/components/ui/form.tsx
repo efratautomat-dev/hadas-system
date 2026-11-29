@@ -10,9 +10,9 @@ import React from 'react'
 /** A white card with an optional title strip. The building block of a form column. */
 export function SectionCard({ title, children }: { title?: string; children: React.ReactNode }) {
   return (
-    <div className="bg-white rounded-2xl shadow-sm border" style={{ borderColor: '#E2E4E9' }}>
+    <div className="ds-surface" style={{ background: 'var(--ds-surface)', boxShadow: 'var(--ds-shadow)' }}>
       {title && (
-        <div className="px-6 py-4 border-b" style={{ borderColor: '#E2E4E9' }}>
+        <div className="px-6 py-4 border-b" style={{ borderColor: 'var(--ds-border)' }}>
           <h3 className="font-bold text-gray-700 text-base">{title}</h3>
         </div>
       )}
@@ -30,15 +30,15 @@ export function FieldLabel({ children, required }: { children: React.ReactNode; 
   )
 }
 
-const FIELD_BORDER = '#E2E4E9'
-const FIELD_FOCUS  = '#E8645A'
+const FIELD_BORDER = 'var(--ds-border)'
+const FIELD_FOCUS  = 'var(--ds-action)'
 
 // Shared by TextInput / Select / Textarea so all three focus identically.
 const fieldStyle = (disabled?: boolean): React.CSSProperties => ({
   borderColor: FIELD_BORDER,
   padding: '10px 14px',
-  background: disabled ? '#F8F9FA' : 'white',
-  color: disabled ? '#9CA3AF' : undefined,
+  background: disabled ? 'var(--ds-th-bg)' : 'white',
+  color: disabled ? 'var(--ds-muted)' : undefined,
 })
 
 const fieldClass = 'w-full rounded-xl border text-sm text-gray-800 outline-none transition-all'

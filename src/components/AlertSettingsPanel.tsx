@@ -15,10 +15,10 @@ import { notify } from '../lib/dataBus'
 // change her mind. The filter itself lives in useAlerts, not here.
 
 const GROUP_PALETTE = {
-  urgent: { bg: '#FEE2E2', fg: '#B91C1C' },
+  urgent: { bg: 'var(--ds-tint-error-2)', fg: '#B91C1C' },
   action: { bg: '#FFEDD5', fg: '#C2410C' },
-  check:  { bg: '#FEF3C7', fg: '#92400E' },
-  info:   { bg: '#F3F4F6', fg: '#4B5563' },
+  check:  { bg: 'var(--ds-tint-wait-2)', fg: '#92400E' },
+  info:   { bg: 'var(--ds-tag-bg)', fg: '#4B5563' },
 } as const
 
 const isOn = (row: AlertSettingRow, disabled: Set<string>) => !row.types.some(t => disabled.has(t))
@@ -75,16 +75,16 @@ export default function AlertSettingsPanel() {
   return (
     <div className="space-y-5" dir="rtl">
       <div className="flex items-center justify-between flex-wrap gap-3">
-        <div className="bg-white rounded-2xl border text-right" style={{ borderColor: '#EEEEF2', padding: '14px 18px', fontSize: '14px', color: '#4B5563', lineHeight: 1.6, flex: '1 1 420px' }}>
+        <div className="bg-white rounded-2xl border text-right" style={{ borderColor: 'var(--ds-border)', padding: '14px 18px', fontSize: '14px', color: 'var(--ds-text-2)', lineHeight: 1.6, flex: '1 1 420px' }}>
           כל סוגי ההתראות שהמערכת יודעת לשלוח.{' '}
-          <b style={{ color: '#1F2937' }}>התראה כבויה לא מוצגת ולא נספרת</b>
+          <b style={{ color: 'var(--ds-text)' }}>התראה כבויה לא מוצגת ולא נספרת</b>
           {' '}— לא בפעמון, לא במסך הבית ולא במסך ההתראות. אפשר להדליק אותה שוב בכל רגע, וההתראות שלה יחזרו.
         </div>
         <div className="flex items-center gap-2">
           <button
             onClick={() => { setMsg(null); setDisabled(new Set(DEFAULT_DISABLED)) }}
             className="rounded-xl font-semibold"
-            style={{ fontSize: '13px', padding: '9px 14px', border: '1.5px solid #DEDFE5', background: 'white', color: '#374151', cursor: 'pointer' }}
+            style={{ fontSize: '13px', padding: '9px 14px', border: '1.5px solid var(--ds-border)', background: 'white', color: 'var(--ds-text)', cursor: 'pointer' }}
           >החזרה לברירת מחדל</button>
           <button
             onClick={() => void save()}
@@ -92,8 +92,8 @@ export default function AlertSettingsPanel() {
             className="rounded-xl font-bold"
             style={{
               fontSize: '13px', padding: '9px 18px', border: 'none',
-              background: dirty && !busy ? 'var(--brand-primary)' : '#F3F4F6',
-              color: dirty && !busy ? 'white' : '#9CA3AF',
+              background: dirty && !busy ? 'var(--brand-primary)' : 'var(--ds-tag-bg)',
+              color: dirty && !busy ? 'white' : 'var(--ds-muted)',
               cursor: dirty && !busy ? 'pointer' : 'not-allowed',
             }}
           >{busy ? 'שומר…' : 'שמירה'}</button>
@@ -102,32 +102,32 @@ export default function AlertSettingsPanel() {
 
       {msg && (
         <div className="rounded-xl p-3 text-sm text-right" style={msg.type === 'success'
-          ? { background: '#DCFCE7', color: '#166534' }
-          : { background: '#FEE2E2', color: '#B91C1C' }}>{msg.text}</div>
+          ? { background: 'var(--ds-tint-done-2)', color: 'var(--ds-st-done)' }
+          : { background: 'var(--ds-tint-error-2)', color: 'var(--ds-st-error)' }}>{msg.text}</div>
       )}
 
       {ALERT_SETTING_GROUPS.map(g => {
         const pal = GROUP_PALETTE[g.bucket]
         const onCount = g.rows.filter(r => r.types.every(t => ALWAYS_SHOWN_ALERTS.includes(t)) || isOn(r, disabled)).length
         return (
-          <div key={g.bucket} className="bg-white border overflow-hidden" style={{ borderColor: '#EEEEF2', borderRadius: '18px' }}>
-            <div className="flex items-center gap-2.5 flex-wrap" style={{ padding: '12px 18px', borderBottom: '1px solid #EEEEF2', background: '#FCFCFD' }}>
+          <div key={g.bucket} className="bg-white border overflow-hidden" style={{ borderColor: 'var(--ds-border)', borderRadius: '18px' }}>
+            <div className="flex items-center gap-2.5 flex-wrap" style={{ padding: '12px 18px', borderBottom: '1px solid var(--ds-border)', background: '#FCFCFD' }}>
               <span className="font-bold" style={{ fontSize: '13px', padding: '3px 10px', borderRadius: '8px', background: pal.bg, color: pal.fg }}>{g.title}</span>
-              <span style={{ fontSize: '13px', color: '#6B7280' }}>{g.sub}</span>
-              <span style={{ marginInlineStart: 'auto', fontSize: '12.5px', color: '#6B7280' }}>{onCount} מתוך {g.rows.length} פעילות</span>
+              <span style={{ fontSize: '13px', color: 'var(--ds-text-2)' }}>{g.sub}</span>
+              <span style={{ marginInlineStart: 'auto', fontSize: '12.5px', color: 'var(--ds-text-2)' }}>{onCount} מתוך {g.rows.length} פעילות</span>
             </div>
             {g.rows.map(row => {
               // A parked-email alert has no switch: see ALWAYS_SHOWN_ALERTS.
               const locked = row.types.every(t => ALWAYS_SHOWN_ALERTS.includes(t))
               const on = locked || isOn(row, disabled)
               return (
-                <div key={row.types[0]} className="flex items-center gap-4" style={{ padding: '12px 18px', borderBottom: '1px solid #F3F4F6' }}>
+                <div key={row.types[0]} className="flex items-center gap-4" style={{ padding: '12px 18px', borderBottom: '1px solid var(--ds-row-line)' }}>
                   <div className="flex-1 min-w-0 text-right">
-                    <div className="font-semibold" style={{ fontSize: '14.5px', color: on ? '#1F2937' : '#9CA3AF' }}>{row.label}</div>
-                    <div style={{ fontSize: '12.5px', color: '#6B7280', marginTop: '2px', lineHeight: 1.5 }}>{row.desc}</div>
+                    <div className="font-semibold" style={{ fontSize: '14.5px', color: on ? 'var(--ds-text)' : 'var(--ds-muted)' }}>{row.label}</div>
+                    <div style={{ fontSize: '12.5px', color: 'var(--ds-text-2)', marginTop: '2px', lineHeight: 1.5 }}>{row.desc}</div>
                   </div>
                   {locked ? (
-                    <span className="flex-shrink-0 font-semibold" style={{ fontSize: '12.5px', color: '#6B7280' }}>
+                    <span className="flex-shrink-0 font-semibold" style={{ fontSize: '12.5px', color: 'var(--ds-text-2)' }}>
                       תמיד מוצגת
                     </span>
                   ) : (

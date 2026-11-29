@@ -45,7 +45,7 @@ export interface SearchableSelectProps {
 }
 
 const ACCENT = 'var(--brand-primary)'
-const BORDER = '#DEDFE5'
+const BORDER = 'var(--ds-border)'
 
 const FIELD: React.CSSProperties = {
   border: `1.5px solid ${BORDER}`,
@@ -191,8 +191,8 @@ export function SearchableSelect({
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: '8px',
-          color: selected ? '#1A1D23' : '#9CA3AF',
-          background: disabled ? '#F8F8FA' : 'white',
+          color: selected ? '#1A1D23' : 'var(--ds-muted)',
+          background: disabled ? 'var(--ds-bg)' : 'white',
           cursor: disabled ? 'not-allowed' : 'pointer',
         }}
       >
@@ -244,7 +244,7 @@ export function SearchableSelect({
             }}
           >
             {filtered.length === 0 && !showAddNew && (
-              <div style={{ padding: '10px 12px', fontSize: '14px', color: '#9CA3AF', textAlign: 'right' }}>
+              <div style={{ padding: '10px 12px', fontSize: '14px', color: 'var(--ds-muted)', textAlign: 'right' }}>
                 לא נמצאו תוצאות
               </div>
             )}
@@ -283,7 +283,7 @@ export function SearchableSelect({
                     />
                     {o.label}
                     {o.dot.title && (
-                      <small style={{ color: '#9CA3AF', fontSize: '12px', fontWeight: 400 }}>
+                      <small style={{ color: 'var(--ds-muted)', fontSize: '12px', fontWeight: 400 }}>
                         {o.dot.title}
                       </small>
                     )}

@@ -43,7 +43,7 @@ import {
 // `TASKS_ON` keeps every piece of their UI in the demo only.
 const TASKS_ON = DEMO_MODE
 
-const BORDER = '#EEEEF2'
+const BORDER = 'var(--ds-border)'
 const SHADOW = '0 1px 2px rgba(16,17,21,.04), 0 4px 16px rgba(16,17,21,.05)'
 const MAX_SUPPLIERS = 5
 const MAX_NOTES = 5
@@ -108,8 +108,8 @@ function Block({ title, count, children, tone }: {
       style={{ border: `1px solid ${tone === 'alarm' ? '#F6CFCF' : BORDER}`, boxShadow: SHADOW }}
     >
       <header className="flex items-center gap-2 px-4 py-3" style={{ borderBottom: '1px solid #F1F1F4' }}>
-        <h3 className="text-sm font-extrabold" style={{ color: '#1F2125' }}>{title}</h3>
-        {count && <span className="text-xs font-bold mr-auto" style={{ color: '#9CA3AF' }}>{count}</span>}
+        <h3 className="text-sm font-extrabold" style={{ color: 'var(--ds-text)' }}>{title}</h3>
+        {count && <span className="text-xs font-bold mr-auto" style={{ color: 'var(--ds-muted)' }}>{count}</span>}
       </header>
       {children}
     </section>
@@ -240,7 +240,7 @@ export default function Home(props: HomeProps) {
       {/* Greeting + the one action that is always first */}
       <div className="flex items-center gap-3 flex-wrap">
         <div className="min-w-0">
-          <h1 className="text-xl font-extrabold" style={{ color: '#1A1A2E' }}>{greeting()}</h1>
+          <h1 style={{ fontSize: 'var(--ds-fs-page)', fontWeight: 700, color: 'var(--ds-text)', lineHeight: 1.25, margin: 0 }}>{greeting()}</h1>
           <p className="text-sm text-gray-500 mt-0.5">{longDate(today)}</p>
         </div>
         <button
@@ -266,8 +266,8 @@ export default function Home(props: HomeProps) {
               style={{ border: `1px solid ${BORDER}`, boxShadow: SHADOW, minHeight: '64px' }} {...rowHover}
             >
               <span className="text-2xl font-extrabold" style={{ color: 'var(--brand-primary)', fontVariantNumeric: 'tabular-nums' }}>{t.n}</span>
-              <span className="text-sm font-bold" style={{ color: '#1F2125' }}>{t.label}</span>
-              <ArrowLeft className="w-4 h-4 mr-auto" style={{ color: '#9CA3AF' }} />
+              <span className="text-sm font-bold" style={{ color: 'var(--ds-text)' }}>{t.label}</span>
+              <ArrowLeft className="w-4 h-4 mr-auto" style={{ color: 'var(--ds-muted)' }} />
             </button>
           ))}
         </div>
@@ -298,11 +298,11 @@ export default function Home(props: HomeProps) {
                   onClick={() => onOpenPayment(p.id)}
                   onKeyDown={e => { if (e.key === 'Enter') onOpenPayment(p.id) }}
                   className="flex items-center gap-3 px-4 py-3 text-sm cursor-pointer flex-wrap"
-                  style={{ borderTop: '1px solid #F5F5F7' }} {...rowHover}
+                  style={{ borderTop: '1px solid var(--ds-row-line)' }} {...rowHover}
                 >
                   <span className="font-bold">{p.supplier}</span>
                   <span className="font-bold" style={{ fontVariantNumeric: 'tabular-nums' }}>{ils(p.amount)}</span>
-                  <span className="text-xs" style={{ color: '#9CA3AF' }}>
+                  <span className="text-xs" style={{ color: 'var(--ds-muted)' }}>
                     {p.type || 'תשלום'} · {days === 0 ? 'תאריך ערך היום' : `תאריך ערך מחר, ${shortDate(p.valueDate)}`}
                   </span>
                   <span className="mr-auto text-xs font-bold" style={{ color: 'var(--brand-primary)' }}>פתחי את התשלום ←</span>
@@ -314,10 +314,10 @@ export default function Home(props: HomeProps) {
           {rows.length > 0 && (
             <Block title="מחכים לך" count={`${chipCount} ${chipCount === 1 ? 'דבר' : 'דברים'} אצל ${rows.length} ${rows.length === 1 ? 'ספק' : 'ספקים'}`}>
               {visibleRows.map(r => (
-                <div key={r.supplierId} className="px-4 py-3" style={{ borderTop: '1px solid #F5F5F7' }}>
+                <div key={r.supplierId} className="px-4 py-3" style={{ borderTop: '1px solid var(--ds-row-line)' }}>
                   <p className="flex items-center gap-2 mb-2">
                     <button type="button" onClick={() => onOpenSupplier(r.supplierId)}
-                      className="text-[15px] font-extrabold hover:underline" style={{ color: '#1F2125' }}>
+                      className="text-[15px] font-extrabold hover:underline" style={{ color: 'var(--ds-text)' }}>
                       {r.supplierName || 'ספק'}
                     </button>
                     {r.chips.length > 1 && <small className="text-xs text-gray-400">{r.chips.length} דברים</small>}
@@ -332,7 +332,7 @@ export default function Home(props: HomeProps) {
               ))}
               {rows.length > MAX_SUPPLIERS && (
                 <button type="button" onClick={() => setShowAllSuppliers(v => !v)}
-                  className="w-full text-right px-4 py-2.5 text-xs font-bold" style={{ borderTop: '1px solid #F5F5F7', color: 'var(--brand-primary)' }}>
+                  className="w-full text-right px-4 py-2.5 text-xs font-bold" style={{ borderTop: '1px solid var(--ds-row-line)', color: 'var(--brand-primary)' }}>
                   {showAllSuppliers ? 'פחות ↑' : `עוד ${rows.length - MAX_SUPPLIERS} ספקים ←`}
                 </button>
               )}
@@ -346,7 +346,7 @@ export default function Home(props: HomeProps) {
                   onClick={() => go(u.target)}
                   onKeyDown={e => { if (e.key === 'Enter') go(u.target) }}
                   className="flex items-center gap-3 px-4 py-3 text-sm cursor-pointer flex-wrap"
-                  style={{ borderTop: '1px solid #F5F5F7' }} {...rowHover}
+                  style={{ borderTop: '1px solid var(--ds-row-line)' }} {...rowHover}
                 >
                   <span className="font-bold">{u.title}</span>
                   <span className="text-xs text-gray-400">{u.meta}</span>
@@ -390,7 +390,7 @@ export default function Home(props: HomeProps) {
               ))}
               {boardNotes.length > MAX_NOTES && (
                 <button type="button" onClick={() => setShowAllNotes(v => !v)}
-                  className="w-full text-right px-4 py-2.5 text-xs font-bold" style={{ borderTop: '1px solid #F5F5F7', color: 'var(--brand-primary)' }}>
+                  className="w-full text-right px-4 py-2.5 text-xs font-bold" style={{ borderTop: '1px solid var(--ds-row-line)', color: 'var(--brand-primary)' }}>
                   {showAllNotes ? 'פחות ↑' : `עוד ${boardNotes.length - MAX_NOTES} הערות ←`}
                 </button>
               )}
@@ -406,7 +406,7 @@ export default function Home(props: HomeProps) {
                   // supplier's customers tab (05.11).
                   onClick={() => openCustomer(o)}
                   onKeyDown={e => { if (e.key === 'Enter') openCustomer(o) }}
-                  className="px-4 py-3 grid gap-1 cursor-pointer" style={{ borderTop: '1px solid #F5F5F7' }} {...rowHover}
+                  className="px-4 py-3 grid gap-1 cursor-pointer" style={{ borderTop: '1px solid var(--ds-row-line)' }} {...rowHover}
                 >
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-extrabold">{o.customerName}</span>
@@ -439,7 +439,7 @@ function NoteItem({ note, tasked, onOpen, onOpenSupplier, onHandled, onToTask }:
 }) {
   const pill = 'inline-flex items-center gap-1 rounded-full text-[10.5px] font-extrabold px-2 py-0.5 transition-colors'
   return (
-    <div className="px-4 py-3 grid gap-1.5" style={{ borderTop: '1px solid #F5F5F7' }}>
+    <div className="px-4 py-3 grid gap-1.5" style={{ borderTop: '1px solid var(--ds-row-line)' }}>
       <div className="flex items-center gap-2">
         <button type="button" onClick={onOpenSupplier} className="text-[13.5px] font-extrabold hover:underline truncate">
           {note.supplierName || 'ספק'}
@@ -447,7 +447,7 @@ function NoteItem({ note, tasked, onOpen, onOpenSupplier, onHandled, onToTask }:
         {onToTask && <button type="button" onClick={onToTask} disabled={tasked}
           title={tasked ? 'כבר ברשימת המשימות' : 'להכניס לרשימת המשימות שלי'}
           className={`${pill} mr-auto`}
-          style={{ border: '1px solid #E8E6EA', color: tasked ? '#C4C4CC' : '#9CA3AF', cursor: tasked ? 'default' : 'pointer' }}
+          style={{ border: '1px solid var(--ds-border)', color: tasked ? '#C4C4CC' : 'var(--ds-muted)', cursor: tasked ? 'default' : 'pointer' }}
           onMouseEnter={e => { if (!tasked) { e.currentTarget.style.borderColor = 'var(--brand-primary)'; e.currentTarget.style.color = 'var(--brand-primary)' } }}
           onMouseLeave={e => { e.currentTarget.style.borderColor = '#E8E6EA'; e.currentTarget.style.color = tasked ? '#C4C4CC' : '#9CA3AF' }}
         >
@@ -455,7 +455,7 @@ function NoteItem({ note, tasked, onOpen, onOpenSupplier, onHandled, onToTask }:
         </button>}
         <button type="button" onClick={onHandled} title="סימון שטופל — מוריד את ההערה מהלוח ומהפאנל"
           className={pill}
-          style={{ border: '1px solid #E8E6EA', color: '#9CA3AF' }}
+          style={{ border: '1px solid var(--ds-border)', color: 'var(--ds-muted)' }}
           onMouseEnter={e => { e.currentTarget.style.borderColor = '#86EFAC'; e.currentTarget.style.color = STATUS.green.fg; e.currentTarget.style.background = STATUS.green.bg }}
           onMouseLeave={e => { e.currentTarget.style.borderColor = '#E8E6EA'; e.currentTarget.style.color = '#9CA3AF'; e.currentTarget.style.background = 'transparent' }}
         >
@@ -502,12 +502,12 @@ function TasksBlock({ tasks, onAdd, onToggle, onRemove, onNavigate }: {
         <p className="px-4 py-4 text-xs text-gray-400 text-center">אין משימות פתוחות. "→ משימה" על הערה מוסיף אחת לכאן.</p>
       )}
       {ordered.map(t => (
-        <div key={t.id} className="group flex gap-2.5 items-start px-4 py-2.5" style={{ borderTop: '1px solid #F5F5F7' }}>
+        <div key={t.id} className="group flex gap-2.5 items-start px-4 py-2.5" style={{ borderTop: '1px solid var(--ds-row-line)' }}>
           <input type="checkbox" checked={t.done} onChange={e => onToggle(t.id, e.target.checked)}
             className="mt-1 w-[15px] h-[15px] flex-shrink-0 cursor-pointer" style={{ accentColor: 'var(--brand-primary)' }}
             aria-label={t.done ? 'סימון כלא בוצע' : 'סימון כבוצע'} />
           <div className="min-w-0 flex-1">
-            <span className="text-[13px] leading-snug" style={t.done ? { textDecoration: 'line-through', color: '#9CA3AF' } : undefined}>{t.body}</span>
+            <span className="text-[13px] leading-snug" style={t.done ? { textDecoration: 'line-through', color: 'var(--ds-muted)' } : undefined}>{t.body}</span>
             {t.fromLabel && (
               t.fromIntent
                 ? <button type="button" onClick={() => onNavigate(t.fromIntent!)}
@@ -522,7 +522,7 @@ function TasksBlock({ tasks, onAdd, onToggle, onRemove, onNavigate }: {
         </div>
       ))}
       {adding ? (
-        <div className="px-4 py-2.5 flex gap-2" style={{ borderTop: '1px solid #F5F5F7' }}>
+        <div className="px-4 py-2.5 flex gap-2" style={{ borderTop: '1px solid var(--ds-row-line)' }}>
           <input autoFocus value={draft} onChange={e => setDraft(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter') void save(); if (e.key === 'Escape') { setDraft(''); setAdding(false) } }}
             placeholder="מה צריך לעשות?"
@@ -533,7 +533,7 @@ function TasksBlock({ tasks, onAdd, onToggle, onRemove, onNavigate }: {
         </div>
       ) : (
         <button type="button" onClick={() => setAdding(true)}
-          className="w-full text-right px-4 py-2.5 text-[12.5px] font-bold" style={{ borderTop: '1px solid #F5F5F7', color: 'var(--brand-primary)' }}>
+          className="w-full text-right px-4 py-2.5 text-[12.5px] font-bold" style={{ borderTop: '1px solid var(--ds-row-line)', color: 'var(--brand-primary)' }}>
           + משימה חדשה
         </button>
       )}

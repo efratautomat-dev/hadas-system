@@ -49,7 +49,7 @@ export function SupplierInfoStrip({ supplier, onFill }: {
   const missing = fields.filter(f => REQUIRED.has(f.key) && !filled(f.value))
   const amber   = STATUS.orange
   return (
-    <div className="bg-white rounded-2xl shadow-sm border" style={{ borderColor: '#E2E4E9', padding: '14px 18px' }}>
+    <div className="bg-white rounded-2xl shadow-sm border" style={{ borderColor: 'var(--ds-border)', padding: '14px 18px' }}>
       <div className="flex flex-wrap items-center" style={{ gap: '8px 26px' }}>
         {missing.map(({ Icon, label }) => {
           const style: React.CSSProperties = {
@@ -69,9 +69,9 @@ export function SupplierInfoStrip({ supplier, onFill }: {
         })}
         {fields.filter(f => filled(f.value)).map(({ Icon, label, value }) => (
           <span key={label} className="inline-flex items-center gap-2" style={{ minWidth: 0 }}>
-            <Icon className="w-3.5 h-3.5 flex-shrink-0" style={{ color: '#9CA3AF' }} />
-            <span style={{ fontSize: '12px', color: '#9CA3AF' }}>{label}</span>
-            <span className="font-semibold truncate" style={{ fontSize: '14px', color: '#1F2937' }} title={String(value)}>
+            <Icon className="w-3.5 h-3.5 flex-shrink-0" style={{ color: 'var(--ds-muted)' }} />
+            <span style={{ fontSize: '12px', color: 'var(--ds-muted)' }}>{label}</span>
+            <span className="font-semibold truncate" style={{ fontSize: '14px', color: 'var(--ds-text)' }} title={String(value)}>
               {value}
             </span>
           </span>
@@ -90,9 +90,9 @@ export function SupplierInfoStrip({ supplier, onFill }: {
       </div>
       {/* Notes only when there ARE notes — an empty labelled row is pure noise. */}
       {supplier.notes?.trim() && (
-        <div className="flex items-start gap-2 mt-3 pt-3" style={{ borderTop: '1px solid #F1F2F4' }}>
-          <MessageSquare className="w-3.5 h-3.5 flex-shrink-0" style={{ color: '#9CA3AF', marginTop: '3px' }} />
-          <span className="text-right" style={{ fontSize: '13px', color: '#4B5563', whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>
+        <div className="flex items-start gap-2 mt-3 pt-3" style={{ borderTop: '1px solid var(--ds-row-line)' }}>
+          <MessageSquare className="w-3.5 h-3.5 flex-shrink-0" style={{ color: 'var(--ds-muted)', marginTop: '3px' }} />
+          <span className="text-right" style={{ fontSize: '13px', color: 'var(--ds-text-2)', whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>
             {supplier.notes}
           </span>
         </div>

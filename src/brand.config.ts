@@ -49,18 +49,18 @@ const defaults: Brand = {
   // Same file index.html links, so the default build's tab icon never changes.
   faviconPath: '/favicon.png',
   colors: {
-    primary:       '#A91D3A', // burgundy
-    primaryDark:   '#8C1733',
+    primary:       '#8B1A36', // burgundy — the v2 action colour (29.11.2026)
+    primaryDark:   '#741630',
     secondary:     '#F5847C', // coral
     secondaryTint: '#F9BAB5',
     secondaryBg:   '#FDEEEC',
     accent:        '#F3B335', // mustard
-    activeBg:      '#FDF2F4',
-    background:    '#F8F8FA',
+    activeBg:      '#F8EDF0',
+    background:    '#F3F4F7',
     surface:       '#FFFFFF',
-    text:          '#1F2125',
-    textMuted:     '#6B6E73',
-    border:        '#ECECEF',
+    text:          '#1C1E24',
+    textMuted:     '#5A5E69',
+    border:        '#ECEDF1',
   },
 }
 

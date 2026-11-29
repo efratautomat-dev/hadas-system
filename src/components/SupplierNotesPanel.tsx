@@ -33,7 +33,7 @@ function noteDate(iso: string): string {
 }
 
 const CARD: React.CSSProperties = {
-  background: 'white', border: '1px solid #E8E6EA', borderRadius: '12px', padding: '9px 11px',
+  background: 'white', border: '1px solid var(--ds-border)', borderRadius: '12px', padding: '9px 11px',
 }
 
 /**
@@ -52,10 +52,10 @@ function HandledToggle({ on, onToggle }: { on: boolean; onToggle: () => void }) 
       title={on ? 'להחזיר לפתוח' : 'סימון כטופל'}
       className="inline-flex items-center gap-1"
       style={{
-        background: on ? '#DCFCE7' : 'transparent',
-        border: `1px solid ${on ? '#86EFAC' : '#E8E6EA'}`,
+        background: on ? 'var(--ds-tint-done-2)' : 'transparent',
+        border: `1px solid ${on ? '#86EFAC' : 'var(--ds-border)'}`,
         borderRadius: '999px', padding: '1px 7px', cursor: 'pointer',
-        color: on ? '#166534' : '#9CA3AF', fontSize: '10.5px', fontWeight: 700,
+        color: on ? 'var(--ds-st-done)' : 'var(--ds-muted)', fontSize: '10.5px', fontWeight: 700,
         fontFamily: 'inherit',
       }}
     >
@@ -87,9 +87,9 @@ function OwnNoteRow({ note, onSave, onDelete, onHandled }: {
     <div style={CARD}>
       <div className="flex items-center gap-2" style={{ marginBottom: '5px' }}>
         <Tag style={note.style}>{note.label}</Tag>
-        <span style={{ fontSize: '11px', color: '#9CA3AF' }}>{noteDate(note.date)}</span>
+        <span style={{ fontSize: '11px', color: 'var(--ds-muted)' }}>{noteDate(note.date)}</span>
         {note.authorEmail && (
-          <span style={{ fontSize: '11px', color: '#9CA3AF' }}>· {authorLabel(note.authorEmail)}</span>
+          <span style={{ fontSize: '11px', color: 'var(--ds-muted)' }}>· {authorLabel(note.authorEmail)}</span>
         )}
         {!editing && (
           <span className="flex items-center gap-1" style={{ marginInlineStart: 'auto' }}>
@@ -100,12 +100,12 @@ function OwnNoteRow({ note, onSave, onDelete, onHandled }: {
             <button
               onClick={() => { setDraft(note.body); setEditing(true) }}
               title="עריכה"
-              style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9CA3AF', padding: '2px' }}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ds-muted)', padding: '2px' }}
             ><Pencil className="w-3.5 h-3.5" /></button>
             <button
               onClick={() => void onDelete(note.noteId!)}
               title="מחיקה"
-              style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9CA3AF', padding: '2px' }}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ds-muted)', padding: '2px' }}
             ><Trash2 className="w-3.5 h-3.5" /></button>
           </span>
         )}
@@ -119,8 +119,8 @@ function OwnNoteRow({ note, onSave, onDelete, onHandled }: {
             autoFocus
             style={{
               width: '100%', minHeight: '64px', resize: 'vertical', fontFamily: 'inherit',
-              fontSize: '13px', lineHeight: 1.55, color: '#1F2125',
-              background: '#FAFAFC', border: '1px solid #E8E6EA', borderRadius: '9px', padding: '7px 9px',
+              fontSize: '13px', lineHeight: 1.55, color: 'var(--ds-text)',
+              background: 'var(--ds-th-bg)', border: '1px solid var(--ds-border)', borderRadius: '9px', padding: '7px 9px',
             }}
           />
           <div className="flex gap-1.5" style={{ marginTop: '6px' }}>
@@ -137,7 +137,7 @@ function OwnNoteRow({ note, onSave, onDelete, onHandled }: {
             <button
               onClick={() => setEditing(false)}
               className="flex items-center gap-1 rounded-lg font-bold"
-              style={{ background: 'white', color: '#6B6E73', border: '1px solid #E8E6EA', padding: '4px 10px', fontSize: '12px', cursor: 'pointer' }}
+              style={{ background: 'white', color: 'var(--ds-text-2)', border: '1px solid var(--ds-border)', padding: '4px 10px', fontSize: '12px', cursor: 'pointer' }}
             ><X className="w-3 h-3" />ביטול</button>
           </div>
         </>
@@ -148,11 +148,11 @@ function OwnNoteRow({ note, onSave, onDelete, onHandled }: {
         <p
           onClick={() => onHandled(false)}
           className="truncate"
-          style={{ margin: 0, fontSize: '12.5px', color: '#9CA3AF', cursor: 'pointer' }}
+          style={{ margin: 0, fontSize: '12.5px', color: 'var(--ds-muted)', cursor: 'pointer' }}
           title={note.body}
         >{note.body}</p>
       ) : (
-        <p style={{ margin: 0, fontSize: '13px', lineHeight: 1.55, whiteSpace: 'pre-wrap', color: '#1F2125' }}>
+        <p style={{ margin: 0, fontSize: '13px', lineHeight: 1.55, whiteSpace: 'pre-wrap', color: 'var(--ds-text)' }}>
           {note.body}
         </p>
       )}
@@ -174,7 +174,7 @@ function DerivedNoteRow({ note, onOpen, onHandled }: {
     <div style={{ ...CARD, background: '#FBFBFD', borderStyle: 'dashed' }}>
       <div className="flex items-center gap-2 flex-wrap" style={{ marginBottom: '5px' }}>
         <Tag style={note.style}>{note.label}</Tag>
-        <span style={{ fontSize: '11px', color: '#9CA3AF' }}>{noteDate(note.date)}</span>
+        <span style={{ fontSize: '11px', color: 'var(--ds-muted)' }}>{noteDate(note.date)}</span>
         <span className="flex items-center gap-1.5" style={{ marginInlineStart: 'auto' }}>
           <HandledToggle on={note.handled} onToggle={() => onHandled(!note.handled)} />
           {/* Read-only here, and copyable: taking the text is not editing it. This
@@ -183,8 +183,8 @@ function DerivedNoteRow({ note, onOpen, onHandled }: {
               written on, so the copy is one click from wherever she is. */}
           <CopyButton text={note.body} title="העתקת ההערה" size={13} />
           <span className="font-bold" style={{
-            fontSize: '10px', color: '#9CA3AF',
-            border: '1px solid #E8E6EA', borderRadius: '5px', padding: '1px 5px',
+            fontSize: '10px', color: 'var(--ds-muted)',
+            border: '1px solid var(--ds-border)', borderRadius: '5px', padding: '1px 5px',
           }}>נאסף אוטומטית</span>
         </span>
       </div>
@@ -193,11 +193,11 @@ function DerivedNoteRow({ note, onOpen, onHandled }: {
         <p
           onClick={() => onHandled(false)}
           className="truncate"
-          style={{ margin: 0, fontSize: '12.5px', color: '#9CA3AF', cursor: 'pointer' }}
+          style={{ margin: 0, fontSize: '12.5px', color: 'var(--ds-muted)', cursor: 'pointer' }}
           title={note.body}
         >{note.body}</p>
       ) : (
-        <p style={{ margin: 0, fontSize: '13px', lineHeight: 1.55, whiteSpace: 'pre-wrap', color: '#1F2125' }}>
+        <p style={{ margin: 0, fontSize: '13px', lineHeight: 1.55, whiteSpace: 'pre-wrap', color: 'var(--ds-text)' }}>
           {note.body}
         </p>
       )}
@@ -206,12 +206,12 @@ function DerivedNoteRow({ note, onOpen, onHandled }: {
           line, and a link under it would make it three. */}
       {!note.handled && note.ref && (
         <div className="flex items-center gap-1.5 flex-wrap" style={{
-          marginTop: '7px', paddingTop: '6px', borderTop: '1px dashed #E8E6EA',
-          fontSize: '11.5px', color: '#6B6E73',
+          marginTop: '7px', paddingTop: '6px', borderTop: '1px dashed var(--ds-border)',
+          fontSize: '11.5px', color: 'var(--ds-text-2)',
         }}>
           <span>{note.ref.label}</span>
           {note.ref.figure && (
-            <span className="font-bold" style={{ color: '#1F2125', direction: 'ltr', unicodeBidi: 'isolate' }}>
+            <span className="font-bold" style={{ color: 'var(--ds-text)', direction: 'ltr', unicodeBidi: 'isolate' }}>
               {note.ref.figure}
             </span>
           )}
@@ -282,14 +282,14 @@ export function SupplierNotesPanel({ supplierId, supplierName, tag, open, onTogg
           position: 'fixed', left: open ? `${W}px` : '0', top: '50%', transform: 'translateY(-50%)',
           // Above modals (z-50). On the payments screen the "open row" IS a modal,
           // so a drawer underneath it would be rendered and unreachable.
-          zIndex: 61, background: 'white', border: '1px solid #E8E6EA', borderInlineStart: 'none',
+          zIndex: 61, background: 'white', border: '1px solid var(--ds-border)', borderInlineStart: 'none',
           borderRadius: '0 12px 12px 0', padding: '14px 5px', cursor: 'pointer',
           display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px',
           boxShadow: '2px 0 8px rgba(16,17,21,.06)', transition: 'left 0.25s ease',
         }}
       >
         <ChevronLeft className="w-4 h-4" style={{ color: 'var(--brand-primary)', transform: open ? 'rotate(180deg)' : 'none' }} />
-        {!open && <StickyNote className="w-4 h-4" style={{ color: '#9CA3AF' }} />}
+        {!open && <StickyNote className="w-4 h-4" style={{ color: 'var(--ds-muted)' }} />}
         {!open && feed.length > 0 && (
           <span className="font-bold" style={{ fontSize: '10px', color: 'var(--brand-primary)' }}>{feed.length}</span>
         )}
@@ -298,39 +298,39 @@ export function SupplierNotesPanel({ supplierId, supplierName, tag, open, onTogg
       <aside
         style={{
           position: 'fixed', left: 0, top: 0, bottom: 0, width: `${W}px`, zIndex: 60,
-          background: '#F6F5F7', borderInlineEnd: '1px solid #E8E6EA',
+          background: '#F6F5F7', borderInlineEnd: '1px solid var(--ds-border)',
           transform: open ? 'translateX(0)' : `translateX(-${W + 20}px)`,
           transition: 'transform 0.25s ease',
           display: 'flex', flexDirection: 'column', direction: 'rtl',
         }}
       >
-        <div style={{ padding: '14px 14px 10px', borderBottom: '1px solid #E8E6EA', background: 'white', flexShrink: 0 }}>
+        <div style={{ padding: '14px 14px 10px', borderBottom: '1px solid var(--ds-border)', background: 'white', flexShrink: 0 }}>
           <div className="flex items-center gap-2">
             <StickyNote className="w-4 h-4" style={{ color: 'var(--brand-primary)' }} />
             <h2 className="font-bold text-gray-800" style={{ fontSize: '14px' }}>הערות</h2>
-            <span style={{ marginInlineStart: 'auto', fontSize: '11.5px', color: '#9CA3AF' }}>
+            <span style={{ marginInlineStart: 'auto', fontSize: '11.5px', color: 'var(--ds-muted)' }}>
               {feed.length ? `${feed.length} הערות` : ''}
             </span>
           </div>
-          <p className="truncate" style={{ fontSize: '12.5px', color: '#6B6E73', marginTop: '2px' }} title={supplierName}>
+          <p className="truncate" style={{ fontSize: '12.5px', color: 'var(--ds-text-2)', marginTop: '2px' }} title={supplierName}>
             {supplierName}
           </p>
-          <p style={{ fontSize: '11px', color: '#9CA3AF', marginTop: '1px' }}>
+          <p style={{ fontSize: '11px', color: 'var(--ds-muted)', marginTop: '1px' }}>
             כל מה שנכתב על הספק — מכל מסך במערכת
           </p>
         </div>
 
         {/* Composer, at the top — this is a log, and the thing you came to do is add
             to it. The tag is shown, not chosen: it says where the note will be filed. */}
-        <div style={{ padding: '10px 12px', borderBottom: '1px solid #E8E6EA', background: 'white', flexShrink: 0 }}>
+        <div style={{ padding: '10px 12px', borderBottom: '1px solid var(--ds-border)', background: 'white', flexShrink: 0 }}>
           <textarea
             value={draft}
             onChange={e => setDraft(e.target.value)}
             placeholder="הערה חדשה…"
             style={{
               width: '100%', minHeight: '58px', resize: 'vertical', fontFamily: 'inherit',
-              fontSize: '13px', lineHeight: 1.55, color: '#1F2125',
-              background: '#FAFAFC', border: '1px solid #E8E6EA', borderRadius: '10px', padding: '8px 10px',
+              fontSize: '13px', lineHeight: 1.55, color: 'var(--ds-text)',
+              background: 'var(--ds-th-bg)', border: '1px solid var(--ds-border)', borderRadius: '10px', padding: '8px 10px',
             }}
           />
           <div className="flex items-center gap-2" style={{ marginTop: '7px' }}>
@@ -341,13 +341,13 @@ export function SupplierNotesPanel({ supplierId, supplierName, tag, open, onTogg
               style={{ background: 'var(--brand-primary)', color: 'white', border: 'none', padding: '6px 14px', fontSize: '12.5px', cursor: draft.trim() ? 'pointer' : 'not-allowed', opacity: draft.trim() ? 1 : 0.45 }}
             >הוספה</button>
             <Tag style={NOTE_TAG_STYLE[tag]}>{NOTE_TAG_LABEL[tag]}</Tag>
-            <span style={{ fontSize: '11px', color: '#9CA3AF' }}>התיוג נקבע לפי המסך</span>
+            <span style={{ fontSize: '11px', color: 'var(--ds-muted)' }}>התיוג נקבע לפי המסך</span>
           </div>
         </div>
 
         {/* Source filter. Only kinds that actually have rows get a chip. */}
         {feed.length > 0 && (
-          <div className="flex flex-wrap gap-1" style={{ padding: '8px 12px', borderBottom: '1px solid #E8E6EA', flexShrink: 0 }}>
+          <div className="flex flex-wrap gap-1" style={{ padding: '8px 12px', borderBottom: '1px solid var(--ds-border)', flexShrink: 0 }}>
             {[{ key: 'all', label: 'הכל' }, ...chipDefs.filter(c => counts[c.key])].map(c => {
               const active = filter === c.key
               const n = c.key === 'all' ? feed.length : counts[c.key]
@@ -358,9 +358,9 @@ export function SupplierNotesPanel({ supplierId, supplierName, tag, open, onTogg
                   className="rounded-full font-bold"
                   style={{
                     fontSize: '11.5px', padding: '3px 10px', cursor: 'pointer',
-                    border: `1px solid ${active ? '#1F2125' : '#E8E6EA'}`,
+                    border: `1px solid ${active ? '#1F2125' : 'var(--ds-border)'}`,
                     background: active ? '#1F2125' : 'white',
-                    color: active ? 'white' : '#6B6E73',
+                    color: active ? 'white' : 'var(--ds-text-2)',
                   }}
                 >{c.label} · {n}</button>
               )

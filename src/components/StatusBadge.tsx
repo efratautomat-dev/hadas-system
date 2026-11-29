@@ -11,10 +11,10 @@ import { CUSTOMER_STATUS_LABEL } from '../lib/customerStatus'
 // FALLBACK (mandatory): any status NOT in the map renders GRAY with its RAW value
 // as the label and never crashes — protects un-migrated rows and future statuses.
 
-type StatusStyle = { label: string; bg: string; color: string }
+type StatusStyle = { label: string; bg: string; color: string; dot: string }
 
-const GRAY = { bg: STATUS.gray.bg, color: STATUS.gray.fg }
-const badge = (label: string, sw: Swatch): StatusStyle => ({ label, bg: sw.bg, color: sw.fg })
+const GRAY = { bg: STATUS.gray.bg, color: STATUS.gray.fg, dot: STATUS.gray.dot }
+const badge = (label: string, sw: Swatch): StatusStyle => ({ label, bg: sw.bg, color: sw.fg, dot: sw.dot })
 
 const STATUS_MAP: Record<string, StatusStyle> = {
   new:         badge('חדש', SEMANTIC.new),
@@ -55,15 +55,18 @@ export function StatusBadge({
 }) {
   const cfg = STATUS_MAP[status]
   // Unknown status → gray + raw value. Never throws.
-  const bg = cfg?.bg ?? GRAY.bg
   const color = cfg?.color ?? GRAY.color
+  const dot = cfg?.dot ?? GRAY.dot
   const label = cfg?.label ?? status
 
+  // v2 (29.11.2026): a status is an 8px dot + the word, no fill. Same word,
+  // same meaning per colour as before.
   return (
     <span
-      className={`inline-flex items-center rounded-lg font-bold whitespace-nowrap ${className}`}
-      style={{ background: bg, color, fontSize: '12px', padding: '3px 9px', ...style }}
+      className={`inline-flex items-center font-semibold whitespace-nowrap ${className}`}
+      style={{ color, fontSize: '14px', gap: '7px', ...style }}
     >
+      <i aria-hidden="true" className="ds-pill" style={{ width: 8, height: 8, background: dot, flex: 'none', display: 'inline-block' }} />
       {label}
     </span>
   )
@@ -104,8 +107,8 @@ export function StatusFlag({
         color: sw.fg,
         background: 'transparent',
         border: `1px dashed ${sw.fg}`,
-        fontSize: '11px',
-        padding: '2px 9px',
+        fontSize: '13px',
+        padding: '2px 10px',
         ...style,
       }}
     >

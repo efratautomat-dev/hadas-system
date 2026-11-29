@@ -132,16 +132,16 @@ export default function Login({ unauthorizedError = false }: Props) {
           >
             <img src={brand.logoPath} alt={brand.appName} style={{ width: '40px', height: '40px', objectFit: 'contain' }} />
           </div>
-          <h1 style={{ fontSize: '24px', fontWeight: 900, color: '#1F2937', margin: 0 }}>{brand.appName}</h1>
-          <p style={{ fontSize: '13px', color: '#9CA3AF', marginTop: '4px', marginBottom: 0 }}>מערכת ניהול ספקים</p>
+          <h1 style={{ fontSize: '24px', fontWeight: 900, color: 'var(--ds-text)', margin: 0 }}>{brand.appName}</h1>
+          <p style={{ fontSize: '13px', color: 'var(--ds-muted)', marginTop: '4px', marginBottom: 0 }}>מערכת ניהול ספקים</p>
         </div>
 
         {/* Unauthorized error banner */}
         {unauthorizedError && !sent && (
           <div
             style={{
-              background: '#FFF0EF',
-              color: '#E8645A',
+              background: 'var(--ds-active-bg)',
+              color: 'var(--ds-action)',
               borderRadius: '12px',
               padding: '12px 16px',
               fontSize: '14px',
@@ -157,10 +157,10 @@ export default function Login({ unauthorizedError = false }: Props) {
         {sent ? (
           <div style={{ textAlign: 'center' }}>
             <div style={{ fontSize: '44px', marginBottom: '16px' }}>📩</div>
-            <h2 style={{ fontSize: '18px', fontWeight: 700, color: '#1F2937', marginBottom: '10px' }}>
+            <h2 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--ds-text)', marginBottom: '10px' }}>
               נשלח למייל!
             </h2>
-            <p style={{ color: '#6B7280', fontSize: '14px', lineHeight: 1.7, margin: 0 }}>
+            <p style={{ color: 'var(--ds-text-2)', fontSize: '14px', lineHeight: 1.7, margin: 0 }}>
               במייל יש קוד בן 6 ספרות.<br />הקלידי אותו כאן — הקישור שבמייל פותח דפדפן ולא את האפליקציה.
             </p>
 
@@ -175,14 +175,14 @@ export default function Login({ unauthorizedError = false }: Props) {
               aria-label="קוד מהמייל"
               style={{
                 marginTop: '16px', width: '100%', padding: '13px', borderRadius: '12px',
-                border: '1.5px solid #E2E4E9', fontSize: '22px', fontWeight: 700,
+                border: '1.5px solid var(--ds-border)', fontSize: '22px', fontWeight: 700,
                 textAlign: 'center', letterSpacing: '0.3em', direction: 'ltr',
                 fontFamily: 'inherit',
               }}
             />
 
             {error && (
-              <p style={{ color: '#E8645A', fontSize: '13px', marginTop: '10px', marginBottom: 0 }}>{error}</p>
+              <p style={{ color: 'var(--ds-action)', fontSize: '13px', marginTop: '10px', marginBottom: 0 }}>{error}</p>
             )}
 
             <button
@@ -216,7 +216,7 @@ export default function Login({ unauthorizedError = false }: Props) {
           <form onSubmit={handleSubmit}>
             <label
               htmlFor="email"
-              style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#374151', marginBottom: '6px' }}
+              style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: 'var(--ds-text)', marginBottom: '6px' }}
             >
               כתובת מייל
             </label>
@@ -230,7 +230,7 @@ export default function Login({ unauthorizedError = false }: Props) {
               style={{
                 width: '100%',
                 borderRadius: '12px',
-                border: '1.5px solid #E2E4E9',
+                border: '1.5px solid var(--ds-border)',
                 padding: '10px 14px',
                 fontSize: '14px',
                 outline: 'none',
@@ -247,7 +247,7 @@ export default function Login({ unauthorizedError = false }: Props) {
                 which also makes logging in independent of the mail quota. */}
             <label
               htmlFor="password"
-              style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#374151', margin: '16px 0 6px' }}
+              style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: 'var(--ds-text)', margin: '16px 0 6px' }}
             >
               סיסמה
             </label>
@@ -261,7 +261,7 @@ export default function Login({ unauthorizedError = false }: Props) {
               style={{
                 width: '100%',
                 borderRadius: '12px',
-                border: '1.5px solid #E2E4E9',
+                border: '1.5px solid var(--ds-border)',
                 padding: '10px 14px',
                 fontSize: '14px',
                 outline: 'none',
@@ -273,7 +273,7 @@ export default function Login({ unauthorizedError = false }: Props) {
             />
 
             {error && (
-              <p style={{ color: '#E8645A', fontSize: '13px', marginTop: '8px', marginBottom: 0 }}>{error}</p>
+              <p style={{ color: 'var(--ds-action)', fontSize: '13px', marginTop: '8px', marginBottom: 0 }}>{error}</p>
             )}
 
             <button
@@ -302,9 +302,9 @@ export default function Login({ unauthorizedError = false }: Props) {
 
             {/* divider */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', margin: '16px 0' }}>
-              <div style={{ flex: 1, height: '1px', background: '#E2E4E9' }} />
-              <span style={{ fontSize: '12px', color: '#9CA3AF' }}>או</span>
-              <div style={{ flex: 1, height: '1px', background: '#E2E4E9' }} />
+              <div style={{ flex: 1, height: '1px', background: 'var(--ds-border)' }} />
+              <span style={{ fontSize: '12px', color: 'var(--ds-muted)' }}>או</span>
+              <div style={{ flex: 1, height: '1px', background: 'var(--ds-border)' }} />
             </div>
 
             <button

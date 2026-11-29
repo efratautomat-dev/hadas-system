@@ -140,10 +140,10 @@ function Panel({ title, Icon, action, children }: {
   children: React.ReactNode
 }) {
   return (
-    <div className="bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: '#E2E4E9' }}>
+    <div className="bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: 'var(--ds-border)' }}>
       <SectionHeader
         className="px-5 py-4 border-b"
-        style={{ borderColor: '#E2E4E9' }}
+        style={{ borderColor: 'var(--ds-border)' }}
         title={<><h2 className="font-bold text-gray-800">{title}</h2><Icon className="w-4 h-4 text-gray-400" /></>}
         action={action}
       />
@@ -285,7 +285,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
   const ledgerBanners = (
     <>
       {paymentArrangement && (
-        <div className="text-right" style={{ padding: '10px 20px', background: '#DBEAFE', color: '#1E40AF', fontSize: '13px', fontWeight: 600 }}>
+        <div className="text-right" style={{ padding: '10px 20px', background: 'var(--ds-tint-open-2)', color: 'var(--ds-st-open)', fontSize: '13px', fontWeight: 600 }}>
           ספק בהסדר תשלום — היתרה מסולקת (0) ומוחרגת ממעקב. התנועות מוצגות למידע בלבד; לא בוצע שינוי בנתונים.
         </div>
       )}
@@ -360,7 +360,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
           <button
             onClick={onBack}
             className="rounded-xl font-semibold transition-all"
-            style={{ minHeight: '44px', padding: '0 18px', background: '#F3F4F6', color: '#6B7280', fontSize: fs('16px', '14px') }}
+            style={{ minHeight: '44px', padding: '0 18px', background: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)', fontSize: fs('16px', '14px') }}
             onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#E5E7EB')}
             onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = '#F3F4F6')}
           >
@@ -376,7 +376,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
           {supplier.status && supplier.status !== 'פעיל' && (
             <span
               className="rounded-lg font-bold flex-shrink-0"
-              style={{ fontSize: '13px', padding: '5px 12px', background: '#F3F4F6', color: '#6B7280' }}
+              style={{ fontSize: '13px', padding: '5px 12px', background: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)' }}
             >
               {supplier.status}
             </span>
@@ -384,7 +384,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
           {paymentArrangement && (
             <span
               className="rounded-lg font-bold flex-shrink-0"
-              style={{ fontSize: '13px', padding: '5px 12px', background: '#DBEAFE', color: '#1E40AF' }}
+              style={{ fontSize: '13px', padding: '5px 12px', background: 'var(--ds-tint-open-2)', color: 'var(--ds-st-open)' }}
               title="ספק בהסדר תשלום — מוחרג ממעקב יתרה, חשבוניות מוצגות כמשולמות"
             >
               בהסדר תשלום
@@ -416,7 +416,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
           {computedRows.length > 0 && (
             <span
               className="rounded-lg font-bold flex-shrink-0 inline-flex items-center gap-1.5"
-              style={{ fontSize: '13px', padding: '5px 12px', background: '#FFFBEB', color: '#92400E', border: '1px solid #FDE68A' }}
+              style={{ fontSize: '13px', padding: '5px 12px', background: 'var(--ds-tint-wait)', color: 'var(--ds-st-wait)', border: '1px solid var(--ds-tint-wait-line)' }}
               title={`${computedRows.length} תעודות שהסכום בהן חושב על ידי המערכת ולא נקרא ממסמך — כדאי לאמת מול הספק לפני תשלום`}
             >
               <AlertTriangle className="w-3.5 h-3.5" />
@@ -469,18 +469,18 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
           emphasis; the opening balance rides along instead of on its own line. */}
       <div
         className="bg-white rounded-2xl shadow-sm border grid grid-cols-2 lg:grid-cols-4"
-        style={{ borderColor: '#E2E4E9', overflow: 'hidden' }}
+        style={{ borderColor: 'var(--ds-border)', overflow: 'hidden' }}
       >
         {[
-          { label: 'סה"כ חשבוניות', value: formatILS(totalInvoiced),  sub: '',                                                     color: '#1F2937' },
-          { label: 'שולם',          value: formatILS(paidAmount),      sub: '',                                                     color: '#166534' },
-          { label: 'ממתין לתשלום', value: formatILS(pendingAmount),    sub: '',                                                     color: '#A16207' },
+          { label: 'סה"כ חשבוניות', value: formatILS(totalInvoiced),  sub: '',                                                     color: 'var(--ds-text)' },
+          { label: 'שולם',          value: formatILS(paidAmount),      sub: '',                                                     color: 'var(--ds-st-done)' },
+          { label: 'ממתין לתשלום', value: formatILS(pendingAmount),    sub: '',                                                     color: 'var(--ds-st-wait)' },
           { label: 'יתרה עדכנית',  value: formatILS(currentBalance),  sub: `נכון ל־${todayStr} · פתיחה ${formatILS(openingBalance)}`, color: 'var(--brand-primary)' },
         ].map(({ label, value, sub, color }, i) => (
           <div
             key={label}
             className="text-center"
-            style={{ padding: '12px 10px', borderInlineStart: i > 0 ? '1px solid #F1F2F4' : undefined }}
+            style={{ padding: '12px 10px', borderInlineStart: i > 0 ? '1px solid var(--ds-row-line)' : undefined }}
           >
             <p className="font-black" style={{ color, fontSize: fs('20px', '18px') }}>{value}</p>
             <p className="text-gray-500 mt-0.5" style={{ fontSize: '12px' }}>{label}</p>
@@ -563,10 +563,10 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
 
       {/* ── Payments ── */}
       {tab === 'payments' && (
-      <div className="bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: '#E2E4E9' }}>
+      <div className="bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: 'var(--ds-border)' }}>
         <SectionHeader
           className="px-5 py-4 border-b"
-          style={{ borderColor: '#E2E4E9', cursor: onViewPayments ? 'pointer' : 'default' }}
+          style={{ borderColor: 'var(--ds-border)', cursor: onViewPayments ? 'pointer' : 'default' }}
           onClick={onViewPayments}
           hoverBg={onViewPayments ? '#FAFAFC' : undefined}
           title={<><h2 className="font-bold text-gray-800">תשלומים</h2><CreditCard className="w-4 h-4 text-gray-400" /></>}
@@ -578,7 +578,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
           <div>
             <div
               className="grid border-b font-semibold text-gray-400 uppercase tracking-wider"
-              style={{ gridTemplateColumns: '1fr 80px 120px', borderColor: '#E2E4E9', fontSize: '11px', padding: '10px 16px' }}
+              style={{ gridTemplateColumns: '1fr 80px 120px', borderColor: 'var(--ds-border)', fontSize: '11px', padding: '10px 16px' }}
             >
               <span className="text-right">שיטה · פירעון</span>
               <span className="text-center">מזהה</span>
@@ -588,7 +588,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
               <div
                 key={pay.id}
                 className="grid items-center"
-                {...ledgerRowProps({ type: 'תשלום', id: pay.id }, onOpenRow, { gridTemplateColumns: '1fr 80px 120px', borderBottom: '1px solid #E2E4E9', minHeight: '56px', padding: '12px 16px' })}
+                {...ledgerRowProps({ type: 'תשלום', id: pay.id }, onOpenRow, { gridTemplateColumns: '1fr 80px 120px', borderBottom: '1px solid var(--ds-border)', minHeight: '56px', padding: '12px 16px' })}
               >
                 <div className="text-right">
                   <p className="text-gray-600 font-medium" style={{ fontSize: '13px' }}>{pay.type}</p>
@@ -624,7 +624,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
             <div style={{ overflowX: 'auto' }}>
               <div
                 className="grid border-b font-semibold text-gray-400 uppercase tracking-wider"
-                style={{ gridTemplateColumns: '100px 1fr 1fr 1fr', borderColor: '#E2E4E9', fontSize: '11px', minWidth: '460px', padding: '10px 16px' }}
+                style={{ gridTemplateColumns: '100px 1fr 1fr 1fr', borderColor: 'var(--ds-border)', fontSize: '11px', minWidth: '460px', padding: '10px 16px' }}
               >
                 <span className="text-right">חודש</span>
                 <span className="text-center">היתרה שלנו</span>
@@ -642,7 +642,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
                     className="grid items-center"
                     onClick={onOpenStatement ? () => onOpenStatement(s.id) : undefined}
                     title={onOpenStatement ? 'פתיחת הכרטסת וההתאמה' : undefined}
-                    style={{ gridTemplateColumns: '100px 1fr 1fr 1fr', minWidth: '460px', borderBottom: '1px solid #E2E4E9', minHeight: '56px', padding: '12px 16px', cursor: onOpenStatement ? 'pointer' : undefined }}
+                    style={{ gridTemplateColumns: '100px 1fr 1fr 1fr', minWidth: '460px', borderBottom: '1px solid var(--ds-border)', minHeight: '56px', padding: '12px 16px', cursor: onOpenStatement ? 'pointer' : undefined }}
                   >
                     <span className="text-right text-gray-600 font-medium" style={{ fontSize: '13px' }}>{s.month}</span>
                     {/* LIVE balance, not the stored our_balance column — the stored
@@ -655,7 +655,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
                     <span
                       className="text-center font-black"
                       // A number, not a verdict (28.11.2026: the check is manual) — no red/green.
-                      style={{ fontSize: fs('15px', '14px'), color: '#374151' }}
+                      style={{ fontSize: fs('15px', '14px'), color: 'var(--ds-text)' }}
                     >
                       {formatILS(liveDiff)}
                     </span>
@@ -709,9 +709,9 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
               <div className="p-6 flex flex-col items-end gap-4">
                 <div
                   className="w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0"
-                  style={{ background: '#FEF9C3' }}
+                  style={{ background: 'var(--ds-tint-wait-2)' }}
                 >
-                  <AlertTriangle className="w-6 h-6" style={{ color: '#A16207' }} />
+                  <AlertTriangle className="w-6 h-6" style={{ color: 'var(--ds-st-wait)' }} />
                 </div>
                 <div>
                   <h3 className="font-black text-gray-800 mb-1" style={{ fontSize: '18px' }}>

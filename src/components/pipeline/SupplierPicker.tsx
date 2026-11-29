@@ -36,20 +36,20 @@ export default function SupplierPicker({
       onClick={e => { if (e.target === e.currentTarget) onClose() }}
     >
       <div className="bg-white shadow-2xl w-full" style={{ maxWidth: '480px', direction: 'rtl' }}>
-        <div className="flex items-center justify-between px-5 py-3 border-b" style={{ borderColor: '#EEEEF2' }}>
+        <div className="flex items-center justify-between px-5 py-3 border-b" style={{ borderColor: 'var(--ds-border)' }}>
           <span className="font-bold text-gray-800 inline-flex items-center gap-2" style={{ fontSize: '15px' }}>
             <UserCog className="w-4 h-4" style={{ color: 'var(--brand-primary)' }} />
             שינוי ספק
           </span>
           <button
             onClick={onClose}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9CA3AF' }}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ds-muted)' }}
             title="סגירה"
           ><X className="w-5 h-5" /></button>
         </div>
 
         <div className="px-5 py-4">
-          <label className="block font-semibold" style={{ fontSize: '12.5px', color: '#6B6E73', marginBottom: '6px' }}>
+          <label className="block font-semibold" style={{ fontSize: '12.5px', color: 'var(--ds-text-2)', marginBottom: '6px' }}>
             שיוך לספק
           </label>
           <SearchableSelect
@@ -58,14 +58,14 @@ export default function SupplierPicker({
             placeholder="-- בחר --"
             options={suppliers.map(s => ({ value: s.id, label: s.name, keywords: s.hp }))}
           />
-          <p style={{ margin: '6px 2px 0', fontSize: '11.5px', color: '#9CA3AF' }}>
+          <p style={{ margin: '6px 2px 0', fontSize: '11.5px', color: 'var(--ds-muted)' }}>
             חיפוש לפי שם או ח.פ.
           </p>
 
           {changed && (
             <p style={{
-              marginTop: '14px', padding: '11px 13px', fontSize: '12.5px', color: '#92400E',
-              background: '#FFFBEB', border: '1px solid #FDE68A',
+              marginTop: '14px', padding: '11px 13px', fontSize: '12.5px', color: 'var(--ds-st-wait)',
+              background: 'var(--ds-tint-wait)', border: '1px solid var(--ds-tint-wait-line)',
             }}>
               התעודה תעבור לשרשרת של <b>{target?.name}</b>, ותוצע מול החשבוניות שלו.
             </p>
@@ -85,7 +85,7 @@ export default function SupplierPicker({
           ><Check className="w-4 h-4" />{busy ? 'משנה…' : 'שינוי'}</button>
           <button
             onClick={onClose}
-            style={{ background: 'transparent', border: '1px solid #E2E4E9', color: '#6B6E73', padding: '9px 16px', fontSize: '13px', cursor: 'pointer' }}
+            style={{ background: 'transparent', border: '1px solid var(--ds-border)', color: '#6B6E73', padding: '9px 16px', fontSize: '13px', cursor: 'pointer' }}
           >ביטול</button>
         </div>
       </div>

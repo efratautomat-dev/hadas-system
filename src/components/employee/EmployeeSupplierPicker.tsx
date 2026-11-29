@@ -81,7 +81,7 @@ export default function EmployeeSupplierPicker({ suppliers, invoices, deliveryNo
 
   return (
     <>
-      <div className="bg-white rounded-2xl shadow-sm border p-4 mb-5" style={{ borderColor: '#EEEEF2' }}>
+      <div className="bg-white rounded-2xl shadow-sm border p-4 mb-5" style={{ borderColor: 'var(--ds-border)' }}>
         <div className="flex items-center gap-2 mb-3">
           <div className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ background: ACCENT_BG }}>
             <Search className="w-4 h-4" style={{ color: ACCENT }} />
@@ -106,12 +106,12 @@ export default function EmployeeSupplierPicker({ suppliers, invoices, deliveryNo
       </div>
 
       {!value && (
-        <div className="bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: '#EEEEF2' }}>
-          <div className="border-b" style={{ padding: '12px 16px', borderColor: '#EEEEF2', background: '#FAFAFC' }}>
+        <div className="bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: 'var(--ds-border)' }}>
+          <div className="border-b" style={{ padding: '12px 16px', borderColor: 'var(--ds-border)', background: 'var(--ds-th-bg)' }}>
             <h2 className="font-bold text-gray-800" style={{ fontSize: '15px', margin: 0 }}>ספקים לפי פעילות אחרונה</h2>
             {/* The dot's meaning, on screen. It lived only in a hover tooltip —
                 which a finger on a tablet never produces. */}
-            <div className="flex flex-wrap" style={{ gap: '6px 14px', marginTop: '6px', fontSize: '13px', color: '#4B5563' }}>
+            <div className="flex flex-wrap" style={{ gap: '6px 14px', marginTop: '6px', fontSize: '13px', color: 'var(--ds-text-2)' }}>
               {([['red', 'צריך החלטה שלך'], ['amber', 'ממתין לספק'], ['green', 'אין מה לעשות']] as const).map(([lvl, text]) => (
                 <span key={lvl} className="inline-flex items-center" style={{ gap: '6px' }}>
                   <span aria-hidden style={{ width: 10, height: 10, borderRadius: 999, background: ATTENTION_COLOR[lvl], flex: 'none' }} />
@@ -135,7 +135,7 @@ export default function EmployeeSupplierPicker({ suppliers, invoices, deliveryNo
                 className="w-full flex items-center gap-3 text-right"
                 style={{
                   minHeight: 56, padding: '10px 16px', background: 'white', border: 'none',
-                  borderBottom: '1px solid #F1F2F4', cursor: 'pointer', fontFamily: 'inherit',
+                  borderBottom: '1px solid var(--ds-row-line)', cursor: 'pointer', fontFamily: 'inherit',
                 }}
               >
                 <span title={d.title} style={{ width: 10, height: 10, borderRadius: 999, background: d.color, flex: 'none' }} />
@@ -155,7 +155,7 @@ export default function EmployeeSupplierPicker({ suppliers, invoices, deliveryNo
                     </span>
                   )}
                 </span>
-                <ChevronLeft className="w-4 h-4" style={{ color: '#9CA3AF', flex: 'none' }} />
+                <ChevronLeft className="w-4 h-4" style={{ color: 'var(--ds-muted)', flex: 'none' }} />
               </button>
             )
           })}

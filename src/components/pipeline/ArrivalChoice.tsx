@@ -49,23 +49,23 @@ export default function ArrivalChoice({
       onClick={e => { if (e.target === e.currentTarget) onClose() }}
     >
       <div className="bg-white shadow-2xl w-full" style={{ maxWidth: '540px', direction: 'rtl' }}>
-        <div className="flex items-center justify-between px-5 py-3 border-b" style={{ borderColor: '#EEEEF2' }}>
+        <div className="flex items-center justify-between px-5 py-3 border-b" style={{ borderColor: 'var(--ds-border)' }}>
           <span className="font-bold text-gray-800 inline-flex items-center gap-2" style={{ fontSize: '15px' }}>
             <Truck className="w-4 h-4" style={{ color: 'var(--brand-primary)' }} />
             {title}
           </span>
           <button
             onClick={onClose}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9CA3AF' }}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ds-muted)' }}
             title="סגירה" aria-label="סגירה"
           ><X className="w-5 h-5" /></button>
         </div>
 
         <div className="px-5 py-4">
-          <p style={{ fontSize: '13.5px', color: '#4B5563', margin: '0 0 4px' }}>
+          <p style={{ fontSize: '13.5px', color: 'var(--ds-text-2)', margin: '0 0 4px' }}>
             {lead}
           </p>
-          <p style={{ fontSize: '13px', color: '#9CA3AF', margin: '0 0 14px' }}>
+          <p style={{ fontSize: '13px', color: 'var(--ds-muted)', margin: '0 0 14px' }}>
             אם זו הסחורה שהגיעה עכשיו — בחרי אותה, ולא תיפתח שורה כפולה.
           </p>
 
@@ -77,19 +77,19 @@ export default function ArrivalChoice({
                 onClick={() => run(() => onPick(c.id))}
                 className="flex items-center justify-between gap-3 border text-right w-full"
                 style={{
-                  borderColor: '#E2E4E9', background: 'white', padding: '12px 14px',
+                  borderColor: 'var(--ds-border)', background: 'white', padding: '12px 14px',
                   cursor: busy ? 'wait' : 'pointer', font: 'inherit',
                 }}
               >
                 <span style={{ fontSize: '13.5px' }}>
                   <b>{isOrderCandidate(c) ? `הזמנה${c.order_description ? `: ${c.order_description}` : ''}` : (c.note_number || 'ללא מספר תעודה')}</b>
-                  <span style={{ color: '#9CA3AF' }}>{c.date ? ` · ${c.date}` : ''}</span>
+                  <span style={{ color: 'var(--ds-muted)' }}>{c.date ? ` · ${c.date}` : ''}</span>
                   {/* WHICH row this is. Half these candidates are the supplier's
                       own emailed note and half are a shell an order or an invoice
                       opened, and they are answered differently — a shell has no
                       number, so without this line several candidates read as one
                       indistinguishable "ללא מספר תעודה". */}
-                  <span style={{ display: 'block', fontSize: '13px', color: '#9CA3AF', marginTop: '2px' }}>
+                  <span style={{ display: 'block', fontSize: '13px', color: 'var(--ds-muted)', marginTop: '2px' }}>
                     {intakeShort(c.intake_source as IntakeSource | null | undefined)}
                   </span>
                 </span>
@@ -102,7 +102,7 @@ export default function ArrivalChoice({
         </div>
 
         {error && (
-          <div role="alert" className="mx-5 mb-3" style={{ background: '#FEF2F2', color: '#991B1B', border: '1px solid #FECACA', padding: '8px 12px', fontSize: '13px' }}>
+          <div role="alert" className="mx-5 mb-3" style={{ background: 'var(--ds-tint-error)', color: 'var(--ds-st-error)', border: '1px solid var(--ds-tint-error-line)', padding: '8px 12px', fontSize: '13px' }}>
             {error}
           </div>
         )}
@@ -120,7 +120,7 @@ export default function ArrivalChoice({
           ><Plus className="w-4 h-4" />לא, זו סחורה אחרת</button>
           <button
             onClick={onClose}
-            style={{ background: 'transparent', border: '1px solid #E2E4E9', color: '#6B6E73', padding: '9px 16px', fontSize: '13px', cursor: 'pointer' }}
+            style={{ background: 'transparent', border: '1px solid var(--ds-border)', color: '#6B6E73', padding: '9px 16px', fontSize: '13px', cursor: 'pointer' }}
           >ביטול</button>
         </div>
       </div>

@@ -35,7 +35,7 @@ export default function NotActiveYet({ open, onClose, feature, body }: {
         style={{ width: 'min(420px, 100%)', direction: 'rtl' }}
         onClick={e => e.stopPropagation()}
       >
-        <div className="flex items-center gap-2 px-5 py-3 border-b" style={{ borderColor: '#EEEEF2' }}>
+        <div className="flex items-center gap-2 px-5 py-3 border-b" style={{ borderColor: 'var(--ds-border)' }}>
           <Clock className="w-5 h-5" style={{ color: 'var(--brand-primary)' }} />
           <h3 id="not-active-yet-title" className="font-bold text-gray-800" style={{ fontSize: '16px', margin: 0 }}>עדיין לא פעיל</h3>
           <button
@@ -44,11 +44,11 @@ export default function NotActiveYet({ open, onClose, feature, body }: {
             style={{ marginInlineStart: 'auto', width: 44, height: 44, background: 'none', border: 'none', cursor: 'pointer' }}
           ><X className="w-5 h-5" /></button>
         </div>
-        <div style={{ padding: '16px 20px', fontSize: '14px', lineHeight: 1.65, color: '#374151' }}>
+        <div style={{ padding: '16px 20px', fontSize: '14px', lineHeight: 1.65, color: 'var(--ds-text)' }}>
           {feature && <p style={{ margin: '0 0 6px', fontWeight: 700 }}>{feature}</p>}
           <p style={{ margin: 0 }}>{body ?? 'האפשרות הזו תופעל בקרוב. מה שהזנת נשמר, ולא יאבד כשהיא תופעל.'}</p>
         </div>
-        <div className="flex justify-end px-5 py-3 border-t" style={{ borderColor: '#EEEEF2', background: '#FAFAFC', borderRadius: '0 0 16px 16px' }}>
+        <div className="flex justify-end px-5 py-3 border-t" style={{ borderColor: 'var(--ds-border)', background: 'var(--ds-th-bg)', borderRadius: '0 0 16px 16px' }}>
           <button
             type="button" onClick={onClose}
             className="rounded-xl font-bold"

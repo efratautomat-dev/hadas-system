@@ -146,10 +146,10 @@ function LedgerTable({ ledger, showOpening, onOpenRow, view, marks, highlight }:
   const cols = marks ? 6 : 5
   const th = (align: 'right' | 'left'): React.CSSProperties => ({
     position: 'sticky', top: 0, background: 'white', textAlign: align,
-    fontSize: '11px', color: '#9CA3AF', fontWeight: 700, padding: '8px 12px',
-    borderBottom: '1px solid #E2E4E9', whiteSpace: 'nowrap',
+    fontSize: '11px', color: 'var(--ds-muted)', fontWeight: 700, padding: '8px 12px',
+    borderBottom: '1px solid var(--ds-border)', whiteSpace: 'nowrap',
   })
-  const td: React.CSSProperties = { padding: '8px 12px', borderBottom: '1px solid #F1F2F4' }
+  const td: React.CSSProperties = { padding: '8px 12px', borderBottom: '1px solid var(--ds-row-line)' }
   const tdNum: React.CSSProperties = { ...td, textAlign: 'left', direction: 'ltr' }
   const foot: React.CSSProperties = {
     position: 'sticky', bottom: 0, background: 'white',
@@ -169,7 +169,7 @@ function LedgerTable({ ledger, showOpening, onOpenRow, view, marks, highlight }:
         {(showOpening || view?.carried) && (
           <tr>
             {marks && <td style={td} />}
-            <td style={{ ...td, whiteSpace: 'nowrap', color: '#9CA3AF' }}>—</td>
+            <td style={{ ...td, whiteSpace: 'nowrap', color: 'var(--ds-muted)' }}>—</td>
             <td style={{ ...td, fontWeight: 700 }}>{view?.carried ? 'יתרה לפני התקופה' : 'יתרת פתיחה'}</td>
             <td style={tdNum}>—</td>
             <td style={tdNum}>—</td>
@@ -178,7 +178,7 @@ function LedgerTable({ ledger, showOpening, onOpenRow, view, marks, highlight }:
         )}
         {rows.length === 0 && (
           <tr>
-            <td colSpan={cols} style={{ ...td, textAlign: 'center', color: '#9CA3AF', padding: '28px 12px' }}>
+            <td colSpan={cols} style={{ ...td, textAlign: 'center', color: 'var(--ds-muted)', padding: '28px 12px' }}>
               {view ? 'אין תנועות בטווח התאריכים' : 'אין תנועות בכרטסת שלנו'}
             </td>
           </tr>
@@ -186,8 +186,8 @@ function LedgerTable({ ledger, showOpening, onOpenRow, view, marks, highlight }:
         {rows.map(r => (
           <tr key={r.id} {...ledgerRowProps(r, onOpenRow, {
             opacity: r.excluded ? 0.55 : 1,
-            ...(marks?.has(r.id) ? { background: '#F0FDF4' } : {}),
-            ...(highlight?.has(r.id) ? { background: '#FEF3C7', boxShadow: 'inset -4px 0 0 #D97706' } : {}),
+            ...(marks?.has(r.id) ? { background: 'var(--ds-tint-done)' } : {}),
+            ...(highlight?.has(r.id) ? { background: 'var(--ds-tint-wait-2)', boxShadow: 'inset -4px 0 0 #D97706' } : {}),
           })}>
             {marks && (
               // The tick must not also open the invoice: the row's own click does that.
@@ -197,7 +197,7 @@ function LedgerTable({ ledger, showOpening, onOpenRow, view, marks, highlight }:
                   checked={marks.has(r.id)}
                   onChange={() => marks.toggle(r.id)}
                   aria-label={`סימון ${r.description}`}
-                  style={{ width: '18px', height: '18px', accentColor: '#166534', cursor: 'pointer' }}
+                  style={{ width: '18px', height: '18px', accentColor: 'var(--ds-st-done)', cursor: 'pointer' }}
                 />}
               </td>
             )}
@@ -208,7 +208,7 @@ function LedgerTable({ ledger, showOpening, onOpenRow, view, marks, highlight }:
               {r.description}
               {/* Flagged rows are SHOWN but not counted — the chip says why. */}
               {r.excluded && (
-                <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '2px 6px', borderRadius: '6px', background: '#FDF3DC', color: '#A16207', marginInlineStart: '6px' }}>
+                <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '2px 6px', borderRadius: '6px', background: '#FDF3DC', color: 'var(--ds-st-wait)', marginInlineStart: '6px' }}>
                   כפילות אפשרית
                 </span>
               )}
@@ -219,10 +219,10 @@ function LedgerTable({ ledger, showOpening, onOpenRow, view, marks, highlight }:
                 readable, visibly not counted. */}
             <td style={tdNum}>
               {r.excluded
-                ? <span style={{ textDecoration: 'line-through', color: '#A16207' }}>{formatILS(r.movement)}</span>
+                ? <span style={{ textDecoration: 'line-through', color: 'var(--ds-st-wait)' }}>{formatILS(r.movement)}</span>
                 : r.debit ? formatILS(r.debit) : '—'}
             </td>
-            <td style={{ ...tdNum, color: '#166534' }}>{r.credit ? formatILS(r.credit) : '—'}</td>
+            <td style={{ ...tdNum, color: 'var(--ds-st-done)' }}>{r.credit ? formatILS(r.credit) : '—'}</td>
             <td style={{ ...tdNum, fontWeight: 700 }}>{formatILS(r.balance)}</td>
           </tr>
         ))}
@@ -261,7 +261,7 @@ function SupplierPicker({
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center" style={{ background: 'rgba(0,0,0,0.5)', paddingTop: '14vh' }} onClick={onClose}>
       <div className="bg-white rounded-2xl shadow-2xl" style={{ width: 'min(460px, 92vw)', direction: 'rtl' }} onClick={(e) => e.stopPropagation()}>
-        <div className="px-5 py-3 border-b flex items-center gap-2" style={{ borderColor: '#EEEEF2' }}>
+        <div className="px-5 py-3 border-b flex items-center gap-2" style={{ borderColor: 'var(--ds-border)' }}>
           <h3 className="font-bold text-gray-800" style={{ fontSize: '15px' }}>שיוך הכרטסת לספק</h3>
           <button onClick={onClose} className="text-gray-400" style={{ marginInlineStart: 'auto', background: 'none', border: 'none', cursor: 'pointer' }}>
             <X className="w-5 h-5" />
@@ -298,10 +298,10 @@ interface ManualCheck {
 }
 
 const CHECK_TONE = {
-  never:    { bg: '#F3F4F6', fg: '#4B5563' },
-  match:    { bg: '#DCFCE7', fg: '#166534' },
-  mismatch: { bg: '#FEE2E2', fg: '#B91C1C' },
-  stale:    { bg: '#FEF3C7', fg: '#92400E' },
+  never:    { bg: 'var(--ds-tag-bg)', fg: '#4B5563' },
+  match:    { bg: 'var(--ds-tint-done-2)', fg: '#166534' },
+  mismatch: { bg: 'var(--ds-tint-error-2)', fg: '#B91C1C' },
+  stale:    { bg: 'var(--ds-tint-wait-2)', fg: '#92400E' },
 } as const
 
 function checkLabel(st: StatementState): string {
@@ -339,7 +339,7 @@ function ManualCheckPanel({ manual }: { manual: ManualCheck }) {
     minHeight: 52, fontSize: '15px', fontWeight: 800, cursor: busy ? 'default' : 'pointer', opacity: busy ? 0.6 : 1,
   })
   return (
-    <div className="bg-white rounded-2xl shadow-sm border" style={{ borderColor: '#EEEEF2', padding: '14px 18px' }}>
+    <div className="bg-white rounded-2xl shadow-sm border" style={{ borderColor: 'var(--ds-border)', padding: '14px 18px' }}>
       <div className="flex flex-wrap items-center gap-3">
         <span className="font-bold text-gray-800" style={{ fontSize: '14px' }}>הבדיקה שלך:</span>
         <CheckChip state={st} />
@@ -353,11 +353,11 @@ function ManualCheckPanel({ manual }: { manual: ManualCheck }) {
           <button type="button" disabled={busy} style={bigBtn('#B91C1C')} onClick={() => void mark('mismatch')}>בדקתי · לא תואם</button>
         </div>
       </div>
-      {err && <p className="mt-2" style={{ color: '#B91C1C', fontSize: '12.5px' }}>{err}</p>}
+      {err && <p className="mt-2" style={{ color: 'var(--ds-st-error)', fontSize: '12.5px' }}>{err}</p>}
 
       {st.kind === 'stale' && (
-        <div className="mt-3 rounded-xl" style={{ background: '#FFFBEB', border: '1px solid #FCD34D', padding: '10px 12px' }}>
-          <p className="font-bold" style={{ color: '#92400E', fontSize: '13px' }}>
+        <div className="mt-3 rounded-xl" style={{ background: 'var(--ds-tint-wait)', border: '1px solid #FCD34D', padding: '10px 12px' }}>
+          <p className="font-bold" style={{ color: 'var(--ds-st-wait)', fontSize: '13px' }}>
             נכנסו {st.newRows.length} תנועות אחרי הבדיקה האחרונה — מסומנות בצהוב בכרטסת שלנו:
           </p>
           <ul className="mt-1.5 space-y-1" style={{ fontSize: '13px' }}>
@@ -386,7 +386,7 @@ function ManualCheckPanel({ manual }: { manual: ManualCheck }) {
           <ul className="mt-1.5 space-y-1" style={{ fontSize: '12.5px' }}>
             {manual.history.map((c, i) => (
               <li key={`${c.checked_at}-${i}`} className="flex flex-wrap gap-2">
-                <span className="font-bold" style={{ color: c.status === 'match' ? '#166534' : '#B91C1C' }}>
+                <span className="font-bold" style={{ color: c.status === 'match' ? 'var(--ds-st-done)' : 'var(--ds-st-error)' }}>
                   {c.status === 'match' ? 'תואם' : 'לא תואם'}
                 </span>
                 <span className="text-gray-500">{fmtStamp(c.checked_at)}</span>
@@ -568,16 +568,16 @@ function DetailPage({
     'נשמח שתבדקו ותחזרו אלינו. תודה.'
 
   const paneHeader: React.CSSProperties = {
-    borderColor: '#E2E4E9', background: '#FAFAFC', flexShrink: 0,
+    borderColor: 'var(--ds-border)', background: 'var(--ds-th-bg)', flexShrink: 0,
   }
   const paneBtn: React.CSSProperties = {
     display: 'inline-flex', alignItems: 'center', gap: '5px', background: 'white',
-    border: '1px solid #E2E4E9', borderRadius: '8px', padding: '4px 9px',
-    fontSize: '11.5px', fontWeight: 700, color: '#4B5563', cursor: 'pointer',
+    border: '1px solid var(--ds-border)', borderRadius: '8px', padding: '4px 9px',
+    fontSize: '11.5px', fontWeight: 700, color: 'var(--ds-text-2)', cursor: 'pointer',
   }
-  const fieldLabel: React.CSSProperties = { fontSize: '11px', fontWeight: 700, color: '#9CA3AF', marginBottom: '4px', display: 'block' }
+  const fieldLabel: React.CSSProperties = { fontSize: '11px', fontWeight: 700, color: 'var(--ds-muted)', marginBottom: '4px', display: 'block' }
   const field: React.CSSProperties = {
-    width: '100%', fontSize: '13px', background: '#FAFAFC', border: '1px solid #E2E4E9',
+    width: '100%', fontSize: '13px', background: 'var(--ds-th-bg)', border: '1px solid var(--ds-border)',
     borderRadius: '10px', padding: '8px 10px', fontFamily: 'inherit',
   }
 
@@ -608,7 +608,7 @@ function DetailPage({
       }}
     >
       {/* RIGHT (first in RTL): the supplier's document */}
-      <section className="bg-white rounded-2xl border overflow-hidden flex flex-col" style={{ borderColor: '#E2E4E9', minHeight: isMobile ? '360px' : 0 }}>
+      <section className="bg-white rounded-2xl border overflow-hidden flex flex-col" style={{ borderColor: 'var(--ds-border)', minHeight: isMobile ? '360px' : 0 }}>
         <div className="px-4 py-2.5 border-b flex items-center gap-2" style={paneHeader}>
           <h3 className="font-bold text-gray-700" style={{ fontSize: '13px' }}>כרטסת הספק</h3>
           {docUrl && (
@@ -624,7 +624,7 @@ function DetailPage({
             </div>
           )}
         </div>
-        <div style={{ flex: 1, minHeight: 0, background: '#F3F4F6', display: 'flex' }}>
+        <div style={{ flex: 1, minHeight: 0, background: 'var(--ds-tag-bg)', display: 'flex' }}>
           {docUrl
             ? <DocumentBody url={docUrl} />
             : <p className="text-center text-gray-400 py-10 w-full" style={{ fontSize: '14px' }}>אין מסמך מצורף</p>}
@@ -634,7 +634,7 @@ function DetailPage({
       {/* LEFT: our ledger (scrolls) + notes (never scrolls away) */}
       <section
         className="bg-white rounded-2xl border overflow-hidden"
-        style={{ borderColor: '#E2E4E9', display: 'grid', gridTemplateRows: 'minmax(0,1fr) auto', minHeight: isMobile ? '360px' : 0 }}
+        style={{ borderColor: 'var(--ds-border)', display: 'grid', gridTemplateRows: 'minmax(0,1fr) auto', minHeight: isMobile ? '360px' : 0 }}
       >
         <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
           <div className="px-4 py-2.5 border-b flex items-center gap-2" style={paneHeader}>
@@ -652,12 +652,12 @@ function DetailPage({
             </div>
           </div>
           {/* Range + the tally of what is ticked. Wraps on a narrow tablet. */}
-          <div className="px-4 py-2 border-b flex flex-wrap items-end gap-2" style={{ borderColor: '#EEEEF2', background: 'white' }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '11px', color: '#6B7280', fontWeight: 700 }}>
+          <div className="px-4 py-2 border-b flex flex-wrap items-end gap-2" style={{ borderColor: 'var(--ds-border)', background: 'white' }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '11px', color: 'var(--ds-text-2)', fontWeight: 700 }}>
               מתאריך
               <DateField value={from} onChange={(e) => setFrom(e.target.value)} style={{ ...field, width: '150px', padding: '6px 8px' }} />
             </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '11px', color: '#6B7280', fontWeight: 700 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: '2px', fontSize: '11px', color: 'var(--ds-text-2)', fontWeight: 700 }}>
               עד תאריך
               <DateField value={to} onChange={(e) => setTo(e.target.value)} style={{ ...field, width: '150px', padding: '6px 8px' }} />
             </label>
@@ -668,20 +668,20 @@ function DetailPage({
             )}
             {(from || to) && <button style={paneBtn} onClick={() => { setFrom(''); setTo('') }}>הכל</button>}
             <div className="flex flex-wrap items-center gap-1.5" style={{ marginInlineStart: 'auto', fontSize: '12px' }}>
-              <span className="rounded-full font-bold" style={{ background: '#DCFCE7', color: '#166534', padding: '3px 10px' }}>
+              <span className="rounded-full font-bold" style={{ background: 'var(--ds-tint-done-2)', color: 'var(--ds-st-done)', padding: '3px 10px' }}>
                 ✓ {markedCount} מתוך {countable.length}
               </span>
               {(openDebit > 0 || openCredit > 0) && (
-                <span className="rounded-full font-bold" style={{ background: '#FEF3C7', color: '#92400E', padding: '3px 10px' }}>
+                <span className="rounded-full font-bold" style={{ background: 'var(--ds-tint-wait-2)', color: 'var(--ds-st-wait)', padding: '3px 10px' }}>
                   לא סומנו: {formatILS(openDebit)} חובה · {formatILS(openCredit)} זכות
                 </span>
               )}
               {rangeDiff != null && (
-                <span className="rounded-full font-bold" style={{ background: '#F3F4F6', color: '#374151', padding: '3px 10px' }}>
+                <span className="rounded-full font-bold" style={{ background: 'var(--ds-tag-bg)', color: 'var(--ds-text)', padding: '3px 10px' }}>
                   הפרש בטווח: {formatILS(rangeDiff)}
                 </span>
               )}
-              {marksError && <span style={{ color: '#DC2626' }}>הסימון לא נשמר — נסי שוב</span>}
+              {marksError && <span style={{ color: 'var(--ds-st-error)' }}>הסימון לא נשמר — נסי שוב</span>}
             </div>
           </div>
           <div style={{ overflow: 'auto', minHeight: 0 }}>
@@ -695,7 +695,7 @@ function DetailPage({
         </div>
 
         {/* Notes + actions — always visible */}
-        <div className="border-t" style={{ borderColor: '#E2E4E9', padding: '10px 12px' }}>
+        <div className="border-t" style={{ borderColor: 'var(--ds-border)', padding: '10px 12px' }}>
           <div className="flex items-center gap-2">
             <label style={fieldLabel}>הערות התאמה</label>
             {/* The same control the invoice note carries, in the same place:
@@ -720,7 +720,7 @@ function DetailPage({
             </button>
             <button className="rounded-xl font-bold" style={{ background: 'white', color: 'var(--brand-primary)', border: '1px solid var(--brand-primary)', padding: '8px 14px', fontSize: '13px', cursor: 'pointer' }} onClick={() => openSend('mail')}>שליחה במייל</button>
             <button className="rounded-xl font-bold" style={{ background: 'white', color: 'var(--brand-primary)', border: '1px solid var(--brand-primary)', padding: '8px 14px', fontSize: '13px', cursor: 'pointer' }} onClick={() => openSend('whatsapp')}>שליחה בוואטסאפ</button>
-            <span style={{ marginInlineStart: 'auto', fontSize: '11.5px', color: noteState === 'error' ? '#DC2626' : '#9CA3AF' }}>
+            <span style={{ marginInlineStart: 'auto', fontSize: '11.5px', color: noteState === 'error' ? 'var(--ds-st-error)' : 'var(--ds-muted)' }}>
               {noteState === 'saving' ? 'שומר…'
                 : noteState === 'saved' ? 'ההערה נשמרה'
                 : noteState === 'error' ? 'ההערה לא נשמרה בשרת — הטקסט נשמר במסך'
@@ -739,7 +739,7 @@ function DetailPage({
         <button
           onClick={onBack}
           className="flex items-center gap-2 rounded-xl font-bold"
-          style={{ background: 'white', border: '1px solid #EEEEF2', color: 'var(--brand-primary)', padding: '8px 14px', fontSize: '13px', cursor: 'pointer' }}
+          style={{ background: 'white', border: '1px solid var(--ds-border)', color: 'var(--brand-primary)', padding: '8px 14px', fontSize: '13px', cursor: 'pointer' }}
           onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = TABLE_HOVER)}
           onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'white')}
         >
@@ -749,7 +749,7 @@ function DetailPage({
       </div>
 
       {/* ── Header: amount vs amount, verdict, and how the supplier was identified ── */}
-      <div className="bg-white rounded-2xl shadow-sm border" style={{ borderColor: '#EEEEF2' }}>
+      <div className="bg-white rounded-2xl shadow-sm border" style={{ borderColor: 'var(--ds-border)' }}>
         <div className="px-5 py-3 flex flex-wrap items-center gap-x-7 gap-y-3">
           <div>
             <h2 className="font-bold text-gray-800" style={{ fontSize: '17px' }}>
@@ -760,19 +760,19 @@ function DetailPage({
 
           <div className="flex items-center gap-4">
             <div className="text-center">
-              <p style={{ fontSize: '11px', color: '#9CA3AF' }}>לפי הספק</p>
+              <p style={{ fontSize: '11px', color: 'var(--ds-muted)' }}>לפי הספק</p>
               <p className="font-black" style={{ fontSize: '20px', direction: 'ltr' }}>{vendor == null ? '—' : formatILS(vendor)}</p>
             </div>
             <span className="text-gray-300">מול</span>
             <div className="text-center">
-              <p style={{ fontSize: '11px', color: '#9CA3AF' }}>לפי הכרטסת שלנו</p>
+              <p style={{ fontSize: '11px', color: 'var(--ds-muted)' }}>לפי הכרטסת שלנו</p>
               <p className="font-black" style={{ fontSize: '20px', direction: 'ltr' }}>
                 {stmt.supplier_id ? formatILS(ourBalance) : '—'}
               </p>
             </div>
             <div className="text-center">
-              <p style={{ fontSize: '11px', color: '#9CA3AF' }}>הפרש</p>
-              <p className="font-black" style={{ fontSize: '20px', direction: 'ltr', color: diff == null ? '#9CA3AF' : '#1F2937' }}>
+              <p style={{ fontSize: '11px', color: 'var(--ds-muted)' }}>הפרש</p>
+              <p className="font-black" style={{ fontSize: '20px', direction: 'ltr', color: diff == null ? 'var(--ds-muted)' : 'var(--ds-text)' }}>
                 {diff == null ? '—' : formatILS(diff)}
               </p>
             </div>
@@ -790,9 +790,9 @@ function DetailPage({
             className="rounded-xl flex flex-wrap items-center gap-x-2 gap-y-1"
             style={{
               padding: '6px 10px', fontSize: '12px',
-              background: warn ? '#FDF3DC' : '#F3F4F6',
-              border: `1px solid ${warn ? '#E3C27A' : '#E2E4E9'}`,
-              color: warn ? '#A16207' : '#4B5563',
+              background: warn ? '#FDF3DC' : 'var(--ds-tag-bg)',
+              border: `1px solid ${warn ? '#E3C27A' : 'var(--ds-border)'}`,
+              color: warn ? 'var(--ds-st-wait)' : 'var(--ds-text-2)',
             }}
           >
             <span>
@@ -817,7 +817,7 @@ function DetailPage({
           <button
             onClick={onChangeType}
             className="rounded-xl font-bold inline-flex items-center gap-1.5"
-            style={{ background: 'white', color: '#B45309', border: '1px solid #E3C27A', padding: '6px 12px', fontSize: '12px', cursor: 'pointer' }}
+            style={{ background: 'white', color: 'var(--ds-st-wait)', border: '1px solid #E3C27A', padding: '6px 12px', fontSize: '12px', cursor: 'pointer' }}
           >
             <FileX className="w-3.5 h-3.5" />
             שינוי סוג מסמך
@@ -829,7 +829,7 @@ function DetailPage({
         {paymentArrangement && (
           <div
             className="text-right"
-            style={{ padding: '9px 20px', background: '#DBEAFE', color: '#1E40AF', fontSize: '12.5px', fontWeight: 600 }}
+            style={{ padding: '9px 20px', background: 'var(--ds-tint-open-2)', color: 'var(--ds-st-open)', fontSize: '12.5px', fontWeight: 600 }}
           >
             ספק בהסדר תשלום — היתרה מוחרגת ממעקב. הסכומים למטה מוצגים למידע בלבד.
           </div>
@@ -844,7 +844,7 @@ function DetailPage({
           because they belong to the rows, not to a statement. */}
       {siblings.length > 1 && (
         <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="כרטסות של הספק">
-          <span style={{ fontSize: '12.5px', color: '#6B7280', fontWeight: 700 }}>כרטסות של הספק:</span>
+          <span style={{ fontSize: '12.5px', color: 'var(--ds-text-2)', fontWeight: 700 }}>כרטסות של הספק:</span>
           {siblings.map(sib => {
             const on = sib.id === stmt.id
             return (
@@ -857,8 +857,8 @@ function DetailPage({
                 style={{
                   fontSize: '13px', padding: '7px 14px', minHeight: '36px', cursor: on ? 'default' : 'pointer',
                   fontWeight: on ? 700 : 600,
-                  background: on ? '#1F2937' : 'white', color: on ? 'white' : '#4B5563',
-                  border: `1px solid ${on ? '#1F2937' : '#E2E4E9'}`,
+                  background: on ? 'var(--ds-text)' : 'white', color: on ? 'white' : 'var(--ds-text-2)',
+                  border: `1px solid ${on ? '#1F2937' : 'var(--ds-border)'}`,
                 }}
               >
                 {sib.month || 'ללא חודש'} · הגיעה {isoToDisplay((sib.uploaded_at || '').slice(0, 10))}
@@ -876,12 +876,12 @@ function DetailPage({
       </WorkMode>
 
       {/* Manual vendor balance — the one figure ingest cannot be trusted to read */}
-      <div className="bg-white rounded-2xl shadow-sm border px-5 py-2.5 flex flex-wrap items-center gap-2" style={{ borderColor: '#EEEEF2' }}>
+      <div className="bg-white rounded-2xl shadow-sm border px-5 py-2.5 flex flex-wrap items-center gap-2" style={{ borderColor: 'var(--ds-border)' }}>
         <span className="text-gray-500" style={{ fontSize: '12.5px' }}>יתרה לפי הספק:</span>
         <input
           type="number" value={manualBalance} onChange={(e) => setManualBalance(e.target.value)}
           placeholder={vendor == null ? 'הזיני סכום' : String(vendor)} dir="ltr"
-          style={{ width: '130px', fontSize: '13px', padding: '6px 10px', borderRadius: '9px', border: '1px solid #E2E4E9' }}
+          style={{ width: '130px', fontSize: '13px', padding: '6px 10px', borderRadius: '9px', border: '1px solid var(--ds-border)' }}
         />
         <button
           className="rounded-xl font-bold"
@@ -903,7 +903,7 @@ function DetailPage({
       {fullLedger && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.5)' }} onClick={() => setFullLedger(false)}>
           <div className="bg-white rounded-2xl shadow-2xl overflow-hidden flex flex-col" style={{ width: '100%', maxWidth: '900px', height: '86vh', direction: 'rtl' }} onClick={(e) => e.stopPropagation()}>
-            <div className="px-5 py-3 border-b flex items-center gap-2" style={{ borderColor: '#EEEEF2' }}>
+            <div className="px-5 py-3 border-b flex items-center gap-2" style={{ borderColor: 'var(--ds-border)' }}>
               <h3 className="font-bold text-gray-800" style={{ fontSize: '15px' }}>
                 כרטסת מלאה — {stmt.supplier_name || 'ספק לא מזוהה'}
               </h3>
@@ -935,7 +935,7 @@ function DetailPage({
       {sendVia && (
         <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: 'rgba(0,0,0,0.5)' }} onClick={() => setSendVia(null)}>
           <div className="bg-white rounded-2xl shadow-2xl" style={{ width: 'min(560px, 92vw)', direction: 'rtl' }} onClick={(e) => e.stopPropagation()}>
-            <div className="px-5 py-3 border-b flex items-center gap-2" style={{ borderColor: '#EEEEF2' }}>
+            <div className="px-5 py-3 border-b flex items-center gap-2" style={{ borderColor: 'var(--ds-border)' }}>
               <h3 className="font-bold text-gray-800" style={{ fontSize: '15px' }}>
                 {sendVia === 'mail' ? 'שליחת אי-התאמה במייל' : 'שליחת אי-התאמה בוואטסאפ'}
               </h3>
@@ -964,7 +964,7 @@ function DetailPage({
                 />
               </div>
             </div>
-            <div className="px-5 py-3 border-t flex items-center gap-2" style={{ borderColor: '#EEEEF2', background: '#FAFAFC' }}>
+            <div className="px-5 py-3 border-t flex items-center gap-2" style={{ borderColor: 'var(--ds-border)', background: 'var(--ds-th-bg)' }}>
               <button
                 onClick={() => { setSentMsg(sendVia === 'mail' ? 'נשלח לספק במייל (הדמיה)' : 'נשלח לספק בוואטסאפ (הדמיה)'); setSendVia(null) }}
                 className="rounded-xl font-bold"
@@ -1263,10 +1263,10 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, onCloseInitial, c
         fontSize: '14px', lineHeight: 1.6, boxShadow: '0 10px 30px rgba(0,0,0,0.18)',
         display: 'flex', alignItems: 'flex-start', gap: '10px',
         ...(typeBusy
-          ? { background: '#1F2937', color: 'white' }
+          ? { background: 'var(--ds-text)', color: 'white' }
           : typeNotice?.ok
             ? { background: '#ECFDF5', color: '#065F46', border: '1px solid #A7F3D0' }
-            : { background: '#FEF2F2', color: '#991B1B', border: '1px solid #FECACA' }),
+            : { background: 'var(--ds-tint-error)', color: 'var(--ds-st-error)', border: '1px solid var(--ds-tint-error-line)' }),
       }}
     >
       <span style={{ flex: 1 }}>{typeBusy ? 'קורא את המסמך וקולט אותו… (כמה שניות)' : typeNotice?.text}</span>
@@ -1338,7 +1338,7 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, onCloseInitial, c
               maxWidth: 'min(560px, calc(100vw - 32px))', borderRadius: '12px', padding: '12px 16px',
               fontSize: '14px', lineHeight: 1.6, boxShadow: '0 10px 30px rgba(0,0,0,0.18)',
               display: 'flex', alignItems: 'flex-start', gap: '10px',
-              background: '#FEF2F2', color: '#991B1B', border: '1px solid #FECACA',
+              background: 'var(--ds-tint-error)', color: 'var(--ds-st-error)', border: '1px solid var(--ds-tint-error-line)',
             }}
           >
             <span style={{ flex: 1 }}>{detailError}</span>
@@ -1387,7 +1387,7 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, onCloseInitial, c
     <div className="space-y-6" dir="rtl">
       {typeBanner}
       {error && (
-        <div className="rounded-xl p-3 text-sm text-right" style={{ background: '#FEF9C3', color: '#92400E' }}>
+        <div className="rounded-xl p-3 text-sm text-right" style={{ background: 'var(--ds-tint-wait-2)', color: 'var(--ds-st-wait)' }}>
           לא ניתן לטעון נתונים מהשרת — מוצגים נתוני ברירת מחדל
         </div>
       )}
@@ -1417,7 +1417,7 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, onCloseInitial, c
       {/* Filter bar */}
       <div
         className="bg-white rounded-2xl shadow-sm border p-4 flex items-center gap-3"
-        style={{ borderColor: '#EEEEF2' }}
+        style={{ borderColor: 'var(--ds-border)' }}
       >
         <div className="relative flex-1">
           <input
@@ -1427,14 +1427,14 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, onCloseInitial, c
             placeholder="חיפוש ספק..."
             dir="rtl"
             className="w-full px-4 py-2.5 rounded-xl border-2 text-sm text-gray-800 placeholder:text-gray-400"
-            style={{ borderColor: '#EEEEF2' }}
+            style={{ borderColor: 'var(--ds-border)' }}
           />
           <SearchIcon className="absolute top-1/2 -translate-y-1/2 left-3 w-4 h-4 text-gray-400 pointer-events-none" />
         </div>
         {checkFilter !== 'all' && (
           <button
             className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold border-2 transition-colors"
-            style={{ borderColor: '#EEEEF2', color: '#6B7280' }}
+            style={{ borderColor: 'var(--ds-border)', color: 'var(--ds-text-2)' }}
             onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.borderColor = 'var(--brand-primary)')}
             onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.borderColor = '#EEEEF2')}
             onClick={() => setCheckFilter('all')}
@@ -1449,7 +1449,7 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, onCloseInitial, c
       <div style={{ ...tableWrap, overflow: 'hidden' }}>
         <SectionHeader
           className="px-6 py-4 border-b"
-          style={{ borderColor: '#EEEEF2' }}
+          style={{ borderColor: 'var(--ds-border)' }}
           action={<span className="text-sm text-gray-500">{filtered.length} רשומות</span>}
           title={<><h2 className="font-bold text-gray-800">רשימת כרטסות</h2><ArrowLeftRight className="w-4 h-4 text-gray-400" /></>}
         />
@@ -1529,7 +1529,7 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, onCloseInitial, c
                 <span
                   className="text-sm font-bold"
                   style={{
-                    color: !comparableRow(stmt) ? '#9CA3AF' : '#374151',
+                    color: !comparableRow(stmt) ? 'var(--ds-muted)' : 'var(--ds-text)',
                   }}
                 >
                   {comparableRow(stmt) ? formatILS(stmt.diff) : '—'}
@@ -1553,7 +1553,7 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, onCloseInitial, c
                   </button>
                   <button
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors"
-                    style={{ background: '#FEE2E2', color: '#DC2626' }}
+                    style={{ background: 'var(--ds-tint-error-2)', color: 'var(--ds-st-error)' }}
                     onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#FECACA')}
                     onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = '#FEE2E2')}
                     onClick={(e) => { e.stopPropagation(); setConfirmDelete(stmt) }}
@@ -1591,7 +1591,7 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, onCloseInitial, c
                   {stmt.drive_file_link && (
                     <button
                       className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors"
-                      style={{ background: '#FEF3C7', color: '#D97706' }}
+                      style={{ background: 'var(--ds-tint-wait-2)', color: '#D97706' }}
                       title="פתח בדרייב"
                       onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#FDE68A')}
                       onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = '#FEF3C7')}
@@ -1602,7 +1602,7 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, onCloseInitial, c
                   )}
                   <button
                     className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors"
-                    style={{ background: 'var(--brand-active-bg)', color: '#9CA3AF' }}
+                    style={{ background: 'var(--brand-active-bg)', color: 'var(--ds-muted)' }}
                     title="הורד מסמך"
                     onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.color = 'var(--brand-primary)')}
                     onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.color = '#9CA3AF')}
@@ -1648,9 +1648,9 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, onCloseInitial, c
           onClick={(e) => { if (e.target === e.currentTarget) setConfirmDelete(null) }}
         >
           <div className="bg-white rounded-2xl shadow-2xl w-full" style={{ maxWidth: '430px', direction: 'rtl' }}>
-            <div className="flex items-center gap-2 border-b" style={{ padding: '15px 20px', borderColor: '#EEEEF2' }}>
-              <div className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ background: '#FEE2E2' }}>
-                <AlertTriangle className="w-5 h-5" style={{ color: '#DC2626' }} />
+            <div className="flex items-center gap-2 border-b" style={{ padding: '15px 20px', borderColor: 'var(--ds-border)' }}>
+              <div className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ background: 'var(--ds-tint-error-2)' }}>
+                <AlertTriangle className="w-5 h-5" style={{ color: 'var(--ds-st-error)' }} />
               </div>
               <h3 className="font-bold text-gray-800" style={{ fontSize: '16px' }}>מחיקת כרטסת</h3>
             </div>
@@ -1666,7 +1666,7 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, onCloseInitial, c
                 חשבוניות ותשלומים אינם מושפעים — יתרת הספק מחושבת מהם, לא מהכרטסת.
               </p>
             </div>
-            <div className="flex gap-2 border-t" style={{ padding: '14px 20px', borderColor: '#EEEEF2' }}>
+            <div className="flex gap-2 border-t" style={{ padding: '14px 20px', borderColor: 'var(--ds-border)' }}>
               <button
                 className="flex-1 rounded-xl font-bold"
                 style={{ background: '#DC2626', color: 'white', border: 'none', padding: '9px 14px', fontSize: '13.5px', cursor: 'pointer' }}
@@ -1679,7 +1679,7 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, onCloseInitial, c
               >מחק</button>
               <button
                 className="flex-1 rounded-xl font-bold"
-                style={{ background: 'white', color: '#6B7280', border: '1px solid #E2E4E9', padding: '9px 14px', fontSize: '13.5px', cursor: 'pointer' }}
+                style={{ background: 'white', color: 'var(--ds-text-2)', border: '1px solid var(--ds-border)', padding: '9px 14px', fontSize: '13.5px', cursor: 'pointer' }}
                 onClick={() => setConfirmDelete(null)}
               >ביטול</button>
             </div>

@@ -52,7 +52,7 @@ export function PaidCell({ invoice, marks, compact = false }: { invoice: Invoice
       )}
       {state.kind === 'unpaid' && (
         <>
-          {!compact && <span style={{ fontSize: '12px', color: '#6B7280' }}>לא סומנה</span>}
+          {!compact && <span style={{ fontSize: '12px', color: 'var(--ds-text-2)' }}>לא סומנה</span>}
           {mark}
         </>
       )}
@@ -63,7 +63,7 @@ export function PaidCell({ invoice, marks, compact = false }: { invoice: Invoice
           </span>
           {state.auto && (
             <span title="נסגרה בריצה השבועית: אותו ספק, אותו סכום, תאריך קרוב — ואין מועמד אחר"
-              style={{ ...chip, background: '#EFF6FF', color: '#1D4ED8' }}>אוטומטי</span>
+              style={{ ...chip, background: 'var(--ds-tint-open)', color: 'var(--ds-st-open)' }}>אוטומטי</span>
           )}
           <button
             type="button"
@@ -77,7 +77,7 @@ export function PaidCell({ invoice, marks, compact = false }: { invoice: Invoice
                 for (const l of mine) await marks.unlink(invoice.id, l.payment_id)
               } finally { setBusy(false) }
             }}
-            style={{ ...linkBtn, color: '#6B7280', fontWeight: 500, textDecoration: 'underline' }}
+            style={{ ...linkBtn, color: 'var(--ds-text-2)', fontWeight: 500, textDecoration: 'underline' }}
           >ביטול</button>
         </>
       )}
@@ -117,31 +117,31 @@ export function MarkPaidDialog({ invoice, marks, onClose }: { invoice: Invoice; 
       style={{ background: 'rgba(0,0,0,0.45)', overflowY: 'auto', padding: '32px 12px' }}
       onClick={e => { if (e.target === e.currentTarget) onClose() }}>
       <div className="bg-white rounded-2xl shadow-2xl w-full" style={{ maxWidth: '520px' }}>
-        <div className="flex items-center gap-2 border-b" style={{ padding: '14px 20px', borderColor: '#EEEEF2', background: '#FAFAFC' }}>
+        <div className="flex items-center gap-2 border-b" style={{ padding: '14px 20px', borderColor: 'var(--ds-border)', background: 'var(--ds-th-bg)' }}>
           <h2 className="font-bold text-gray-800" style={{ fontSize: '16px' }}>סימון שולם</h2>
           <span className="text-gray-500" style={{ fontSize: '13px' }}>
             חשבונית {invoice.invoiceNumber || invoice.id} · {invoice.supplier} · {fmtILS(invoice.amount)}
           </span>
           <button type="button" onClick={onClose} title="סגירה"
-            style={{ marginInlineStart: 'auto', background: 'none', border: 'none', cursor: 'pointer', color: '#9CA3AF', minWidth: 44, minHeight: 44 }}>
+            style={{ marginInlineStart: 'auto', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ds-muted)', minWidth: 44, minHeight: 44 }}>
             <X className="w-5 h-5" />
           </button>
         </div>
         <div style={{ padding: '16px 20px', display: 'grid', gap: '14px' }}>
-          <label style={{ display: 'grid', gap: '4px', fontSize: '13px', color: '#6B7280', fontWeight: 600 }}>
+          <label style={{ display: 'grid', gap: '4px', fontSize: '13px', color: 'var(--ds-text-2)', fontWeight: 600 }}>
             תאריך תשלום
             <DateField value={date} onChange={e => setDate(e.target.value)}
-              style={{ height: 44, padding: '0 10px', border: '1px solid #DEDFE5', borderRadius: 10, fontSize: 15, maxWidth: 200 }} />
+              style={{ height: 44, padding: '0 10px', border: '1px solid var(--ds-border)', borderRadius: 10, fontSize: 15, maxWidth: 200 }} />
           </label>
           <div>
-            <div style={{ fontSize: '13px', color: '#6B7280', fontWeight: 600, marginBottom: 6 }}>
+            <div style={{ fontSize: '13px', color: 'var(--ds-text-2)', fontWeight: 600, marginBottom: 6 }}>
               תשלומים של הספק — הצעה, את בוחרת
             </div>
-            <div className="rounded-xl border overflow-hidden" style={{ borderColor: '#EEEEF2' }}>
+            <div className="rounded-xl border overflow-hidden" style={{ borderColor: 'var(--ds-border)' }}>
               <PickRow selected={pick === null} onClick={() => setPick(null)}
                 title="בלי לקשר לתשלום" sub="רק התאריך שלמעלה" />
               {suggestions.length === 0 && (
-                <div style={{ padding: '12px 14px', fontSize: '13px', color: '#9CA3AF', borderTop: '1px solid #F1F2F4' }}>אין תשלומים רשומים לספק הזה</div>
+                <div style={{ padding: '12px 14px', fontSize: '13px', color: 'var(--ds-muted)', borderTop: '1px solid var(--ds-row-line)' }}>אין תשלומים רשומים לספק הזה</div>
               )}
               {suggestions.map(s => {
                 const id = String(s.payment.id)
@@ -158,9 +158,9 @@ export function MarkPaidDialog({ invoice, marks, onClose }: { invoice: Invoice; 
           </div>
           {err && <p style={{ color: STATUS.red.fg, fontSize: '13px', margin: 0 }}>{err}</p>}
         </div>
-        <div className="flex items-center justify-end gap-2 border-t" style={{ padding: '12px 20px', borderColor: '#EEEEF2' }}>
+        <div className="flex items-center justify-end gap-2 border-t" style={{ padding: '12px 20px', borderColor: 'var(--ds-border)' }}>
           <button type="button" onClick={onClose}
-            style={{ minHeight: 44, padding: '0 18px', borderRadius: 10, border: '1.5px solid #DEDFE5', background: 'white', color: '#6B7280', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>ביטול</button>
+            style={{ minHeight: 44, padding: '0 18px', borderRadius: 10, border: '1.5px solid var(--ds-border)', background: 'white', color: 'var(--ds-text-2)', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>ביטול</button>
           <button type="button" onClick={save} disabled={busy || (!pick && !date)}
             style={{ minHeight: 44, padding: '0 20px', borderRadius: 10, border: 'none', background: 'var(--brand-primary)', color: 'white', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', opacity: busy ? 0.6 : 1 }}>
             {picked ? 'סמני שולם בתשלום הזה' : 'סמני שולם'}
@@ -174,13 +174,13 @@ export function MarkPaidDialog({ invoice, marks, onClose }: { invoice: Invoice; 
 function PickRow({ selected, onClick, title, sub, tag }: { selected: boolean; onClick: () => void; title: string; sub?: string; tag?: string }) {
   return (
     <button type="button" onClick={onClick} className="w-full flex items-center gap-3 text-right"
-      style={{ padding: '10px 14px', minHeight: 52, borderTop: '1px solid #F1F2F4', background: selected ? 'var(--brand-active-bg)' : 'white', border: 'none', borderBottom: '1px solid #F1F2F4', cursor: 'pointer', fontFamily: 'inherit' }}>
+      style={{ padding: '10px 14px', minHeight: 52, borderTop: '1px solid var(--ds-row-line)', background: selected ? 'var(--brand-active-bg)' : 'white', border: 'none', borderBottom: '1px solid var(--ds-row-line)', cursor: 'pointer', fontFamily: 'inherit' }}>
       <span style={{ width: 20, height: 20, borderRadius: 10, border: `2px solid ${selected ? 'var(--brand-primary)' : '#D1D5DB'}`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
         {selected && <Check className="w-3 h-3" style={{ color: 'var(--brand-primary)' }} />}
       </span>
       <span style={{ flex: 1, minWidth: 0 }}>
-        <span style={{ display: 'block', fontSize: '14px', fontWeight: 700, color: '#1F2937' }}>{title}</span>
-        {sub && <span style={{ display: 'block', fontSize: '12px', color: '#6B7280' }}>{sub}</span>}
+        <span style={{ display: 'block', fontSize: '14px', fontWeight: 700, color: 'var(--ds-text)' }}>{title}</span>
+        {sub && <span style={{ display: 'block', fontSize: '12px', color: 'var(--ds-text-2)' }}>{sub}</span>}
       </span>
       {tag && <span style={{ ...chip, background: STATUS.green.bg, color: STATUS.green.fg }}>{tag}</span>}
     </button>
@@ -248,23 +248,23 @@ export function LinkPaymentDialog({ payment, invoices, marks, onClose }: {
       style={{ background: 'rgba(0,0,0,0.45)', overflowY: 'auto', padding: '32px 12px' }}
       onClick={e => { if (e.target === e.currentTarget) onClose() }}>
       <div className="bg-white rounded-2xl shadow-2xl w-full" style={{ maxWidth: '560px' }} role="dialog" aria-label="שיוך תשלום לחשבוניות">
-        <div className="flex items-center gap-2 border-b flex-wrap" style={{ padding: '14px 20px', borderColor: '#EEEEF2', background: '#FAFAFC' }}>
+        <div className="flex items-center gap-2 border-b flex-wrap" style={{ padding: '14px 20px', borderColor: 'var(--ds-border)', background: 'var(--ds-th-bg)' }}>
           <h2 className="font-bold text-gray-800" style={{ fontSize: '16px' }}>שיוך תשלום לחשבוניות</h2>
           <span className="text-gray-500" style={{ fontSize: '13px' }}>
             {payment.supplier} · {payment.type} · {isoDay(payment.date)} · {fmtILS(payment.amount)}
           </span>
           <button type="button" onClick={onClose} title="סגירה"
-            style={{ marginInlineStart: 'auto', background: 'none', border: 'none', cursor: 'pointer', color: '#9CA3AF', minWidth: 44, minHeight: 44 }}>
+            style={{ marginInlineStart: 'auto', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ds-muted)', minWidth: 44, minHeight: 44 }}>
             <X className="w-5 h-5" />
           </button>
         </div>
         <div style={{ padding: '16px 20px', display: 'grid', gap: '12px' }}>
-          <div style={{ fontSize: '13px', color: '#6B7280', fontWeight: 600 }}>
+          <div style={{ fontSize: '13px', color: 'var(--ds-text-2)', fontWeight: 600 }}>
             החשבוניות של הספק — אפשר לסמן כמה, אם התשלום כיסה כמה חשבוניות
           </div>
-          <div className="rounded-xl border overflow-hidden" style={{ borderColor: '#EEEEF2' }}>
+          <div className="rounded-xl border overflow-hidden" style={{ borderColor: 'var(--ds-border)' }}>
             {rows.length === 0 && (
-              <div style={{ padding: '12px 14px', fontSize: '13px', color: '#9CA3AF' }}>אין לספק חשבוניות במערכת</div>
+              <div style={{ padding: '12px 14px', fontSize: '13px', color: 'var(--ds-muted)' }}>אין לספק חשבוניות במערכת</div>
             )}
             {rows.map(r => {
               const paidElsewhere = r.state.kind === 'paid' && !r.linkedHere
@@ -275,14 +275,14 @@ export function LinkPaymentDialog({ payment, invoices, marks, onClose }: {
                 r.state.kind === 'pre_tracking' ? 'לפני תחילת המעקב' : '',
               ].filter(Boolean).join(' · ')
               if (r.linkedHere) return (
-                <div key={r.inv.id} className="flex items-center gap-3" style={{ padding: '10px 14px', minHeight: 52, borderBottom: '1px solid #F1F2F4', background: '#F0FDF4' }}>
+                <div key={r.inv.id} className="flex items-center gap-3" style={{ padding: '10px 14px', minHeight: 52, borderBottom: '1px solid var(--ds-row-line)', background: '#F0FDF4' }}>
                   <Check className="w-4 h-4" style={{ color: STATUS.green.fg, flex: 'none' }} />
                   <span style={{ flex: 1, minWidth: 0 }}>
-                    <span style={{ display: 'block', fontSize: '14px', fontWeight: 700, color: '#1F2937' }}>חשבונית {r.inv.invoiceNumber || '—'} · {fmtILS(r.inv.amount)}</span>
-                    <span style={{ display: 'block', fontSize: '12px', color: '#6B7280' }}>{sub}</span>
+                    <span style={{ display: 'block', fontSize: '14px', fontWeight: 700, color: 'var(--ds-text)' }}>חשבונית {r.inv.invoiceNumber || '—'} · {fmtILS(r.inv.amount)}</span>
+                    <span style={{ display: 'block', fontSize: '12px', color: 'var(--ds-text-2)' }}>{sub}</span>
                   </span>
                   <button type="button" disabled={busy} onClick={() => void unlinkHere(r.inv.id)}
-                    style={{ ...linkBtn, color: '#6B7280', fontWeight: 500, textDecoration: 'underline' }}>ביטול השיוך</button>
+                    style={{ ...linkBtn, color: 'var(--ds-text-2)', fontWeight: 500, textDecoration: 'underline' }}>ביטול השיוך</button>
                 </div>
               )
               const on = picked.has(r.inv.id)
@@ -291,20 +291,20 @@ export function LinkPaymentDialog({ payment, invoices, marks, onClose }: {
                   disabled={paidElsewhere}
                   title={paidElsewhere ? 'החשבונית כבר מסומנת שולם — כדי לשייך אותה לתשלום הזה, בטלי קודם את הסימון שלה' : undefined}
                   className="w-full flex items-center gap-3 text-right"
-                  style={{ padding: '10px 14px', minHeight: 52, background: on ? 'var(--brand-active-bg)' : 'white', border: 'none', borderBottom: '1px solid #F1F2F4', cursor: paidElsewhere ? 'not-allowed' : 'pointer', fontFamily: 'inherit', opacity: paidElsewhere ? 0.5 : 1 }}>
-                  <span style={{ width: 20, height: 20, borderRadius: 5, border: `2px solid ${on ? 'var(--brand-primary)' : '#D1D5DB'}`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+                  style={{ padding: '10px 14px', minHeight: 52, background: on ? 'var(--brand-active-bg)' : 'white', border: 'none', borderBottom: '1px solid var(--ds-row-line)', cursor: paidElsewhere ? 'not-allowed' : 'pointer', fontFamily: 'inherit', opacity: paidElsewhere ? 0.5 : 1 }}>
+                  <span style={{ width: 20, height: 20, borderRadius: 5, border: `2px solid ${on ? 'var(--brand-primary)' : 'var(--ds-border)'}`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
                     {on && <Check className="w-3 h-3" style={{ color: 'var(--brand-primary)' }} />}
                   </span>
                   <span style={{ flex: 1, minWidth: 0 }}>
-                    <span style={{ display: 'block', fontSize: '14px', fontWeight: 700, color: '#1F2937' }}>חשבונית {r.inv.invoiceNumber || '—'} · {fmtILS(r.inv.amount)}</span>
-                    <span style={{ display: 'block', fontSize: '12px', color: '#6B7280' }}>{sub}</span>
+                    <span style={{ display: 'block', fontSize: '14px', fontWeight: 700, color: 'var(--ds-text)' }}>חשבונית {r.inv.invoiceNumber || '—'} · {fmtILS(r.inv.amount)}</span>
+                    <span style={{ display: 'block', fontSize: '12px', color: 'var(--ds-text-2)' }}>{sub}</span>
                   </span>
                   {r.same && <span style={{ ...chip, background: STATUS.green.bg, color: STATUS.green.fg }}>אותו סכום</span>}
                 </button>
               )
             })}
           </div>
-          <div style={{ fontSize: '13px', color: diff === 0 ? STATUS.green.fg : '#92400E', fontWeight: 600 }}>
+          <div style={{ fontSize: '13px', color: diff === 0 ? STATUS.green.fg : 'var(--ds-st-wait)', fontWeight: 600 }}>
             {total === 0 ? `סכום התשלום ${fmtILS(payment.amount)} — עוד לא נבחרה חשבונית`
               : diff === 0 ? `החשבוניות שנבחרו מסתכמות בדיוק בסכום התשלום`
               : diff > 0 ? `נבחרו ${fmtILS(total)} — נשארו ${fmtILS(diff)} מהתשלום בלי חשבונית`
@@ -312,9 +312,9 @@ export function LinkPaymentDialog({ payment, invoices, marks, onClose }: {
           </div>
           {err && <p style={{ color: STATUS.red.fg, fontSize: '13px', margin: 0 }}>{err}</p>}
         </div>
-        <div className="flex items-center justify-end gap-2 border-t" style={{ padding: '12px 20px', borderColor: '#EEEEF2' }}>
+        <div className="flex items-center justify-end gap-2 border-t" style={{ padding: '12px 20px', borderColor: 'var(--ds-border)' }}>
           <button type="button" onClick={onClose}
-            style={{ minHeight: 44, padding: '0 18px', borderRadius: 10, border: '1.5px solid #DEDFE5', background: 'white', color: '#6B7280', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>סגירה</button>
+            style={{ minHeight: 44, padding: '0 18px', borderRadius: 10, border: '1.5px solid var(--ds-border)', background: 'white', color: 'var(--ds-text-2)', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit' }}>סגירה</button>
           <button type="button" onClick={() => void save()} disabled={busy || picked.size === 0}
             style={{ minHeight: 44, padding: '0 20px', borderRadius: 10, border: 'none', background: 'var(--brand-primary)', color: 'white', fontWeight: 700, cursor: busy || picked.size === 0 ? 'default' : 'pointer', fontFamily: 'inherit', opacity: busy || picked.size === 0 ? 0.5 : 1 }}>
             {picked.size > 1 ? `שיוך ל-${picked.size} חשבוניות` : 'שיוך'}
@@ -342,7 +342,7 @@ export function PaymentInvoicesCell({ payment, invoices, marks, compact = false 
           style={{ ...chip, background: STATUS.green.bg, color: STATUS.green.fg }}>
           {mine.length === 1 ? `חשבונית ${numbers[0]}` : `${mine.length} חשבוניות`}{auto ? ' · אוטומטי' : ''}
         </span>
-      ) : (!compact && <span style={{ fontSize: '12px', color: '#6B7280' }}>לא שויך</span>)}
+      ) : (!compact && <span style={{ fontSize: '12px', color: 'var(--ds-text-2)' }}>לא שויך</span>)}
       <button type="button" style={linkBtn} onClick={() => setOpen(true)}>
         {mine.length ? 'עריכה' : 'שייכי לחשבונית'}
       </button>

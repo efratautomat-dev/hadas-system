@@ -27,7 +27,7 @@ import { STATUS } from '../theme/status'
 // The shop runs this on an Android tablet where a new tab does not exist and a
 // plain target="_blank" does nothing at all, silently. See docs/09-ANDROID-APP.md §5.
 
-const HAIRLINE = '#E2E4E9'
+const HAIRLINE = 'var(--ds-border)'
 
 function fmtDateTime(iso: string): string {
   const d = new Date(iso)
@@ -61,7 +61,7 @@ const TONE: Record<Tone, { bg: string; border: string; chip: string; chipFg: str
   bad:  { bg: '#FFF6F6', border: '#F6CDCD', chip: STATUS.red.bg,    chipFg: STATUS.red.fg,    title: STATUS.red.fg,    body: '#9B5555' },
   warn: { bg: '#FFFDF2', border: '#EFE3B4', chip: STATUS.yellow.bg, chipFg: STATUS.yellow.fg, title: STATUS.yellow.fg, body: '#8A7530' },
   run:  { bg: '#F5F9FF', border: '#C9DCF6', chip: STATUS.blue.bg,   chipFg: STATUS.blue.fg,   title: STATUS.blue.fg,   body: '#4A6590' },
-  none: { bg: '#FAFAFB', border: HAIRLINE,  chip: STATUS.gray.bg,   chipFg: STATUS.gray.fg,   title: '#4B5563',        body: '#6B7280' },
+  none: { bg: 'var(--ds-th-bg)', border: HAIRLINE,  chip: STATUS.gray.bg,   chipFg: STATUS.gray.fg,   title: '#4B5563',        body: '#6B7280' },
 }
 
 function StatusCard({
@@ -121,15 +121,15 @@ function HistoryRow({ run }: { run: BackupRun }) {
       className="grid gap-3 items-center py-2.5 text-[13px]"
       style={{ gridTemplateColumns: '1fr auto auto', borderBottom: '1px solid #F2F3F5' }}
     >
-      <span style={{ color: '#4B5563', fontVariantNumeric: 'tabular-nums', minWidth: 0 }}>
+      <span style={{ color: 'var(--ds-text-2)', fontVariantNumeric: 'tabular-nums', minWidth: 0 }}>
         {new Date(run.started_at).toLocaleDateString('he-IL')}
-        <small className="block text-[11.5px]" style={{ color: '#9CA3AF' }}>
+        <small className="block text-[11.5px]" style={{ color: 'var(--ds-muted)' }}>
           {new Date(run.started_at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}
           {' · '}
           {run.triggered_by === 'cron' ? 'אוטומטי' : 'ידני'}
         </small>
       </span>
-      <span style={{ color: '#6B7280', fontVariantNumeric: 'tabular-nums' }}>
+      <span style={{ color: 'var(--ds-text-2)', fontVariantNumeric: 'tabular-nums' }}>
         {run.total_rows !== null ? `${run.total_rows.toLocaleString('he-IL')} שורות` : '—'}
       </span>
       <span className="text-[11.5px] font-bold rounded-full px-2.5 py-0.5" style={{ background: pill.bg, color: pill.fg }}>
@@ -188,8 +188,8 @@ export default function BackupPanel() {
   return (
     <div className="space-y-5">
       <SectionCard title="גיבוי אוטומטי לדרייב">
-        <p className="text-sm mb-4.5 leading-relaxed" style={{ color: '#6B7280', maxWidth: '66ch', marginBottom: 18 }}>
-          בכל לילה, בסביבות 03:00–04:00, המערכת שולפת את <b style={{ color: '#374151' }}>כל</b> נתוני המערכת
+        <p className="text-sm mb-4.5 leading-relaxed" style={{ color: 'var(--ds-text-2)', maxWidth: '66ch', marginBottom: 18 }}>
+          בכל לילה, בסביבות 03:00–04:00, המערכת שולפת את <b style={{ color: 'var(--ds-text)' }}>כל</b> נתוני המערכת
           ושומרת אותם בדרייב, בתיקייה של אותו חודש. כל גיבוי הוא צילום מלא ועומד בפני עצמו.
           קבצים שנמצאים רק באחסון (צילומים מהטאבלט, הלוגו) מועתקים לתיקייה ״קבצים מהאחסון״.
           נשמרים 30 הגיבויים האחרונים ועוד הגיבוי הראשון של כל חודש; השאר עוברים אוטומטית לסל של דרייב.
@@ -318,8 +318,8 @@ export default function BackupPanel() {
         )}
 
         {runs.length > 0 && (
-          <div className="mt-5 pt-4" style={{ borderTop: '1px solid #ECECEF' }}>
-            <h5 className="text-xs font-extrabold mb-2.5" style={{ color: '#9CA3AF', letterSpacing: '.04em' }}>
+          <div className="mt-5 pt-4" style={{ borderTop: '1px solid var(--ds-border)' }}>
+            <h5 className="text-xs font-extrabold mb-2.5" style={{ color: 'var(--ds-muted)', letterSpacing: '.04em' }}>
               הריצות האחרונות
             </h5>
             {/* The page must never scroll sideways — wide content scrolls inside
@@ -334,25 +334,25 @@ export default function BackupPanel() {
           </div>
         )}
 
-        <p className="mt-4 pt-3.5 text-xs leading-relaxed" style={{ borderTop: '1px solid #F2F3F5', color: '#9CA3AF' }}>
-          <b style={{ color: '#6B7280' }}>מה נשמר:</b> ספקים, חשבוניות, תשלומים, חזרות,
+        <p className="mt-4 pt-3.5 text-xs leading-relaxed" style={{ borderTop: '1px solid #F2F3F5', color: 'var(--ds-muted)' }}>
+          <b style={{ color: 'var(--ds-text-2)' }}>מה נשמר:</b> ספקים, חשבוניות, תשלומים, חזרות,
           תעודות משלוח, הזמנות, כרטסות, הערות, התראות והגדרות.
           <br />
           {/* Anyone reading "full backup" assumes everything is in there. This
               line is the difference between an assumption and a known limit. */}
-          <b style={{ color: '#6B7280' }}>מה לא:</b> קבצי המסמכים עצמם, ששמורים בדרייב
+          <b style={{ color: 'var(--ds-text-2)' }}>מה לא:</b> קבצי המסמכים עצמם, ששמורים בדרייב
           מרגע הקליטה, ולוגי המערכת.
         </p>
       </SectionCard>
 
       <SectionCard title="ניקוי סוף שנה">
-        <p className="text-sm leading-relaxed" style={{ color: '#6B7280', maxWidth: '66ch', marginBottom: 16 }}>
+        <p className="text-sm leading-relaxed" style={{ color: 'var(--ds-text-2)', maxWidth: '66ch', marginBottom: 16 }}>
           מחיקת תיקיות החודשים של שנה שהסתיימה.{' '}
-          <b style={{ color: '#374151' }}>ארבע תיקיות הרבעונים נשמרות</b> — נשארת תמונה אחת לכל רבעון.
+          <b style={{ color: 'var(--ds-text)' }}>ארבע תיקיות הרבעונים נשמרות</b> — נשארת תמונה אחת לכל רבעון.
         </p>
 
         {prunableYears.length === 0 && (
-          <p className="text-[13px]" style={{ color: '#9CA3AF' }}>
+          <p className="text-[13px]" style={{ color: 'var(--ds-muted)' }}>
             אין עדיין שנה שהסתיימה עם גיבויים לנקות.
           </p>
         )}
@@ -397,11 +397,11 @@ export default function BackupPanel() {
         )}
 
         {!canRun && prunableYears.length > 0 && (
-          <p className="text-xs mt-2" style={{ color: '#9CA3AF' }}>לא זמין בהדגמה.</p>
+          <p className="text-xs mt-2" style={{ color: 'var(--ds-muted)' }}>לא זמין בהדגמה.</p>
         )}
 
         {cleanups.length > 0 && (
-          <p className="text-xs mt-4 pt-3" style={{ borderTop: '1px solid #F2F3F5', color: '#9CA3AF' }}>
+          <p className="text-xs mt-4 pt-3" style={{ borderTop: '1px solid #F2F3F5', color: 'var(--ds-muted)' }}>
             ניקוי אחרון: {fmtDateTime(cleanups[0].started_at)}
             {cleanups[0].status !== 'ok' && ' — נכשל'}
           </p>

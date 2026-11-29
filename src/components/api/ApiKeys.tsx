@@ -49,7 +49,7 @@ const btn: CSSProperties = {
   fontSize: '14px', fontWeight: 700, borderRadius: '10px', cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap',
 }
 const primary: CSSProperties = { ...btn, background: 'var(--brand-primary)', color: 'white', border: 'none' }
-const secondary: CSSProperties = { ...btn, background: 'white', color: '#374151', border: '1px solid #D1D5DB' }
+const secondary: CSSProperties = { ...btn, background: 'white', color: 'var(--ds-text)', border: '1px solid var(--ds-border)' }
 
 export default function ApiKeys() {
   const live = LIVE_FEATURES.apiKeys
@@ -95,8 +95,8 @@ export default function ApiKeys() {
     .join(' · ')
 
   return (
-    <div className="bg-white rounded-2xl border" style={{ borderColor: '#E2E4E9' }}>
-      <div className="flex flex-wrap items-center gap-3 px-5 py-4 border-b" style={{ borderColor: '#E2E4E9' }}>
+    <div className="bg-white rounded-2xl border" style={{ borderColor: 'var(--ds-border)' }}>
+      <div className="flex flex-wrap items-center gap-3 px-5 py-4 border-b" style={{ borderColor: 'var(--ds-border)' }}>
         <KeyRound className="w-5 h-5" style={{ color: 'var(--brand-primary)' }} />
         <span className="font-bold text-gray-700" style={{ fontSize: '14.5px' }}>
           {keys.filter(k => !k.revokedAt).length ? `${keys.filter(k => !k.revokedAt).length} מפתחות פעילים` : 'אין מפתחות פעילים'}
@@ -117,12 +117,12 @@ export default function ApiKeys() {
 
         {shown && (
           <div className="rounded-xl" style={{ border: '2px solid #16A34A', background: '#F0FDF4', padding: '14px 16px' }}>
-            <p className="font-bold" style={{ color: '#166534', fontSize: '14.5px', margin: '0 0 4px' }}>המפתח "{shown.name}" נוצר</p>
-            <p style={{ color: '#166534', fontSize: '13.5px', margin: '0 0 10px' }}>
+            <p className="font-bold" style={{ color: 'var(--ds-st-done)', fontSize: '14.5px', margin: '0 0 4px' }}>המפתח "{shown.name}" נוצר</p>
+            <p style={{ color: 'var(--ds-st-done)', fontSize: '13.5px', margin: '0 0 10px' }}>
               זו הפעם היחידה שהמפתח מוצג במלואו. העתיקו אותו עכשיו ומסרו אותו רק למי שמחבר את המערכת.
             </p>
             <div className="flex flex-wrap items-center gap-2">
-              <code dir="ltr" className="rounded-lg" style={{ background: 'white', border: '1px solid #BBF7D0', padding: '10px 12px', fontSize: '13px', wordBreak: 'break-all', flex: '1 1 260px' }}>
+              <code dir="ltr" className="rounded-lg" style={{ background: 'white', border: '1px solid var(--ds-tint-done-line)', padding: '10px 12px', fontSize: '13px', wordBreak: 'break-all', flex: '1 1 260px' }}>
                 {shown.secret}
               </code>
               <button type="button" style={secondary} onClick={async () => setCopied(await copyText(shown.secret))}>
@@ -134,18 +134,18 @@ export default function ApiKeys() {
         )}
 
         {creating && (
-          <div className="rounded-xl space-y-3" style={{ border: '1px solid #E2E4E9', background: '#FAFAFC', padding: '14px 16px' }}>
+          <div className="rounded-xl space-y-3" style={{ border: '1px solid var(--ds-border)', background: '#FAFAFC', padding: '14px 16px' }}>
             <label className="block">
               <span className="block font-bold text-gray-700" style={{ fontSize: '13px', marginBottom: '4px' }}>שם המפתח</span>
               <input
                 value={name} onChange={e => setName(e.target.value)} placeholder='למשל "קופה" או "אתר הזמנות"'
                 className="w-full rounded-xl"
-                style={{ height: '44px', padding: '0 12px', border: '1px solid #D1D5DB', fontSize: '14px', fontFamily: 'inherit', maxWidth: '360px' }}
+                style={{ height: '44px', padding: '0 12px', border: '1px solid var(--ds-border)', fontSize: '14px', fontFamily: 'inherit', maxWidth: '360px' }}
               />
             </label>
             <div>
               <span className="block font-bold text-gray-700" style={{ fontSize: '13px', marginBottom: '6px' }}>מה המפתח רשאי לעשות</span>
-              <div className="rounded-xl overflow-hidden" style={{ border: '1px solid #E2E4E9', background: 'white', maxWidth: '480px' }}>
+              <div className="rounded-xl overflow-hidden" style={{ border: '1px solid var(--ds-border)', background: 'white', maxWidth: '480px' }}>
                 {API_SCOPES.map((s, i) => (
                   <div key={s.id} className="flex items-center gap-2" style={{ padding: '4px 12px', borderTop: i ? '1px solid #F0F1F4' : 'none' }}>
                     <span className="text-gray-800 font-semibold" style={{ fontSize: '14px', flex: 1 }}>{s.label}</span>
@@ -155,7 +155,7 @@ export default function ApiKeys() {
                         <button key={a} type="button" aria-pressed={on} onClick={() => toggle(s.id, a)}
                           className="inline-flex items-center gap-1.5 rounded-lg"
                           style={{ minHeight: '40px', padding: '0 10px', fontSize: '13px', fontWeight: 700, fontFamily: 'inherit', cursor: 'pointer',
-                            border: `1px solid ${on ? 'var(--brand-primary)' : '#D1D5DB'}`, background: on ? 'var(--brand-active-bg)' : 'white', color: on ? 'var(--brand-primary)' : '#6B7280' }}>
+                            border: `1px solid ${on ? 'var(--brand-primary)' : 'var(--ds-border)'}`, background: on ? 'var(--brand-active-bg)' : 'white', color: on ? 'var(--brand-primary)' : 'var(--ds-text-2)' }}>
                           {on && <Check className="w-3.5 h-3.5" />}{a === 'read' ? 'קריאה' : 'הוספה ועדכון'}
                         </button>
                       )
@@ -167,7 +167,7 @@ export default function ApiKeys() {
                 מחיקה לא מופיעה כאן כי היא לא אפשרית לאף מפתח. מערכת שמוסיפה הזמנות צריכה בדרך כלל גם "קריאה" של ספקים, כדי למצוא את הספק.
               </p>
             </div>
-            {err && <p style={{ color: '#B91C1C', fontSize: '13.5px', margin: 0 }}>{err}</p>}
+            {err && <p style={{ color: 'var(--ds-st-error)', fontSize: '13.5px', margin: 0 }}>{err}</p>}
             <div className="flex flex-wrap gap-2">
               <button type="button" style={primary} onClick={create}>יצירת המפתח</button>
               <button type="button" style={secondary} onClick={() => { setCreating(false); setErr('') }}>ביטול</button>
@@ -181,11 +181,11 @@ export default function ApiKeys() {
 
         {keys.map(k => (
           <div key={k.id} className="rounded-xl flex flex-wrap items-center gap-x-4 gap-y-2"
-            style={{ border: '1px solid #E2E4E9', padding: '10px 14px', opacity: k.revokedAt ? 0.6 : 1 }}>
+            style={{ border: '1px solid var(--ds-border)', padding: '10px 14px', opacity: k.revokedAt ? 0.6 : 1 }}>
             <div style={{ flex: '1 1 240px', minWidth: 0 }}>
               <p className="font-bold text-gray-800" style={{ fontSize: '14.5px', margin: 0 }}>
                 {k.name}
-                {k.revokedAt && <span className="rounded-md" style={{ fontSize: '11px', padding: '2px 6px', background: '#FEE2E2', color: '#B91C1C', marginInlineStart: '8px' }}>בוטל {isoToDisplay(k.revokedAt)}</span>}
+                {k.revokedAt && <span className="rounded-md" style={{ fontSize: '11px', padding: '2px 6px', background: 'var(--ds-tint-error-2)', color: 'var(--ds-st-error)', marginInlineStart: '8px' }}>בוטל {isoToDisplay(k.revokedAt)}</span>}
               </p>
               <p className="text-gray-500" style={{ fontSize: '12.5px', margin: '2px 0 0' }}>
                 <code dir="ltr">{k.prefix}…</code> · נוצר {isoToDisplay(k.createdAt)}
@@ -194,7 +194,7 @@ export default function ApiKeys() {
             </div>
             {!k.revokedAt && (confirmRevoke === k.id ? (
               <div className="flex flex-wrap items-center gap-2">
-                <span style={{ fontSize: '13px', color: '#B91C1C' }}>המערכת "{k.name}" תפסיק לעבוד מיד.</span>
+                <span style={{ fontSize: '13px', color: 'var(--ds-st-error)' }}>המערכת "{k.name}" תפסיק לעבוד מיד.</span>
                 <button type="button" style={{ ...btn, background: '#B91C1C', color: 'white', border: 'none' }} onClick={() => revoke(k.id)}>כן, לבטל</button>
                 <button type="button" style={secondary} onClick={() => setConfirmRevoke(null)}>לא</button>
               </div>

@@ -121,7 +121,7 @@ function BucketBook({ orders, onOpen, onSetStatus, onCancel, onUncancel, onUpdat
   const chips: [Bucket, string][] = [['active', 'פעילות'], ['delivered', 'נמסרו'], ['cancelled', 'לא רלוונטיות']]
 
   return (
-    <div className={embedded ? '' : 'bg-white border rounded-2xl overflow-hidden'} style={embedded ? undefined : { borderColor: '#EEEEF2' }} dir="rtl">
+    <div className={embedded ? '' : 'bg-white border rounded-2xl overflow-hidden'} style={embedded ? undefined : { borderColor: 'var(--ds-border)' }} dir="rtl">
       <div className="flex gap-2 flex-wrap" style={{ padding: embedded ? '14px 20px' : '10px 14px', borderBottom: `1px solid ${embedded ? 'var(--ds-row-line)' : '#EEEEF2'}` }}>
         {chips.map(([k, label]) => {
           const n = all.filter(o => bucketOf(o) === k).length
@@ -136,7 +136,7 @@ function BucketBook({ orders, onOpen, onSetStatus, onCancel, onUncancel, onUpdat
                 minHeight: BTN_H, padding: '0 16px', fontSize: '13.5px', cursor: 'pointer', fontFamily: 'inherit',
                 border: `1px solid ${on ? (embedded ? 'var(--ds-action)' : 'var(--brand-primary)') : (embedded ? 'var(--ds-border)' : '#E2E4E9')}`,
                 background: on ? (embedded ? 'var(--ds-action)' : 'var(--brand-primary)') : 'white',
-                color: on ? 'white' : (embedded ? 'var(--ds-text-2)' : '#4B5563'),
+                color: on ? 'white' : (embedded ? 'var(--ds-text-2)' : 'var(--ds-text-2)'),
               }}
             >{label} · {n}</button>
           )
@@ -144,7 +144,7 @@ function BucketBook({ orders, onOpen, onSetStatus, onCancel, onUncancel, onUpdat
       </div>
 
       {shown.length === 0 && (
-        <div className="text-center" style={{ padding: '34px 16px', fontSize: '14px', color: '#9CA3AF' }}>
+        <div className="text-center" style={{ padding: '34px 16px', fontSize: '14px', color: 'var(--ds-muted)' }}>
           {bucket === 'active' ? 'אין הזמנות לקוחות פעילות' : bucket === 'delivered' ? 'עוד לא נמסרו הזמנות' : 'אין הזמנות שסומנו לא רלוונטיות'}
         </div>
       )}
@@ -207,17 +207,17 @@ function BucketRow({ order: o, open, onToggle, hideSupplier, onOpen, onSetStatus
   const btn = (primary = false): React.CSSProperties => ({
     minHeight: BTN_H, padding: '0 14px', fontSize: '13.5px', fontWeight: 700, fontFamily: 'inherit',
     cursor: busy ? 'wait' : 'pointer', borderRadius: '10px',
-    border: primary ? 'none' : '1px solid #DEDFE5',
+    border: primary ? 'none' : '1px solid var(--ds-border)',
     background: primary ? 'var(--brand-primary)' : 'white',
     color: primary ? 'white' : 'var(--brand-primary)',
   })
   const input: React.CSSProperties = {
-    width: '100%', minHeight: BTN_H, border: '1px solid #DEDFE5', borderRadius: '10px',
+    width: '100%', minHeight: BTN_H, border: '1px solid var(--ds-border)', borderRadius: '10px',
     padding: '0 12px', fontSize: '14px', fontFamily: 'inherit', background: 'white',
   }
 
   return (
-    <div style={{ borderBottom: `1px solid ${embedded ? 'var(--ds-row-line)' : '#F1F2F4'}`, background: open ? (embedded ? 'var(--ds-th-bg)' : '#FCFCFD') : 'white' }}>
+    <div style={{ borderBottom: `1px solid ${embedded ? 'var(--ds-row-line)' : '#F1F2F4'}`, background: open ? (embedded ? 'var(--ds-th-bg)' : 'var(--ds-th-bg)') : 'white' }}>
       <div
         role="button"
         tabIndex={0}
@@ -245,14 +245,14 @@ function BucketRow({ order: o, open, onToggle, hideSupplier, onOpen, onSetStatus
             )}
           </p>
           <p style={{
-            fontSize: '13.5px', color: o.cancelledAt ? '#9CA3AF' : '#4B5563', margin: '3px 0 0',
+            fontSize: '13.5px', color: o.cancelledAt ? 'var(--ds-muted)' : 'var(--ds-text-2)', margin: '3px 0 0',
             textDecoration: o.cancelledAt ? 'line-through' : undefined,
           }}>{o.description || '—'}</p>
-          <p style={{ fontSize: '12px', color: '#9CA3AF', margin: '2px 0 0' }}>
+          <p style={{ fontSize: '12px', color: 'var(--ds-muted)', margin: '2px 0 0' }}>
             {[!hideSupplier && o.supplierName, `הוזמן ${o.date}`, o.expectedDate && `צפי ${o.expectedDate}`].filter(Boolean).join(' · ')}
           </p>
           {o.cancelledAt && (
-            <p style={{ fontSize: '12px', color: '#92400E', margin: '3px 0 0', fontWeight: 600 }}>
+            <p style={{ fontSize: '12px', color: 'var(--ds-st-wait)', margin: '3px 0 0', fontWeight: 600 }}>
               לא רלוונטית · {o.cancelReason || 'ללא סיבה'}
             </p>
           )}
@@ -263,7 +263,7 @@ function BucketRow({ order: o, open, onToggle, hideSupplier, onOpen, onSetStatus
                 {CUSTOMER_STATUS_LABEL[o.customerStatus ?? 'customer_waiting']}
               </span>
             : <StatusBadge status={o.customerStatus ?? 'customer_waiting'} />)}
-          <ChevronDown className="w-4 h-4" style={{ color: '#9CA3AF', transform: open ? 'rotate(180deg)' : undefined }} />
+          <ChevronDown className="w-4 h-4" style={{ color: 'var(--ds-muted)', transform: open ? 'rotate(180deg)' : undefined }} />
         </div>
       </div>
 
@@ -287,7 +287,7 @@ function BucketRow({ order: o, open, onToggle, hideSupplier, onOpen, onSetStatus
               </button>
             )}
             {!o.cancelledAt && !done && onCancel && !cancelling && (
-              <button type="button" disabled={busy} style={{ ...btn(), color: '#6B7280' }}
+              <button type="button" disabled={busy} style={{ ...btn(), color: 'var(--ds-text-2)' }}
                 onClick={() => { setCancelling(true); setReason('') }}>
                 <Ban className="w-4 h-4 inline ml-1" />לא רלוונטית
               </button>
@@ -302,7 +302,7 @@ function BucketRow({ order: o, open, onToggle, hideSupplier, onOpen, onSetStatus
           {/* The finer step stays changeable — the badge is the five-step line. */}
           {!o.cancelledAt && onSetStatus && (
             <div className="flex items-center gap-2 flex-wrap">
-              <span style={{ fontSize: '12.5px', color: '#6B7280' }}>שלב:</span>
+              <span style={{ fontSize: '12.5px', color: 'var(--ds-text-2)' }}>שלב:</span>
               <CustomerStatusControl order={o} onSet={onSetStatus} />
             </div>
           )}
@@ -313,22 +313,22 @@ function BucketRow({ order: o, open, onToggle, hideSupplier, onOpen, onSetStatus
                 placeholder="למה? למשל: אזל אצל הספק" style={{ ...input, flex: '1 1 200px', width: 'auto' }} />
               <button type="button" disabled={busy || !reason.trim()} style={{ ...btn(true), opacity: reason.trim() ? 1 : 0.5 }}
                 onClick={() => void run(async () => { await onCancel!(o.id, reason.trim()); setCancelling(false) })}>סימון</button>
-              <button type="button" style={{ ...btn(), color: '#6B7280' }} onClick={() => setCancelling(false)}>ביטול</button>
+              <button type="button" style={{ ...btn(), color: 'var(--ds-text-2)' }} onClick={() => setCancelling(false)}>ביטול</button>
             </div>
           )}
 
           {editing && onUpdate && (
             <div ref={editRef} className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
-              <label className="text-xs font-bold" style={{ color: '#6B6E73' }}>שם הלקוחה
+              <label className="text-xs font-bold" style={{ color: 'var(--ds-text-2)' }}>שם הלקוחה
                 <input value={form.customerName} onChange={e => setForm({ ...form, customerName: e.target.value })} style={{ ...input, marginTop: 4 }} />
               </label>
-              <label className="text-xs font-bold" style={{ color: '#6B6E73' }}>טלפון
+              <label className="text-xs font-bold" style={{ color: 'var(--ds-text-2)' }}>טלפון
                 <input value={form.customerPhone} dir="ltr" inputMode="tel" onChange={e => setForm({ ...form, customerPhone: e.target.value })} style={{ ...input, marginTop: 4, textAlign: 'right' }} />
               </label>
-              <label className="text-xs font-bold" style={{ color: '#6B6E73', gridColumn: '1 / -1' }}>מה הוזמן
+              <label className="text-xs font-bold" style={{ color: 'var(--ds-text-2)', gridColumn: '1 / -1' }}>מה הוזמן
                 <input value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} style={{ ...input, marginTop: 4 }} />
               </label>
-              <label className="text-xs font-bold" style={{ color: '#6B6E73' }}>צפי הגעה
+              <label className="text-xs font-bold" style={{ color: 'var(--ds-text-2)' }}>צפי הגעה
                 <DateField value={form.expectedDate} onChange={e => setForm({ ...form, expectedDate: e.target.value })} style={{ ...input, marginTop: 4 }} />
               </label>
               <div className="flex items-end gap-2">
@@ -341,15 +341,15 @@ function BucketRow({ order: o, open, onToggle, hideSupplier, onOpen, onSetStatus
                     })
                     setEditing(false)
                   })}>{busy ? 'שומרת…' : 'שמירה'}</button>
-                <button type="button" style={{ ...btn(), color: '#6B7280' }} onClick={() => setEditing(false)}>ביטול</button>
+                <button type="button" style={{ ...btn(), color: 'var(--ds-text-2)' }} onClick={() => setEditing(false)}>ביטול</button>
               </div>
             </div>
           )}
 
-          {err && <p style={{ margin: 0, fontSize: '12.5px', color: '#DC2626' }}>{err}</p>}
+          {err && <p style={{ margin: 0, fontSize: '12.5px', color: 'var(--ds-st-error)' }}>{err}</p>}
 
           <div>
-            <div className="text-xs font-bold" style={{ color: '#6B6E73', marginBottom: 6 }}>הערות</div>
+            <div className="text-xs font-bold" style={{ color: 'var(--ds-text-2)', marginBottom: 6 }}>הערות</div>
             <RecordNotesThread supplierId={o.supplierId || null} recordType="order" recordId={o.id} />
           </div>
         </div>
@@ -412,8 +412,8 @@ export function CustomerStatusControl({ order, onSet }: {
             className="inline-flex items-center gap-2"
             style={{
               padding: '6px 10px', fontSize: '12.5px', fontFamily: 'inherit',
-              border: `1px solid ${on ? 'var(--brand-primary)' : '#E2E4E9'}`,
-              background: 'white', color: on ? 'var(--brand-primary)' : '#4B5563',
+              border: `1px solid ${on ? 'var(--brand-primary)' : 'var(--ds-border)'}`,
+              background: 'white', color: on ? 'var(--brand-primary)' : 'var(--ds-text-2)',
               fontWeight: on ? 700 : 500, cursor: busy ? 'wait' : 'pointer',
               justifyContent: 'flex-start',
             }}
@@ -424,11 +424,11 @@ export function CustomerStatusControl({ order, onSet }: {
         )
       })}
       {err && (
-        <p style={{ margin: 0, fontSize: '11.5px', color: '#DC2626', lineHeight: 1.5 }}>{err}</p>
+        <p style={{ margin: 0, fontSize: '11.5px', color: 'var(--ds-st-error)', lineHeight: 1.5 }}>{err}</p>
       )}
       <button
         onClick={() => setOpen(false)}
-        style={{ background: 'transparent', border: 'none', color: '#9CA3AF', fontSize: '11.5px', cursor: 'pointer', padding: '2px 0' }}
+        style={{ background: 'transparent', border: 'none', color: 'var(--ds-muted)', fontSize: '11.5px', cursor: 'pointer', padding: '2px 0' }}
       >סגירה</button>
     </div>
   )

@@ -78,11 +78,11 @@ export function ActivityLine({ act, supplierId, compact = false }: { act: ListAc
   return (
     <div className="flex items-center gap-1.5 flex-wrap" style={{ marginTop: compact ? '2px' : '6px' }}>
       {a ? (
-        <span className="truncate" style={{ fontSize: compact ? '11.5px' : '12.5px', color: '#4B5563' }}>
+        <span className="truncate" style={{ fontSize: compact ? '11.5px' : '12.5px', color: 'var(--ds-text-2)' }}>
           {a.label} · {activityWhen(a.at)}
         </span>
       ) : (
-        <span style={{ fontSize: compact ? '11.5px' : '12.5px', color: '#9CA3AF' }}>אין פעילות</span>
+        <span style={{ fontSize: compact ? '11.5px' : '12.5px', color: 'var(--ds-muted)' }}>אין פעילות</span>
       )}
       {st.kind !== 'never' && (
         <span className="rounded-md font-bold" title="מצב בדיקת הכרטסת"

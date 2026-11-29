@@ -15,15 +15,15 @@ export function AlertsCountOnly({ count, compact = false }: { count: number; com
       style={{
         padding: compact ? '0 12px' : '12px 16px', minHeight: compact ? '36px' : '48px',
         fontSize: compact ? '13px' : '15px',
-        background: none ? '#F3F4F6' : 'var(--brand-active-bg)',
-        color: none ? '#6B7280' : 'var(--brand-primary)',
-        border: `1px solid ${none ? '#E5E7EB' : 'transparent'}`,
+        background: none ? 'var(--ds-tag-bg)' : 'var(--brand-active-bg)',
+        color: none ? 'var(--ds-text-2)' : 'var(--brand-primary)',
+        border: `1px solid ${none ? 'var(--ds-border)' : 'transparent'}`,
         whiteSpace: 'nowrap',
       }}
     >
       <Bell className={compact ? 'w-4 h-4' : 'w-5 h-5'} style={{ flex: 'none' }} />
       {none ? 'אין התראות לטיפול' : count === 1 ? 'קיימת התראה אחת לטיפול' : `קיימות ${count} התראות לטיפול`}
-      {!compact && !none && <span className="font-medium" style={{ color: '#6B7280', fontSize: '13px' }}>· הטיפול במערכת</span>}
+      {!compact && !none && <span className="font-medium" style={{ color: 'var(--ds-text-2)', fontSize: '13px' }}>· הטיפול במערכת</span>}
     </div>
   )
 }

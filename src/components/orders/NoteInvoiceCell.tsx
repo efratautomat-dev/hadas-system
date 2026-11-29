@@ -78,9 +78,9 @@ export default function NoteInvoiceCell({ note, m, onOpenInvoice, compact = fals
           </span>
         </>
       ) : st.kind === 'untracked' ? (
-        <span className="text-sm" style={{ color: '#9CA3AF' }}>לפני תחילת המעקב</span>
+        <span className="text-sm" style={{ color: 'var(--ds-muted)' }}>לפני תחילת המעקב</span>
       ) : (
-        <span className="text-sm" style={{ color: '#9CA3AF' }}>פתוחה · עוד אין חשבונית{compact ? '' : ' — עוד לא הגיעה?'}</span>
+        <span className="text-sm" style={{ color: 'var(--ds-muted)' }}>פתוחה · עוד אין חשבונית{compact ? '' : ' — עוד לא הגיעה?'}</span>
       )}
 
       <div className="flex gap-1.5 flex-wrap">
@@ -99,8 +99,8 @@ export default function NoteInvoiceCell({ note, m, onOpenInvoice, compact = fals
         )}
         {st.kind === 'linked' && askUnlink && (
           <>
-            <span className="text-sm self-center" style={{ color: '#4B5563' }}>לבטל את הקישור?</span>
-            <Button size="sm" variant="outline" style={{ ...T, borderColor: '#B91C1C', color: '#B91C1C' }} disabled={busy}
+            <span className="text-sm self-center" style={{ color: 'var(--ds-text-2)' }}>לבטל את הקישור?</span>
+            <Button size="sm" variant="outline" style={{ ...T, borderColor: '#B91C1C', color: 'var(--ds-st-error)' }} disabled={busy}
               onClick={() => void run(async () => { await m.unlock(note.id); setAskUnlink(false) })}>כן, לבטל</Button>
             <Button size="sm" variant="outline" style={T} disabled={busy} onClick={() => setAskUnlink(false)}>לא</Button>
           </>
@@ -123,7 +123,7 @@ export default function NoteInvoiceCell({ note, m, onOpenInvoice, compact = fals
             {m.ranked(note).map(s => {
               const other = s.takenBy ? m.noteById.get(s.takenBy) : null
               return (
-                <div key={s.invoice.id} className="flex items-center justify-between gap-3 rounded-xl border p-3" style={{ borderColor: '#E2E4E9' }}>
+                <div key={s.invoice.id} className="flex items-center justify-between gap-3 rounded-xl border p-3" style={{ borderColor: 'var(--ds-border)' }}>
                   <div className="text-sm">
                     <b>{s.invoice.invoiceNumber || '—'}</b> · {s.invoice.date} · {fmt(Number(s.invoice.amount) || 0)}
                     <div className="text-xs text-gray-500">{s.reasons.join(' · ')}</div>

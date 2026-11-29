@@ -7,26 +7,26 @@
    pre-JS FALLBACK (default client: Hadas); they are overridden on load. To
    rebrand, edit brand.config.ts — not this file. */
 :root {
-  --brand-primary:      #A91D3A;   /* burgundy */
-  --brand-primary-dark: #8C1733;   /* hover / pressed */
+  --brand-primary:      #8B1A36;   /* burgundy — the v2 action colour */
+  --brand-primary-dark: #741630;   /* hover / pressed */
   --brand-coral:        #F5847C;   /* secondary */
   --brand-coral-tint:   #F9BAB5;
   --brand-coral-bg:     #FDEEEC;
   --brand-mustard:      #F3B335;   /* accent */
-  --brand-active-bg:    #FDF2F4;
-  --brand-bg:           #F8F8FA;
+  --brand-active-bg:    #F8EDF0;
+  --brand-bg:           #F3F4F7;
   --brand-surface:      #FFFFFF;
-  --brand-text:         #1F2125;
-  --brand-text-muted:   #6B6E73;
-  --brand-border:       #ECECEF;
+  --brand-text:         #1C1E24;
+  --brand-text-muted:   #5A5E69;
+  --brand-border:       #ECEDF1;
 
   /* ── Functional status tokens — FIXED, brand-independent (see src/theme/status.ts).
      Never change per client. */
   --status-new:      #1E40AF;  --status-new-bg:      #DBEAFE;  /* blue   */
-  --status-progress: #C2410C;  --status-progress-bg: #FFEDD5;  /* orange */
-  --status-pending:  #A16207;  --status-pending-bg:  #FEF9C3;  /* yellow */
+  --status-progress: #92400E;  --status-progress-bg: #FEF3C7;  /* amber (v2: orange folded in) */
+  --status-pending:  #92400E;  --status-pending-bg:  #FEF3C7;  /* amber  */
   --status-done:     #166534;  --status-done-bg:     #DCFCE7;  /* green  */
-  --status-urgent:   #DC2626;  --status-urgent-bg:   #FEE2E2;  /* red    */
+  --status-urgent:   #B42318;  --status-urgent-bg:   #FEE2E2;  /* red    */
 }
 
 *, *::before, *::after {
@@ -46,7 +46,7 @@ body {
 /* Approved soft card shadow (design-preview --shadow). Applies app-wide because
    nearly every card already uses `shadow-sm`. */
 .shadow-sm {
-  box-shadow: 0 1px 2px rgba(16,17,21,.04), 0 4px 16px rgba(16,17,21,.06) !important;
+  box-shadow: var(--ds-shadow) !important;
 }
 
 /* ── Hadas design-system component classes (spec/design-preview/index.html) ──
@@ -60,13 +60,13 @@ body {
    only trims font/padding for compact toolbar rows — heights stay uniform app-wide.
    Clear two-tier hierarchy: primary = FILLED brand; secondary/outline = brand OUTLINE
    (never filled); ghost = quiet transparent; danger = soft red. */
-.hds-btn { font: inherit; font-size: 15px; font-weight: 600; line-height: 1; border-radius: 12px; padding: 0 18px; min-height: 44px; border: 1px solid transparent; cursor: pointer; transition: all .15s ease; display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; }
+.hds-btn { font: inherit; font-size: 15px; font-weight: 600; line-height: 1; border-radius: var(--ds-radius-pill); padding: 0 18px; min-height: 44px; border: 1px solid transparent; cursor: pointer; transition: all .15s ease; display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; }
 .hds-btn-sm        { padding: 0 14px; font-size: 14px; }
 .hds-btn-primary   { background: var(--brand-primary); color: #fff; }
 .hds-btn-primary:hover   { background: var(--brand-primary-dark); }
-.hds-btn-secondary { background: var(--brand-surface); color: var(--brand-primary); border-color: var(--brand-primary); }
+.hds-btn-secondary { background: var(--brand-surface); color: var(--brand-primary); border-color: var(--ds-btn2-border); }
 .hds-btn-secondary:hover { background: var(--brand-active-bg); }
-.hds-btn-outline   { background: var(--brand-surface); color: var(--brand-primary); border-color: var(--brand-primary); }
+.hds-btn-outline   { background: var(--brand-surface); color: var(--brand-primary); border-color: var(--ds-btn2-border); }
 .hds-btn-outline:hover   { background: var(--brand-active-bg); }
 .hds-btn-ghost     { background: transparent; color: var(--brand-text-muted); }
 .hds-btn-ghost:hover     { background: var(--brand-active-bg); }
@@ -74,17 +74,17 @@ body {
 .hds-btn-danger:hover    { background: #FECACA; }
 .hds-btn:disabled  { opacity: .45; cursor: not-allowed; }
 
-.hds-card  { background: var(--brand-surface); border: 1px solid var(--brand-border); border-radius: 12px; box-shadow: 0 1px 2px rgba(16,17,21,.04), 0 4px 16px rgba(16,17,21,.06); padding: 24px; }
+.hds-card  { background: var(--brand-surface); border: none; border-radius: var(--ds-radius-surface); box-shadow: var(--ds-shadow); padding: 24px; }
 
-.hds-input { width: 100%; height: 44px; padding: 0 14px; font: inherit; font-size: 15px; color: var(--brand-text); background: var(--brand-surface); border: 1px solid #DEDFE5; border-radius: 10px; outline: none; transition: border-color .15s ease; }
+.hds-input { width: 100%; height: 44px; padding: 0 14px; font: inherit; font-size: 15px; color: var(--brand-text); background: var(--brand-surface); border: 1px solid var(--ds-border); border-radius: 12px; outline: none; transition: border-color .15s ease; }
 .hds-input:focus { border-color: var(--brand-primary); }
 
 .hds-chip  { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 500; background: var(--brand-coral-bg); color: var(--brand-primary); border: 1px solid var(--brand-coral-tint); cursor: pointer; }
 .hds-chip.active { background: var(--brand-primary); color: #fff; border-color: var(--brand-primary); }
 
 .hds-table { width: 100%; border-collapse: collapse; text-align: right; }
-.hds-table thead th { background: var(--brand-coral-bg); color: var(--brand-text-muted); font-weight: 600; font-size: 13px; padding: 10px 12px; border-bottom: 1px solid var(--brand-border); }
-.hds-table tbody td { padding: 11px 12px; border-bottom: 1px solid var(--brand-border); font-size: 14px; }
+.hds-table thead th { background: var(--ds-th-bg); color: var(--ds-th-text); font-weight: var(--ds-fw-th); font-size: var(--ds-fs-th); padding: 12px 20px; border-bottom: 1px solid var(--ds-border); }
+.hds-table tbody td { padding: var(--ds-cell-pad); border-bottom: 1px solid var(--ds-row-line); font-size: var(--ds-fs-cell); }
 .hds-table tbody tr:last-child td { border-bottom: 0; }
 
 #root {
@@ -111,48 +111,18 @@ textarea:focus {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(169, 29, 58, 0.15);
+  background: rgba(139, 26, 54, 0.15);
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(169, 29, 58, 0.30);
+  background: rgba(139, 26, 54, 0.30);
 }
 
-/* ─────────────────────────────────────────────────────────────────────────────
-   SQUARE-SOFT — owner's decision, 2026-08-05.
-   Frames and buttons are no longer pill-rounded. One knob controls the whole
-   app; there is deliberately NO per-component radius left to hunt down.
-
-   Done here rather than by editing hundreds of call sites because the app mixes
-   Tailwind `rounded-*` classes with inline `borderRadius`, and only a global
-   rule can reach both. `!important` is required precisely because inline styles
-   would otherwise win.
-
-   To adjust: change --ui-radius (0 = perfectly sharp).
-   To revert: delete this block. Nothing else was touched.
-
-   Genuinely CIRCULAR elements are exempt — avatars, the notification dot, the
-   loading spinner, status pills. A square avatar is not "soft square", it is a
-   different design. Those are marked `rounded-full` / 999px / 50% and keep it.
-   ───────────────────────────────────────────────────────────────────────────── */
-:root {
-  --ui-radius: 2px;
-}
-
-*:not([class*="rounded-full"]):not(.keep-radius),
-*:not([class*="rounded-full"]):not(.keep-radius)::before,
-*:not([class*="rounded-full"]):not(.keep-radius)::after {
-  border-radius: var(--ui-radius) !important;
-}
-
-/* Inline `borderRadius: 999px | 50%` carries no class, so it cannot be matched
-   above. These are the circular/pill cases in the codebase; keep them round. */
-.keep-radius,
-[style*="border-radius: 999px"],
-[style*="border-radius: 50%"] {
-  border-radius: 999px !important;
-}
+/* (The 2px "sharp corners everywhere" rule that stood here was removed on
+   29.11.2026, when every screen moved to the round v2 look — as its own comment
+   said to do. --ui-radius stays defined for the few call sites that read it.) */
+:root { --ui-radius: 12px; }
 
 /* The scrollbar thumb reads as a hairline, not a frame — keep it soft. */
 ::-webkit-scrollbar-thumb {
@@ -175,10 +145,9 @@ textarea:focus {
    shadow and type size of the new look. Screens read these (here as CSS vars,
    in TS via src/theme/tokens.ts) — never a hex of their own.
 
-   Rolled out screen by screen inside a `.ds-v2` wrapper, so a screen changes
-   only when it is migrated (first: הזמנות וסחורה). The rule for every
-   migration: nothing moves, no text changes, status colours keep their meaning,
-   and the manager's desktop tables keep their density.
+   Applied to every screen on 29.11.2026 (first הזמנות וסחורה, then the rest).
+   The rule it was rolled out under: nothing moves, no text changes, status
+   colours keep their meaning, the manager's desktop tables keep their density.
    ════════════════════════════════════════════════════════════════════════════ */
 :root {
   /* surfaces */
@@ -205,6 +174,12 @@ textarea:focus {
   --ds-st-open:       #1E40AF;  --ds-st-open-dot:  #3B6FD8;   /* חלקי / פתוח */
   --ds-st-done:       #166534;  --ds-st-done-dot:  #22A05A;   /* הושלם / שולם */
   --ds-st-error:      #B42318;  --ds-st-error-dot: #D64535;   /* פער / שגיאה */
+  /* soft tints behind a notice of that meaning (an error box, a success line).
+     A STATUS is never filled — these are for messages, not states. */
+  --ds-tint-error:    #FEF2F2;  --ds-tint-error-2: #FEE2E2;  --ds-tint-error-line: #FECACA;
+  --ds-tint-done:     #F0FDF4;  --ds-tint-done-2:  #DCFCE7;  --ds-tint-done-line:  #BBF7D0;
+  --ds-tint-wait:     #FFFBEB;  --ds-tint-wait-2:  #FEF3C7;  --ds-tint-wait-line:  #FDE68A;
+  --ds-tint-open:     #EFF6FF;  --ds-tint-open-2:  #DBEAFE;  --ds-tint-open-line:  #BFDBFE;
   /* shape */
   --ds-radius-surface: 22px;
   --ds-radius-nav:     12px;
@@ -215,55 +190,54 @@ textarea:focus {
   --ds-fs-page:       30px;  --ds-fw-page: 700;
   --ds-fs-th:         13px;  --ds-fw-th:   500;
   --ds-fs-cell:       15px;
-  --ds-cell-pad:      18px 20px;
+  --ds-cell-pad:      12px 20px;   /* desktop (mouse) — the manager's density */
 }
 
-/* ── v2 building blocks (used only inside .ds-v2 until the rollout is done) ── */
-.ds-v2 { color: var(--ds-text); }
-.ds-v2 .ds-surface { background: var(--ds-surface); border-radius: var(--ds-radius-surface); box-shadow: var(--ds-shadow); overflow: hidden; }
-.ds-v2 .ds-surface-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 10px 20px 0; border-bottom: 1px solid var(--ds-border); }
-.ds-v2 .ds-surface-body { padding: 16px 20px; }
+/* Touch screens get the roomy rows (owner, 29.11): same method as the 44px buttons. */
+@media (pointer: coarse) { :root { --ds-cell-pad: 18px 20px; } }
 
-.ds-v2 .ds-tab { background: none; border: none; border-bottom: 2px solid transparent; padding: 12px 14px; font: inherit; font-size: 14px; color: var(--ds-text-2); cursor: pointer; display: inline-flex; align-items: center; gap: 8px; margin-bottom: -1px; }
-.ds-v2 .ds-tab.is-active { color: var(--ds-action); font-weight: 700; border-bottom-color: var(--ds-action); }
-.ds-v2 .ds-count { font-size: 12px; font-weight: 600; min-width: 22px; padding: 1px 7px; border-radius: var(--ds-radius-pill); background: var(--ds-count-bg); color: var(--ds-text-2); text-align: center; }
-.ds-v2 .ds-tab.is-active .ds-count { background: var(--ds-action); color: #fff; }
+/* ── v2 building blocks ── */
+.ds-v2 { color: var(--ds-text); }  /* kept as a harmless marker class */
+.ds-surface { background: var(--ds-surface); border-radius: var(--ds-radius-surface); box-shadow: var(--ds-shadow); overflow: hidden; }
+.ds-surface-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 10px 20px 0; border-bottom: 1px solid var(--ds-border); }
+.ds-surface-body { padding: 16px 20px; }
 
-.ds-v2 .ds-table { width: 100%; border-collapse: collapse; }
-.ds-v2 .ds-table th { background: var(--ds-th-bg); color: var(--ds-th-text); font-size: var(--ds-fs-th); font-weight: var(--ds-fw-th); text-align: right; white-space: nowrap; padding: 12px 20px; border-bottom: 1px solid var(--ds-border); }
-.ds-v2 .ds-table td { font-size: var(--ds-fs-cell); color: var(--ds-text); padding: var(--ds-cell-pad); border-bottom: 1px solid var(--ds-row-line); vertical-align: top; }
-.ds-v2 .ds-table tbody tr:last-child td { border-bottom: none; }
-.ds-v2 .ds-table tbody tr.is-link { cursor: pointer; }
-.ds-v2 .ds-table tbody tr.is-link:hover td { background: var(--ds-th-bg); }
+.ds-tab { background: none; border: none; border-bottom: 2px solid transparent; padding: 12px 14px; font: inherit; font-size: 14px; color: var(--ds-text-2); cursor: pointer; display: inline-flex; align-items: center; gap: 8px; margin-bottom: -1px; }
+.ds-tab.is-active { color: var(--ds-action); font-weight: 700; border-bottom-color: var(--ds-action); }
+.ds-count { font-size: 12px; font-weight: 600; min-width: 22px; padding: 1px 7px; border-radius: var(--ds-radius-pill); background: var(--ds-count-bg); color: var(--ds-text-2); text-align: center; }
+.ds-tab.is-active .ds-count { background: var(--ds-action); color: #fff; }
 
-.ds-v2 .ds-tag { display: inline-flex; align-items: center; font-size: 13px; padding: 3px 10px; border-radius: var(--ds-radius-pill); background: var(--ds-tag-bg); color: var(--ds-tag-text); border: none; cursor: pointer; font-family: inherit; }
-.ds-v2 .ds-link { color: var(--ds-action); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
-.ds-v2 .ds-muted { color: var(--ds-muted); }
-.ds-v2 .ds-text-2 { color: var(--ds-text-2); }
+.ds-table { width: 100%; border-collapse: collapse; }
+.ds-table th { background: var(--ds-th-bg); color: var(--ds-th-text); font-size: var(--ds-fs-th); font-weight: var(--ds-fw-th); text-align: right; white-space: nowrap; padding: 12px 20px; border-bottom: 1px solid var(--ds-border); }
+.ds-table td { font-size: var(--ds-fs-cell); color: var(--ds-text); padding: var(--ds-cell-pad); border-bottom: 1px solid var(--ds-row-line); vertical-align: top; }
+.ds-table tbody tr:last-child td { border-bottom: none; }
+.ds-table tbody tr.is-link { cursor: pointer; }
+.ds-table tbody tr.is-link:hover td { background: var(--ds-th-bg); }
 
-.ds-v2 .ds-status { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; }
-.ds-v2 .ds-status::before { content: ''; width: 8px; height: 8px; border-radius: 999px; background: currentColor; flex: none; }
-.ds-v2 .ds-status.is-wait  { color: var(--ds-st-wait);  } .ds-v2 .ds-status.is-wait::before  { background: var(--ds-st-wait-dot); }
-.ds-v2 .ds-status.is-open  { color: var(--ds-st-open);  } .ds-v2 .ds-status.is-open::before  { background: var(--ds-st-open-dot); }
-.ds-v2 .ds-status.is-done  { color: var(--ds-st-done);  } .ds-v2 .ds-status.is-done::before  { background: var(--ds-st-done-dot); }
-.ds-v2 .ds-status.is-error { color: var(--ds-st-error); } .ds-v2 .ds-status.is-error::before { background: var(--ds-st-error-dot); }
+.ds-tag { display: inline-flex; align-items: center; font-size: 13px; padding: 3px 10px; border-radius: var(--ds-radius-pill); background: var(--ds-tag-bg); color: var(--ds-tag-text); border: none; cursor: pointer; font-family: inherit; }
+.ds-link { color: var(--ds-action); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.ds-muted { color: var(--ds-muted); }
+.ds-text-2 { color: var(--ds-text-2); }
+
+.ds-status { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; }
+.ds-status::before { content: ''; width: 8px; height: 8px; border-radius: 999px; background: currentColor; flex: none; }
+.ds-status.is-wait  { color: var(--ds-st-wait);  } .ds-status.is-wait::before  { background: var(--ds-st-wait-dot); }
+.ds-status.is-open  { color: var(--ds-st-open);  } .ds-status.is-open::before  { background: var(--ds-st-open-dot); }
+.ds-status.is-done  { color: var(--ds-st-done);  } .ds-status.is-done::before  { background: var(--ds-st-done-dot); }
+.ds-status.is-error { color: var(--ds-st-error); } .ds-status.is-error::before { background: var(--ds-st-error-dot); }
 
 /* The shared <Button>, re-skinned inside v2: pill, 44px, the v2 action colour. */
-.ds-v2 .hds-btn { border-radius: var(--ds-radius-pill); min-height: var(--ds-btn-h); }
-.ds-v2 .hds-btn-primary { background: var(--ds-action); color: #fff; }
-.ds-v2 .hds-btn-primary:hover { background: #741630; }
-.ds-v2 .hds-btn-outline, .ds-v2 .hds-btn-secondary { background: var(--ds-surface); color: var(--ds-action); border-color: var(--ds-btn2-border); }
-.ds-v2 .hds-btn-outline:hover, .ds-v2 .hds-btn-secondary:hover { background: var(--ds-active-bg); }
-.ds-v2 .hds-btn:disabled { opacity: .45; cursor: not-allowed; }
+.hds-btn { border-radius: var(--ds-radius-pill); min-height: var(--ds-btn-h); }
+.hds-btn-primary { background: var(--ds-action); color: #fff; }
+.hds-btn-primary:hover { background: #741630; }
+.hds-btn-outline, .hds-btn-secondary { background: var(--ds-surface); color: var(--ds-action); border-color: var(--ds-btn2-border); }
+.hds-btn-outline:hover, .hds-btn-secondary:hover { background: var(--ds-active-bg); }
+.hds-btn:disabled { opacity: .45; cursor: not-allowed; }
 
-/* v2 radii. The app-wide "sharp corners" rule above (--ui-radius: 2px,
-   !important on every element) predates the approved v2 look, which is round:
-   pill buttons, a 22px surface, 12px nav items. Inside .ds-v2 the v2 radius
-   wins — same !important, more specific. When the rollout is complete the old
-   block is deleted, as its own comment says to. */
-.ds-v2 .ds-surface                          { border-radius: var(--ds-radius-surface) !important; }
-.ds-v2 .hds-btn, .ds-v2 .ds-count,
-.ds-v2 .ds-tag, .ds-v2 .ds-status::before,
-.ds-v2 .ds-pill                             { border-radius: var(--ds-radius-pill) !important; }
-.ds-v2 .ds-card                             { border-radius: 16px !important; }
-.ds-v2 .ds-nav-item                         { border-radius: var(--ds-radius-nav) !important; }
+/* v2 radii — explicit, so a class can carry its shape without an inline style. */
+.ds-surface                          { border-radius: var(--ds-radius-surface); }
+.hds-btn, .ds-count,
+.ds-tag, .ds-status::before,
+.ds-pill                             { border-radius: var(--ds-radius-pill); }
+.ds-card                             { border-radius: 16px; }
+.ds-nav-item                         { border-radius: var(--ds-radius-nav); }

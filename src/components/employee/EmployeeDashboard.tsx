@@ -179,7 +179,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
   // and a page that drops them strands her.
   if (openNote) {
     return (
-      <div className="min-h-screen touch-targets" style={{ background: '#F8F8FA', direction: 'rtl' }}>
+      <div className="min-h-screen touch-targets" style={{ background: 'var(--ds-bg)', direction: 'rtl' }}>
         <header
           className="sticky top-0 z-40 flex items-center"
           style={{ height: '60px', padding: '0 16px', background: ACCENT, color: 'white' }}
@@ -243,7 +243,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
   }
 
   return (
-    <div className="min-h-screen" style={{ background: '#F8F8FA', direction: 'rtl' }}>
+    <div className="min-h-screen" style={{ background: 'var(--ds-bg)', direction: 'rtl' }}>
       {/* The shared tablet is the hardest one to reinstall by hand, so the update
           notice belongs here more than anywhere. No-op in the browser. */}
       <UpdateBanner />
@@ -330,7 +330,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
             aria-expanded={upcomingOpen}
             onClick={() => setUpcomingOpen(!upcomingOpen)}
             className="flex items-center gap-2 rounded-2xl font-bold"
-            style={{ minHeight: '52px', padding: '0 18px', background: upcomingOpen ? ACCENT_BG : 'white', color: '#374151', border: '1.5px solid #DEDFE5', fontSize: '15px', cursor: 'pointer', fontFamily: 'inherit' }}
+            style={{ minHeight: '52px', padding: '0 18px', background: upcomingOpen ? ACCENT_BG : 'white', color: 'var(--ds-text)', border: '1.5px solid var(--ds-border)', fontSize: '15px', cursor: 'pointer', fontFamily: 'inherit' }}
           >
             <span aria-hidden style={{ fontSize: '13px', color: ACCENT, display: 'inline-block', transform: upcomingOpen ? 'rotate(-90deg)' : undefined, transition: 'transform .15s' }}>◀</span>
             <Truck className="w-5 h-5" style={{ color: ACCENT }} />
@@ -406,7 +406,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
             <button
               onClick={backToSearch}
               className="flex items-center gap-1.5 font-medium transition-colors"
-              style={{ background: 'white', border: '1.5px solid #DEDFE5', borderRadius: '12px', padding: '10px 16px', fontSize: '14px', color: '#6B7280', cursor: 'pointer' }}
+              style={{ background: 'white', border: '1.5px solid var(--ds-border)', borderRadius: '12px', padding: '10px 16px', fontSize: '14px', color: 'var(--ds-text-2)', cursor: 'pointer' }}
               onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#FAFAFC')}
               onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'white')}
             >
@@ -439,7 +439,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
           onClick={(e) => { if (e.target === e.currentTarget) setShowCapture(false) }}
         >
           <div className="bg-white rounded-2xl shadow-2xl w-full" style={{ maxWidth: '600px', direction: 'rtl' }}>
-            <div className="flex items-center justify-between px-5 py-3 border-b" style={{ borderColor: '#EEEEF2' }}>
+            <div className="flex items-center justify-between px-5 py-3 border-b" style={{ borderColor: 'var(--ds-border)' }}>
               <button
                 onClick={() => setShowCapture(false)}
                 className="text-gray-400 hover:text-gray-600 transition-colors"

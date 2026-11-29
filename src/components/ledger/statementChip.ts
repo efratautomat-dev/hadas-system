@@ -4,9 +4,9 @@ import type { StatementState } from '../../lib/matching'
 // The statement-check chip's words and colours — kept out of the component file
 // so the card, the supplier list and the home screen import one definition.
 
-const GREEN  = { background: '#DCFCE7', color: '#166534', border: '1px solid #BBF7D0' }
+const GREEN  = { background: 'var(--ds-tint-done-2)', color: 'var(--ds-st-done)', border: '1px solid var(--ds-tint-done-line)' }
 const ORANGE = { background: '#FFEDD5', color: '#9A3412', border: '1px solid #FED7AA' }
-const GRAY   = { background: '#F3F4F6', color: '#6B7280', border: '1px solid #E5E7EB' }
+const GRAY   = { background: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)', border: '1px solid var(--ds-border)' }
 
 /** The chip's words and colours for one state — one place, so the card, the
  *  supplier list and the home screen say the same thing. */

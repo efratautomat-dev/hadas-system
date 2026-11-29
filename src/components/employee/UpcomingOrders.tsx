@@ -14,7 +14,7 @@ import { upcomingOrders, type Order } from '../../hooks/useOrders'
 // no expected date after them, newest ordered first among those.
 
 const ACCENT = 'var(--brand-primary)'
-const HAIR = '#EEEEF2'
+const HAIR = 'var(--ds-border)'
 const FIRST = 6
 
 /** DD/MM/YYYY → YYYY-MM-DD, '' when absent. */
@@ -51,13 +51,13 @@ export default function UpcomingOrders({ orders, onLike, onOpenSupplier, loading
 
   return (
     <div className="bg-white rounded-2xl shadow-sm border overflow-hidden mb-5" style={{ borderColor: HAIR }}>
-      <div className="border-b flex items-center justify-between gap-2" style={{ padding: '12px 16px', borderColor: HAIR, background: '#FAFAFC' }}>
+      <div className="border-b flex items-center justify-between gap-2" style={{ padding: '12px 16px', borderColor: HAIR, background: 'var(--ds-th-bg)' }}>
         <h2 className="font-bold text-gray-800 inline-flex items-center gap-2" style={{ fontSize: '15px', margin: 0 }}>
           <Truck className="w-4 h-4" style={{ color: ACCENT }} />
           הזמנות מספקים קרובות
-          <span style={{ fontSize: '13px', color: '#6B7280', fontWeight: 500 }}>· {upcoming.length}</span>
+          <span style={{ fontSize: '13px', color: 'var(--ds-text-2)', fontWeight: 500 }}>· {upcoming.length}</span>
         </h2>
-        <span style={{ fontSize: '13px', color: '#9CA3AF' }}>הגיעה? 👍 והיא יורדת מהרשימה</span>
+        <span style={{ fontSize: '13px', color: 'var(--ds-muted)' }}>הגיעה? 👍 והיא יורדת מהרשימה</span>
       </div>
 
       {upcoming.length === 0 && (
@@ -67,7 +67,7 @@ export default function UpcomingOrders({ orders, onLike, onOpenSupplier, loading
       {listed.map(o => {
         const riders = [...(o.customerName ? [o] : []), ...live.filter(c => c.carriedBy === o.id)]
         return (
-          <div key={o.id} className="flex items-center gap-2" style={{ borderBottom: '1px solid #F1F2F4', paddingInlineEnd: 12 }}>
+          <div key={o.id} className="flex items-center gap-2" style={{ borderBottom: '1px solid var(--ds-row-line)', paddingInlineEnd: 12 }}>
             <button
               type="button"
               onClick={() => onOpenSupplier(o.supplierId)}
@@ -77,9 +77,9 @@ export default function UpcomingOrders({ orders, onLike, onOpenSupplier, loading
               <span style={{ minWidth: 0, flex: 1 }}>
                 <span className="block font-bold text-gray-800" style={{ fontSize: '14px' }}>
                   {o.supplierName}
-                  <span style={{ fontWeight: 500, color: '#4B5563' }}> · {o.description || 'הזמנה'}</span>
+                  <span style={{ fontWeight: 500, color: 'var(--ds-text-2)' }}> · {o.description || 'הזמנה'}</span>
                 </span>
-                <span className="block" style={{ fontSize: '13px', color: '#6B7280', marginTop: 2 }}>
+                <span className="block" style={{ fontSize: '13px', color: 'var(--ds-text-2)', marginTop: 2 }}>
                   {[
                     o.expectedDate ? `צפי ${o.expectedDate}` : 'בלי צפי',
                     `הוזמן ${o.date}`,
@@ -87,7 +87,7 @@ export default function UpcomingOrders({ orders, onLike, onOpenSupplier, loading
                   ].filter(Boolean).join(' · ')}
                 </span>
               </span>
-              <ChevronLeft className="w-4 h-4" style={{ color: '#9CA3AF', flex: 'none' }} />
+              <ChevronLeft className="w-4 h-4" style={{ color: 'var(--ds-muted)', flex: 'none' }} />
             </button>
             <LikeButton busy={busy === o.id} onClick={() => void like(o.id)} />
           </div>

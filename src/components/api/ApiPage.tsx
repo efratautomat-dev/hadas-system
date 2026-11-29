@@ -23,17 +23,17 @@ const BASE = DEMO_MODE || !import.meta.env.VITE_SUPABASE_URL
 
 const METHOD_STYLE: Record<HttpMethod, { bg: string; fg: string; label: string }> = {
   GET:    { bg: '#E8F0FA', fg: '#1D4E89', label: 'קריאה' },
-  POST:   { bg: '#DCFCE7', fg: '#166534', label: 'הוספה' },
-  PUT:    { bg: '#FEF3C7', fg: '#92400E', label: 'עדכון' },
-  DELETE: { bg: '#FEE2E2', fg: '#B91C1C', label: 'מחיקה' },
+  POST:   { bg: 'var(--ds-tint-done-2)', fg: '#166534', label: 'הוספה' },
+  PUT:    { bg: 'var(--ds-tint-wait-2)', fg: '#92400E', label: 'עדכון' },
+  DELETE: { bg: 'var(--ds-tint-error-2)', fg: '#B91C1C', label: 'מחיקה' },
 }
 
 const card = 'bg-white rounded-2xl border'
-const cardStyle: CSSProperties = { borderColor: '#E2E4E9' }
+const cardStyle: CSSProperties = { borderColor: 'var(--ds-border)' }
 const btn: CSSProperties = {
   display: 'inline-flex', alignItems: 'center', gap: '6px', minHeight: '44px', padding: '0 14px',
   fontSize: '13.5px', fontWeight: 700, borderRadius: '10px', cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap',
-  background: 'white', color: '#374151', border: '1px solid #D1D5DB',
+  background: 'white', color: 'var(--ds-text)', border: '1px solid var(--ds-border)',
 }
 
 function MethodBadge({ m }: { m: HttpMethod }) {
@@ -50,7 +50,7 @@ function Code({ children, label }: { children: string; label?: string }) {
   return (
     <div className="rounded-xl overflow-hidden" style={{ background: '#1F2125' }}>
       <div className="flex items-center" style={{ padding: '4px 6px 0 12px', direction: 'rtl' }}>
-        {label && <span style={{ color: '#9CA3AF', fontSize: '11.5px', fontWeight: 700 }}>{label}</span>}
+        {label && <span style={{ color: 'var(--ds-muted)', fontSize: '11.5px', fontWeight: 700 }}>{label}</span>}
         <button type="button" onClick={async () => setCopied(await copyText(children))}
           className="inline-flex items-center gap-1" aria-label="העתקה"
           style={{ marginInlineStart: 'auto', minHeight: '36px', padding: '0 10px', background: 'transparent', border: 'none', color: '#D1D5DB', fontSize: '12px', cursor: 'pointer', fontFamily: 'inherit' }}>
@@ -67,11 +67,11 @@ function FieldList({ title, fields }: { title: string; fields: ApiField[] }) {
   return (
     <div>
       <p className="font-bold text-gray-700" style={{ fontSize: '13px', margin: '0 0 6px' }}>{title}</p>
-      <div className="rounded-xl overflow-hidden" style={{ border: '1px solid #E2E4E9' }}>
+      <div className="rounded-xl overflow-hidden" style={{ border: '1px solid var(--ds-border)' }}>
         {fields.map((f, i) => (
-          <div key={f.name} style={{ padding: '8px 12px', borderTop: i ? '1px solid #F0F1F4' : 'none', background: f.required === 'supplier' ? '#FCFCFD' : 'white' }}>
+          <div key={f.name} style={{ padding: '8px 12px', borderTop: i ? '1px solid #F0F1F4' : 'none', background: f.required === 'supplier' ? 'var(--ds-th-bg)' : 'white' }}>
             <div className="flex flex-wrap items-center gap-2">
-              <code dir="ltr" className="font-bold" style={{ fontSize: '13px', color: '#1F2125' }}>{f.name}</code>
+              <code dir="ltr" className="font-bold" style={{ fontSize: '13px', color: 'var(--ds-text)' }}>{f.name}</code>
               <span className="text-gray-400" style={{ fontSize: '12px' }}>{f.type}</span>
               {f.required === true && <span className="rounded-md font-bold" style={{ fontSize: '11px', padding: '1px 6px', background: '#FFF1F3', color: 'var(--brand-primary)' }}>חובה</span>}
               {f.required === 'supplier' && <span className="rounded-md font-bold" style={{ fontSize: '11px', padding: '1px 6px', background: '#EDE9FE', color: '#5B21B6' }}>אחד מהשלושה</span>}
@@ -123,7 +123,7 @@ function Playground({ ep, ctx }: { ep: ApiEndpoint; ctx: ExampleCtx }) {
   }
 
   const ok = res && res.status < 300
-  const input: CSSProperties = { height: '44px', padding: '0 12px', border: '1px solid #D1D5DB', borderRadius: '10px', fontSize: '13.5px', fontFamily: 'ui-monospace, monospace', width: '100%' }
+  const input: CSSProperties = { height: '44px', padding: '0 12px', border: '1px solid var(--ds-border)', borderRadius: '10px', fontSize: '13.5px', fontFamily: 'ui-monospace, monospace', width: '100%' }
   return (
     <div className="rounded-xl space-y-3" style={{ border: '1px dashed var(--brand-primary)', background: '#FFFBFC', padding: '12px 14px' }}>
       <p className="font-bold" style={{ color: 'var(--brand-primary)', fontSize: '13.5px', margin: 0 }}>
@@ -159,7 +159,7 @@ function Playground({ ep, ctx }: { ep: ApiEndpoint; ctx: ExampleCtx }) {
       </div>
       {res && (
         <div className="space-y-2">
-          <p className="font-bold" style={{ fontSize: '13.5px', margin: 0, color: ok ? '#166534' : '#B91C1C' }}>
+          <p className="font-bold" style={{ fontSize: '13.5px', margin: 0, color: ok ? 'var(--ds-st-done)' : 'var(--ds-st-error)' }}>
             <span dir="ltr">{res.status}</span> · {API_ERRORS.find(e => e.code === String(res.status))?.title ?? ''}
             {ok && ep.seeIn && ep.method !== 'GET' && <span className="text-gray-600 font-normal"> — לבדיקה: פתחו את {ep.seeIn}</span>}
           </p>
@@ -172,7 +172,7 @@ function Playground({ ep, ctx }: { ep: ApiEndpoint; ctx: ExampleCtx }) {
 
 function EndpointCard({ ep, ctx, open, onToggle }: { ep: ApiEndpoint; ctx: ExampleCtx; open: boolean; onToggle: () => void }) {
   return (
-    <div className="rounded-xl border overflow-hidden" style={{ borderColor: open ? 'var(--brand-primary)' : '#E2E4E9', background: 'white' }}>
+    <div className="rounded-xl border overflow-hidden" style={{ borderColor: open ? 'var(--brand-primary)' : 'var(--ds-border)', background: 'white' }}>
       <button type="button" onClick={onToggle} aria-expanded={open}
         className="w-full flex flex-wrap items-center gap-x-3 gap-y-1 text-right"
         style={{ padding: '10px 14px', minHeight: '56px', background: open ? '#FBF7F8' : 'white', border: 'none', cursor: 'pointer', fontFamily: 'inherit' }}>
@@ -235,7 +235,7 @@ export default function ApiPage() {
     <div className="space-y-6" dir="rtl" style={{ maxWidth: '1100px' }}>
       {/* ── What this is ── */}
       <div className={card} style={{ ...cardStyle, padding: '20px' }}>
-        <h1 className="font-bold text-gray-800" style={{ fontSize: '20px', margin: '0 0 8px' }}>API — חיבור מערכות אחרות</h1>
+        <h1 style={{ fontSize: 'var(--ds-fs-page)', fontWeight: 700, color: 'var(--ds-text)', lineHeight: 1.25, margin: '0 0 8px' }}>API — חיבור מערכות אחרות</h1>
         <p className="text-gray-600" style={{ fontSize: '14.5px', lineHeight: 1.75, margin: 0 }}>
           ה-API הוא הדרך של מערכת אחרת — קופה, אתר הזמנות, תוכנת הנהלת חשבונות — להוסיף ולעדכן נתונים כאן ישירות, בלי שמישהו יקליד אותם.
           הזמנה שנוספת דרך ה-API נראית בדיוק כמו הזמנה שהוקלדה בחנות, ותשלום שנרשם דרכו מעדכן את הכרטסת של הספק מיד.
@@ -243,13 +243,13 @@ export default function ApiPage() {
         </p>
         <div className="grid gap-3" style={{ marginTop: '16px', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))' }}>
           {[
-            { Icon: Plus, title: 'הוספה', text: 'ספקים, הזמנות, תשלומים, חשבוניות, תעודות, חזרות והערות.', bg: '#F0FDF4', fg: '#166534' },
-            { Icon: Pencil, title: 'עדכון', text: 'תיקון פרטים, סימון שהזמנה הגיעה, ביטול הזמנה או תשלום.', bg: '#FFFBEB', fg: '#92400E' },
-            { Icon: Ban, title: 'מחיקה — חסומה', text: 'אי אפשר למחוק שום דבר דרך ה-API. מה שלא רלוונטי מבטלים, והוא נשאר בהיסטוריה.', bg: '#FEF2F2', fg: '#B91C1C' },
+            { Icon: Plus, title: 'הוספה', text: 'ספקים, הזמנות, תשלומים, חשבוניות, תעודות, חזרות והערות.', bg: 'var(--ds-tint-done)', fg: '#166534' },
+            { Icon: Pencil, title: 'עדכון', text: 'תיקון פרטים, סימון שהזמנה הגיעה, ביטול הזמנה או תשלום.', bg: 'var(--ds-tint-wait)', fg: '#92400E' },
+            { Icon: Ban, title: 'מחיקה — חסומה', text: 'אי אפשר למחוק שום דבר דרך ה-API. מה שלא רלוונטי מבטלים, והוא נשאר בהיסטוריה.', bg: 'var(--ds-tint-error)', fg: '#B91C1C' },
           ].map(t => (
             <div key={t.title} className="rounded-xl" style={{ background: t.bg, padding: '12px 14px' }}>
               <p className="font-bold inline-flex items-center gap-1.5" style={{ color: t.fg, fontSize: '14.5px', margin: '0 0 4px' }}><t.Icon className="w-4 h-4" />{t.title}</p>
-              <p style={{ color: '#374151', fontSize: '13px', margin: 0, lineHeight: 1.6 }}>{t.text}</p>
+              <p style={{ color: 'var(--ds-text)', fontSize: '13px', margin: 0, lineHeight: 1.6 }}>{t.text}</p>
             </div>
           ))}
         </div>
@@ -259,7 +259,7 @@ export default function ApiPage() {
       <nav aria-label="תוכן העמוד" className="flex flex-wrap gap-2">
         {index.map(i => (
           <button key={i.id} type="button" onClick={() => jump(i.id)} className="rounded-full font-bold"
-            style={{ minHeight: '40px', padding: '0 14px', fontSize: '13px', border: '1px solid #D1D5DB', background: 'white', color: '#4B5563', cursor: 'pointer', fontFamily: 'inherit' }}>
+            style={{ minHeight: '40px', padding: '0 14px', fontSize: '13px', border: '1px solid var(--ds-border)', background: 'white', color: 'var(--ds-text-2)', cursor: 'pointer', fontFamily: 'inherit' }}>
             {i.label}
           </button>
         ))}
@@ -267,7 +267,7 @@ export default function ApiPage() {
 
       <Section id="start" title="איך מתחברים — שלושה צעדים">
         <div className={card} style={{ ...cardStyle, padding: '16px 20px' }}>
-          <ol className="space-y-3" style={{ margin: 0, paddingInlineStart: '20px', fontSize: '14px', lineHeight: 1.7, color: '#374151' }}>
+          <ol className="space-y-3" style={{ margin: 0, paddingInlineStart: '20px', fontSize: '14px', lineHeight: 1.7, color: 'var(--ds-text)' }}>
             <li><b>יוצרים מפתח</b> בחלק "מפתחות גישה" למטה — מפתח נפרד לכל מערכת, עם הרשאות רק למה שהיא צריכה.</li>
             <li><b>שולחים את המפתח בכל בקשה</b> בכותרת <code dir="ltr">{HEADER}</code>. בלי מפתח, או עם מפתח שבוטל — התשובה 401.</li>
             <li><b>כתובת הבסיס</b> של כל הבקשות{DEMO_MODE ? ' (בדמו — כתובת לדוגמה; הכתובת האמיתית מופיעה כאן במערכת שלכם)' : ''}:</li>
@@ -296,7 +296,7 @@ export default function ApiPage() {
         <div className={`${card} overflow-hidden`} style={cardStyle}>
           {API_ERRORS.map((e, i) => (
             <div key={e.code} className="flex gap-3" style={{ padding: '10px 16px', borderTop: i ? '1px solid #F0F1F4' : 'none' }}>
-              <code dir="ltr" className="font-bold" style={{ fontSize: '14px', minWidth: '40px', color: Number(e.code) < 300 ? '#166534' : Number(e.code) < 500 ? '#92400E' : '#B91C1C' }}>{e.code}</code>
+              <code dir="ltr" className="font-bold" style={{ fontSize: '14px', minWidth: '40px', color: Number(e.code) < 300 ? 'var(--ds-st-done)' : Number(e.code) < 500 ? 'var(--ds-st-wait)' : 'var(--ds-st-error)' }}>{e.code}</code>
               <div>
                 <p className="font-bold text-gray-800" style={{ fontSize: '14px', margin: 0 }}>{e.title}</p>
                 <p className="text-gray-600" style={{ fontSize: '13px', margin: '1px 0 0' }}>{e.when}</p>
@@ -309,7 +309,7 @@ export default function ApiPage() {
 
       <Section id="rules" title="כללים חשובים">
         <div className={card} style={{ ...cardStyle, padding: '16px 20px' }}>
-          <ul className="space-y-2" style={{ margin: 0, paddingInlineStart: '20px', fontSize: '14px', lineHeight: 1.7, color: '#374151' }}>
+          <ul className="space-y-2" style={{ margin: 0, paddingInlineStart: '20px', fontSize: '14px', lineHeight: 1.7, color: 'var(--ds-text)' }}>
             <li><b>אין מחיקה.</b> כל בקשת DELETE נענית ב-405, לכל מפתח. ספק — משביתים (active: false), הזמנה ותשלום — מבטלים. הכל נשאר בהיסטוריה.</li>
             <li><b>עדכון משנה רק את מה ששולחים.</b> שדה שלא נשלח נשאר כמו שהוא.</li>
             <li><b>סכומים.</b> amount הוא תמיד הסכום כולל מע"מ, בשקלים ואגורות. חשבונית זיכוי נשלחת עם type: "credit" ועם סכום חיובי — המערכת רושמת אותה כזיכוי. אם לא שולחים לפני מע"מ ומע"מ, המערכת מחשבת לפי תאריך החשבונית (18% מ-1.1.2025, 17% לפני).</li>

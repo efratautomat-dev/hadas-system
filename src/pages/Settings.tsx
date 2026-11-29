@@ -97,7 +97,7 @@ function NotAvailable() {
   return (
     <div
       className="bg-white rounded-2xl shadow-sm border flex flex-col items-center justify-center text-center"
-      style={{ borderColor: '#EEEEF2', padding: '48px 24px', direction: 'rtl' }}
+      style={{ borderColor: 'var(--ds-border)', padding: '48px 24px', direction: 'rtl' }}
     >
       <div className="rounded-2xl flex items-center justify-center mb-4" style={{ width: '56px', height: '56px', background: 'var(--brand-active-bg)' }}>
         <Settings2 className="w-7 h-7" style={{ color: 'var(--brand-primary)' }} />
@@ -195,7 +195,7 @@ function BizboxTemplateManager() {
   return (
     <div className="space-y-5 mx-auto" style={{ maxWidth: '640px', direction: 'rtl' }}>
       {msg && (
-        <div className="px-4 py-2.5 rounded-xl text-sm font-semibold" style={{ background: msg.type === 'ok' ? '#DCFCE7' : '#FEE2E2', color: msg.type === 'ok' ? '#166534' : '#DC2626' }}>
+        <div className="px-4 py-2.5 rounded-xl text-sm font-semibold" style={{ background: msg.type === 'ok' ? 'var(--ds-tint-done-2)' : 'var(--ds-tint-error-2)', color: msg.type === 'ok' ? 'var(--ds-st-done)' : 'var(--ds-st-error)' }}>
           {msg.text}
         </div>
       )}
@@ -207,11 +207,11 @@ function BizboxTemplateManager() {
           והייצוא הבא כבר ישתמש בו. אין צורך בשינוי בקוד.
         </p>
 
-        <div className="rounded-xl p-4 mb-4" style={{ background: '#F8F9FA' }}>
+        <div className="rounded-xl p-4 mb-4" style={{ background: 'var(--ds-th-bg)' }}>
           <div className="flex items-center gap-2 mb-2">
             {info?.source === 'uploaded'
-              ? <CheckCircle2 className="w-4 h-4" style={{ color: '#16A34A' }} />
-              : <AlertTriangle className="w-4 h-4" style={{ color: '#A16207' }} />}
+              ? <CheckCircle2 className="w-4 h-4" style={{ color: 'var(--ds-st-done)' }} />
+              : <AlertTriangle className="w-4 h-4" style={{ color: 'var(--ds-st-wait)' }} />}
             <span className="text-sm font-semibold text-gray-700">
               {info?.source === 'uploaded' ? 'בשימוש: הטמפליט שהעלית' : 'בשימוש: הטמפליט המובנה'}
             </span>
@@ -241,7 +241,7 @@ function BizboxTemplateManager() {
               void openExternal(new URL(BUNDLED_TEMPLATE_URL, window.location.origin).href)
             }}
             className="inline-flex items-center gap-1.5 rounded-xl font-semibold"
-            style={{ border: '1px solid #E2E4E9', padding: '10px 16px', fontSize: '14px', color: '#6B7280', background: 'white' }}
+            style={{ border: '1px solid var(--ds-border)', padding: '10px 16px', fontSize: '14px', color: 'var(--ds-text-2)', background: 'white' }}
           >
             <Download className="w-4 h-4" />
             הורדת הטמפליט הנוכחי
@@ -260,14 +260,14 @@ function BizboxTemplateManager() {
 
 function Toggle({ value, onChange, label, sub }: { value: boolean; onChange: (v: boolean) => void; label: string; sub?: string }) {
   return (
-    <div className="flex items-center justify-between py-4 border-b last:border-b-0" style={{ borderColor: '#F3F4F6' }}>
+    <div className="flex items-center justify-between py-4 border-b last:border-b-0" style={{ borderColor: 'var(--ds-row-line)' }}>
       <button
         onClick={() => onChange(!value)}
         className="relative flex-shrink-0 rounded-full transition-all duration-200"
         style={{
           width: '48px',
           height: '26px',
-          background: value ? '#E8645A' : '#D1D5DB',
+          background: value ? 'var(--ds-action)' : '#D1D5DB',
         }}
       >
         <span
@@ -333,12 +333,12 @@ function CategoriesManager() {
     try { await run(() => merge(mergeFrom, mergeInto), 'הקטגוריות מוזגו'); setMergeFrom(''); setMergeInto('') } catch { /* flashed */ }
   }
 
-  const selectStyle: React.CSSProperties = { padding: '10px 14px', borderRadius: '12px', border: '1px solid #E2E4E9', background: 'white', fontSize: '14px', color: '#1F2937', outline: 'none', cursor: 'pointer' }
+  const selectStyle: React.CSSProperties = { padding: '10px 14px', borderRadius: '12px', border: '1px solid var(--ds-border)', background: 'white', fontSize: '14px', color: 'var(--ds-text)', outline: 'none', cursor: 'pointer' }
 
   return (
     <div className="space-y-5 mx-auto" style={{ maxWidth: '640px', direction: 'rtl' }}>
       {msg && (
-        <div className="px-4 py-2.5 rounded-xl text-sm font-semibold" style={{ background: msg.type === 'ok' ? '#DCFCE7' : '#FEE2E2', color: msg.type === 'ok' ? '#166534' : '#DC2626' }}>
+        <div className="px-4 py-2.5 rounded-xl text-sm font-semibold" style={{ background: msg.type === 'ok' ? 'var(--ds-tint-done-2)' : 'var(--ds-tint-error-2)', color: msg.type === 'ok' ? 'var(--ds-st-done)' : 'var(--ds-st-error)' }}>
           {msg.text}
         </div>
       )}
@@ -377,13 +377,13 @@ function CategoriesManager() {
         {loading ? (
           <div className="py-10 text-center"><div className="animate-spin rounded-full h-6 w-6 border-b-2 mx-auto" style={{ borderColor: A }} /></div>
         ) : error ? (
-          <p className="py-8 text-center text-sm" style={{ color: '#DC2626' }}>שגיאה בטעינת קטגוריות: {error}</p>
+          <p className="py-8 text-center text-sm" style={{ color: 'var(--ds-st-error)' }}>שגיאה בטעינת קטגוריות: {error}</p>
         ) : categories.length === 0 ? (
           <div className="py-10 text-center"><Tag className="w-10 h-10 mx-auto mb-2 text-gray-200" /><p className="text-gray-400 text-sm">אין קטגוריות — הוסף קטגוריה ראשונה</p></div>
         ) : (
           <div className="space-y-2">
             {categories.map(cat => (
-              <div key={cat.id} className="flex items-center justify-between p-3.5 rounded-xl border" style={{ borderColor: '#E2E4E9' }}>
+              <div key={cat.id} className="flex items-center justify-between p-3.5 rounded-xl border" style={{ borderColor: 'var(--ds-border)' }}>
                 {editingId === cat.id ? (
                   <div className="flex items-center gap-2 flex-1">
                     <div className="flex-1"><TextInput value={editName} onChange={setEditName} /></div>
@@ -394,11 +394,11 @@ function CategoriesManager() {
                   <>
                     <div className="flex items-center gap-2 text-right">
                       <span className="text-sm font-semibold text-gray-800">{cat.name}</span>
-                      <span className="text-xs px-2 py-0.5 rounded-full font-bold" style={{ background: '#F3F4F6', color: '#6B7280' }} title="שימושים">{cat.usage_count}</span>
+                      <span className="text-xs px-2 py-0.5 rounded-full font-bold" style={{ background: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)' }} title="שימושים">{cat.usage_count}</span>
                     </div>
                     <div className="flex items-center gap-2 flex-shrink-0">
-                      <button onClick={() => { setEditingId(cat.id); setEditName(cat.name) }} className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: '#F3F4F6', color: '#6B7280' }} title="שנה שם"><Pencil className="w-3.5 h-3.5" /></button>
-                      <button onClick={() => handleDelete(cat)} className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: '#FEE2E2', color: '#DC2626' }} title="מחק"><Trash2 className="w-3.5 h-3.5" /></button>
+                      <button onClick={() => { setEditingId(cat.id); setEditName(cat.name) }} className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)' }} title="שנה שם"><Pencil className="w-3.5 h-3.5" /></button>
+                      <button onClick={() => handleDelete(cat)} className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: 'var(--ds-tint-error-2)', color: 'var(--ds-st-error)' }} title="מחק"><Trash2 className="w-3.5 h-3.5" /></button>
                     </div>
                   </>
                 )}
@@ -468,20 +468,20 @@ function MatchingStartPanel() {
             value={value}
             onChange={e => { setDraft(e.target.value); setState('idle') }}
             className="rounded-xl border px-3 text-sm"
-            style={{ borderColor: '#E2E4E9', minHeight: 44, direction: 'ltr' }}
+            style={{ borderColor: 'var(--ds-border)', minHeight: 44, direction: 'ltr' }}
           />
         </div>
         <Button variant="primary" style={{ minHeight: 44 }} disabled={!value || state === 'saving' || value === startDate} onClick={() => void onSave()}>
           {state === 'saving' ? 'שומרת…' : 'שמירה'}
         </Button>
       </div>
-      <p className="text-sm mt-3" style={{ color: '#374151' }}>
+      <p className="text-sm mt-3" style={{ color: 'var(--ds-text)' }}>
         {value
           ? <>{before} חשבוניות במערכת מתוארכות לפני התאריך הזה — יסומנו "לפני תחילת המעקב".</>
           : 'עוד לא נקבע תאריך.'}
       </p>
-      {state === 'saved' && <p className="text-sm mt-1" style={{ color: '#166534' }}>התאריך נשמר</p>}
-      {state === 'error' && <p className="text-sm mt-1" style={{ color: '#B91C1C' }}>{err}</p>}
+      {state === 'saved' && <p className="text-sm mt-1" style={{ color: 'var(--ds-st-done)' }}>התאריך נשמר</p>}
+      {state === 'error' && <p className="text-sm mt-1" style={{ color: 'var(--ds-st-error)' }}>{err}</p>}
     </SectionCard>
   )
 }
@@ -583,7 +583,7 @@ function MonthlyAccountantPanel() {
             value={day}
             onChange={e => { setDay(e.target.value); setMsg(null) }}
             className="rounded-xl border px-3 text-sm bg-white"
-            style={{ borderColor: '#E2E4E9', minHeight: 44, minWidth: 110 }}
+            style={{ borderColor: 'var(--ds-border)', minHeight: 44, minWidth: 110 }}
           >
             <option value="">בחירה…</option>
             {Array.from({ length: 28 }, (_, i) => String(i + 1)).map(d => <option key={d} value={d}>{d}</option>)}
@@ -600,7 +600,7 @@ function MonthlyAccountantPanel() {
       </div>
       {active && valid && (
         <div className="flex items-center gap-3 flex-wrap mt-3">
-          <span className="text-sm font-semibold" style={{ color: '#166534' }}>
+          <span className="text-sm font-semibold" style={{ color: 'var(--ds-st-done)' }}>
             פעיל · הריצה הבאה: {nextRunOn(Number(day), todayIso())}
           </span>
           <Button variant="outline" style={{ minHeight: 44 }} onClick={() => void onRunNow()}>
@@ -608,7 +608,7 @@ function MonthlyAccountantPanel() {
           </Button>
         </div>
       )}
-      {msg && <p className="text-sm mt-2" style={{ color: msg.type === 'ok' ? '#166534' : '#B91C1C' }}>{msg.text}</p>}
+      {msg && <p className="text-sm mt-2" style={{ color: msg.type === 'ok' ? 'var(--ds-st-done)' : 'var(--ds-st-error)' }}>{msg.text}</p>}
       <NotActiveYet
         open={notActive}
         feature="משימה חודשית — שליחה לרו״ח"
@@ -944,7 +944,7 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
           <div className="flex items-center gap-5" style={{ flexDirection: 'row-reverse' }}>
             <div
               className="w-20 h-20 rounded-2xl flex items-center justify-center flex-shrink-0 overflow-hidden border-2"
-              style={{ borderColor: '#E2E4E9', background: '#F8F9FA' }}
+              style={{ borderColor: 'var(--ds-border)', background: 'var(--ds-th-bg)' }}
             >
               {profile.logoUrl ? (
                 <img src={profile.logoUrl} alt="לוגו" className="w-full h-full object-cover" />
@@ -955,7 +955,7 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
             <div>
               <label
                 className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold border transition-all cursor-pointer"
-                style={{ borderColor: '#E8645A', color: '#E8645A' }}
+                style={{ borderColor: 'var(--ds-action)', color: 'var(--ds-action)' }}
                 onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = '#FFF0EF' }}
                 onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = 'transparent' }}
               >
@@ -1029,7 +1029,7 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
               : 'כרגע כבוי — שדה ריק פירושו שאין שער, וכל החשבוניות נכנסות כרגיל.'}
           </p>
           {thresholdMsg && (
-            <p className="text-xs mt-2 font-semibold" style={{ color: thresholdMsg.type === 'error' ? '#DC2626' : '#16A34A' }}>
+            <p className="text-xs mt-2 font-semibold" style={{ color: thresholdMsg.type === 'error' ? 'var(--ds-st-error)' : 'var(--ds-st-done)' }}>
               {thresholdMsg.text}
             </p>
           )}
@@ -1048,14 +1048,14 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
             dir="ltr"
             placeholder={'newsletter@example.com\n@donations.org.il'}
             className="w-full rounded-xl border p-3 text-sm"
-            style={{ borderColor: '#E2E4E9', fontFamily: 'inherit', textAlign: 'left' }}
+            style={{ borderColor: 'var(--ds-border)', fontFamily: 'inherit', textAlign: 'left' }}
           />
           <div className="flex items-center gap-3 mt-2">
             <Button onClick={handleSaveExcluded} disabled={excludedBusy || excluded === excludedSaved}>
               {excludedBusy ? 'שומר…' : 'שמירה'}
             </Button>
             {excludedMsg && (
-              <p className="text-xs font-semibold" style={{ margin: 0, color: excludedMsg.type === 'error' ? '#DC2626' : '#16A34A' }}>
+              <p className="text-xs font-semibold" style={{ margin: 0, color: excludedMsg.type === 'error' ? 'var(--ds-st-error)' : 'var(--ds-st-done)' }}>
                 {excludedMsg.text}
               </p>
             )}
@@ -1084,7 +1084,7 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
           <div className="flex items-start gap-5" style={{ flexDirection: 'row-reverse' }}>
             <div
               className="w-24 h-24 rounded-2xl flex items-center justify-center flex-shrink-0 overflow-hidden border"
-              style={{ borderColor: '#EEEEF2', background: '#F8F8FA' }}
+              style={{ borderColor: 'var(--ds-border)', background: 'var(--ds-bg)' }}
             >
               <img
                 src={sysLogoUrl}
@@ -1126,7 +1126,7 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
               </div>
               <p className="text-xs text-gray-400 mt-2">PNG, JPG, SVG עד 2MB</p>
               {logoMsg && (
-                <p className="text-xs mt-2 font-semibold" style={{ color: logoMsg.type === 'error' ? '#DC2626' : '#16A34A' }}>
+                <p className="text-xs mt-2 font-semibold" style={{ color: logoMsg.type === 'error' ? 'var(--ds-st-error)' : 'var(--ds-st-done)' }}>
                   {logoMsg.text}
                 </p>
               )}
@@ -1147,7 +1147,7 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
                 {appUpdate.outdated && (
                   <>
                     {appUpdate.notes && (
-                      <p className="text-sm mb-3" style={{ color: '#374151' }}>{appUpdate.notes}</p>
+                      <p className="text-sm mb-3" style={{ color: 'var(--ds-text)' }}>{appUpdate.notes}</p>
                     )}
                     <Button variant="primary" onClick={() => void openExternal(appUpdate.url)}>
                       הורדת העדכון
@@ -1203,9 +1203,9 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
                 onClick={() => updatePref('dateFormat', fmt)}
                 className="px-4 py-2 rounded-xl text-sm font-semibold border transition-all"
                 style={{
-                  borderColor: prefs.dateFormat === fmt ? '#E8645A' : '#E2E4E9',
-                  background: prefs.dateFormat === fmt ? '#FFF0EF' : 'white',
-                  color: prefs.dateFormat === fmt ? '#E8645A' : '#6B7280',
+                  borderColor: prefs.dateFormat === fmt ? 'var(--ds-action)' : 'var(--ds-border)',
+                  background: prefs.dateFormat === fmt ? 'var(--ds-active-bg)' : 'white',
+                  color: prefs.dateFormat === fmt ? 'var(--ds-action)' : 'var(--ds-text-2)',
                 }}
               >
                 {fmt}
@@ -1245,7 +1245,7 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
                 value={prefs.primaryColor}
                 onChange={e => updatePref('primaryColor', e.target.value)}
                 className="w-10 h-10 rounded-xl border cursor-pointer"
-                style={{ borderColor: '#E2E4E9', padding: '2px' }}
+                style={{ borderColor: 'var(--ds-border)', padding: '2px' }}
                 title="צבע מותאם אישית"
               />
               <span className="text-xs text-gray-400">מותאם אישית</span>
@@ -1325,7 +1325,7 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
             </div>
             <div
               className="flex justify-end gap-3 mt-5 pt-4 border-t"
-              style={{ borderColor: '#F3F4F6' }}
+              style={{ borderColor: 'var(--ds-row-line)' }}
             >
               <Button
                 variant="outline"
@@ -1360,7 +1360,7 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
             <div className="py-10 text-center">
               <div
                 className="animate-spin rounded-full h-6 w-6 border-b-2 mx-auto"
-                style={{ borderColor: '#E8645A' }}
+                style={{ borderColor: 'var(--ds-action)' }}
               />
             </div>
           ) : employees.length === 0 ? (
@@ -1375,7 +1375,7 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
                   key={emp.id}
                   className="flex items-center justify-between p-3.5 rounded-xl border transition-colors"
                   style={{
-                    borderColor: deletingEmpId === emp.id ? '#FECACA' : '#E2E4E9',
+                    borderColor: deletingEmpId === emp.id ? 'var(--ds-tint-error-line)' : 'var(--ds-border)',
                     background: deletingEmpId === emp.id ? '#FFF5F5' : 'white',
                   }}
                 >
@@ -1390,8 +1390,8 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
                       <span
                         className="text-xs px-2 py-0.5 rounded-full font-bold"
                         style={{
-                          background: emp.active ? '#DCFCE7' : '#F3F4F6',
-                          color: emp.active ? '#166534' : '#9CA3AF',
+                          background: emp.active ? 'var(--ds-tint-done-2)' : 'var(--ds-tag-bg)',
+                          color: emp.active ? 'var(--ds-st-done)' : 'var(--ds-muted)',
                         }}
                       >
                         {emp.active ? 'פעיל' : 'לא פעיל'}
@@ -1423,7 +1423,7 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
                         <button
                           onClick={() => openEmpEdit(emp)}
                           className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors"
-                          style={{ background: '#F3F4F6', color: '#6B7280' }}
+                          style={{ background: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)' }}
                           title="עריכה"
                           onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = '#E5E7EB' }}
                           onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = '#F3F4F6' }}
@@ -1433,7 +1433,7 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
                         <button
                           onClick={() => setDeletingEmpId(emp.id)}
                           className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors"
-                          style={{ background: '#FEE2E2', color: '#DC2626' }}
+                          style={{ background: 'var(--ds-tint-error-2)', color: 'var(--ds-st-error)' }}
                           title="מחק"
                           onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = '#FECACA' }}
                           onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = '#FEE2E2' }}
@@ -1471,7 +1471,7 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
       {/* Tab bar */}
       <div
         className="flex bg-white rounded-2xl shadow-sm border overflow-hidden"
-        style={{ borderColor: '#E2E4E9' }}
+        style={{ borderColor: 'var(--ds-border)' }}
       >
         {/* Bizibox export is one of the integrations the top tier sells, so the
             tab follows the same catalogue as the rest of the app. */}
@@ -1481,9 +1481,9 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
             onClick={() => setActiveTab(id)}
             className="flex-1 flex flex-col items-center gap-1.5 py-4 transition-all relative"
             style={{
-              background: activeTab === id ? '#FFF0EF' : 'white',
-              color: activeTab === id ? '#E8645A' : '#9CA3AF',
-              borderBottom: activeTab === id ? '2px solid #E8645A' : '2px solid transparent',
+              background: activeTab === id ? 'var(--ds-active-bg)' : 'white',
+              color: activeTab === id ? 'var(--ds-action)' : 'var(--ds-muted)',
+              borderBottom: activeTab === id ? '2px solid var(--ds-action)' : '2px solid transparent',
             }}
           >
             <Icon className="w-5 h-5" />

@@ -82,7 +82,7 @@ export function StatementCheckPanel({ supplierId, invoices, payments, onOpenInvo
   const newRows = state.kind === 'stale' ? state.newRows : []
 
   return (
-    <div className="px-5 py-4 border-b space-y-3" style={{ borderColor: '#E2E4E9' }} dir="rtl">
+    <div className="px-5 py-4 border-b space-y-3" style={{ borderColor: 'var(--ds-border)' }} dir="rtl">
       <div className="flex flex-wrap items-center gap-2">
         <span className="rounded-lg font-bold" style={{ fontSize: '13px', padding: '5px 12px', ...view.style }}>{view.label}</span>
         {state.kind !== 'never' && (
@@ -106,7 +106,7 @@ export function StatementCheckPanel({ supplierId, invoices, payments, onOpenInvo
           <XCircle className="w-4 h-4" /> בדקתי · לא תואם
         </button>
       </div>
-      {err && <p style={{ fontSize: '12.5px', color: '#B91C1C' }}>{err}</p>}
+      {err && <p style={{ fontSize: '12.5px', color: 'var(--ds-st-error)' }}>{err}</p>}
       {newRows.length > 0 && (
         <div className="rounded-xl" style={{ border: '1px solid #FED7AA', background: '#FFFBF5' }}>
           <p className="px-3 py-2 font-bold" style={{ fontSize: '13px', color: '#9A3412' }}>

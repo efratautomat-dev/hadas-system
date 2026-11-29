@@ -61,7 +61,7 @@ export function RecordNotesThread(props: {
     <div className="flex flex-col gap-2" dir="rtl">
       {canAdd && (
         <div className="flex flex-col gap-2">
-          <label className="text-[13px] font-bold" style={{ color: '#6B6E73' }}>
+          <label className="text-[13px] font-bold" style={{ color: 'var(--ds-text-2)' }}>
             {addLabel ?? 'הערה נוספת'}
             <textarea
               value={draft}
@@ -69,7 +69,7 @@ export function RecordNotesThread(props: {
               onChange={e => setDraft(e.target.value)}
               rows={2}
               className="block w-full mt-1 rounded-lg border px-3 py-2 text-sm font-normal"
-              style={{ borderColor: '#D6D6DC', color: '#1F2125' }}
+              style={{ borderColor: '#D6D6DC', color: 'var(--ds-text)' }}
             />
           </label>
           <div className="flex items-center gap-3">
@@ -82,24 +82,24 @@ export function RecordNotesThread(props: {
             >
               {busy ? 'שומרת…' : 'הוספה'}
             </button>
-            {err && <span className="text-[13px]" style={{ color: '#B91C1C' }}>{err}</span>}
+            {err && <span className="text-[13px]" style={{ color: 'var(--ds-st-error)' }}>{err}</span>}
           </div>
         </div>
       )}
       {thread.map(n => (
-        <div key={n.id} className="rounded-lg px-3 py-2 text-sm" style={{ background: '#F8F8FA' }}>
-          <div className="text-[13px]" style={{ color: '#6B6E73' }}>{n.authorName} · {fmt(n.createdAt)}</div>
+        <div key={n.id} className="rounded-lg px-3 py-2 text-sm" style={{ background: 'var(--ds-bg)' }}>
+          <div className="text-[13px]" style={{ color: 'var(--ds-text-2)' }}>{n.authorName} · {fmt(n.createdAt)}</div>
           <div className="whitespace-pre-wrap">{n.body}</div>
         </div>
       ))}
       {legacy?.trim() && (
-        <div className="rounded-lg px-3 py-2 text-sm" style={{ background: '#F8F8FA' }}>
-          <div className="text-[13px]" style={{ color: '#6B6E73' }}>הערה על הרשומה</div>
+        <div className="rounded-lg px-3 py-2 text-sm" style={{ background: 'var(--ds-bg)' }}>
+          <div className="text-[13px]" style={{ color: 'var(--ds-text-2)' }}>הערה על הרשומה</div>
           <div className="whitespace-pre-wrap">{legacy}</div>
         </div>
       )}
       {!legacy?.trim() && thread.length === 0 && (
-        <div className="text-sm" style={{ color: '#6B6E73' }}>אין עדיין הערות</div>
+        <div className="text-sm" style={{ color: 'var(--ds-text-2)' }}>אין עדיין הערות</div>
       )}
     </div>
   )

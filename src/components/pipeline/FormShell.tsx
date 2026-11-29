@@ -22,7 +22,7 @@ export function FormShell({
 }) {
   if (inline) {
     return (
-      <div className="bg-white border" style={{ borderColor: '#E2E4E9', maxWidth, direction: 'rtl' }}>
+      <div className="bg-white border" style={{ borderColor: 'var(--ds-border)', maxWidth, direction: 'rtl' }}>
         {children}
       </div>
     )

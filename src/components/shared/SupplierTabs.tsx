@@ -41,7 +41,7 @@ export type RecordTab = 'invoices' | 'deliveries' | 'supplierOrders' | 'customer
 export interface ExtraTab { key: string; label: string; count?: number; alerts?: number }
 
 const MIN = 44
-const HAIR = '#EEEEF2'
+const HAIR = 'var(--ds-border)'
 const RETURN_STATE_TONE: Record<ReturnState, { background: string; color: string }> = {
   awaiting: { background: STATUS.blue.bg, color: STATUS.blue.fg },
   credited: { background: STATUS.green.bg, color: STATUS.green.fg },
@@ -125,14 +125,18 @@ function TabButton({ label, count, alerts, selected, onClick }: { label: string;
       className="inline-flex items-center gap-1.5 whitespace-nowrap"
       style={{
         background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit',
-        padding: '11px 14px', minHeight: MIN, marginBottom: '-2px',
-        fontSize: '14.5px', fontWeight: selected ? 800 : 600,
-        color: selected ? 'var(--brand-primary)' : '#4B5563',
-        borderBottom: `3px solid ${selected ? 'var(--brand-primary)' : 'transparent'}`,
+        padding: '11px 14px', minHeight: MIN, marginBottom: '-1px',
+        fontSize: '14.5px', fontWeight: selected ? 700 : 500,
+        color: selected ? 'var(--ds-action)' : 'var(--ds-text-2)',
+        borderBottom: `2px solid ${selected ? 'var(--ds-action)' : 'transparent'}`,
       }}
     >
       {label}
-      {count != null && <span style={{ fontSize: '13px', color: '#9CA3AF', fontWeight: 600 }}>{count}</span>}
+      {count != null && (
+        // v2 counter pill: action + white on the selected tab, quiet grey otherwise.
+        <span className="ds-pill" style={{ fontSize: '12px', fontWeight: 600, minWidth: 22, padding: '1px 7px', textAlign: 'center',
+          background: selected ? 'var(--ds-action)' : 'var(--ds-count-bg)', color: selected ? '#fff' : 'var(--ds-text-2)' }}>{count}</span>
+      )}
       {!!alerts && (
         <span className="rounded-full" style={{ background: STATUS.red.bg, color: STATUS.red.fg, fontSize: '13px', fontWeight: 800, padding: '1px 7px' }}>{alerts}</span>
       )}
@@ -185,11 +189,11 @@ function Row({ title, sub, badge, open, onToggle, children }: {
       >
         <div style={{ minWidth: 0, flex: 1 }}>
           <div className="font-bold text-gray-800" style={{ fontSize: '14px' }}>{title}</div>
-          {sub && <div style={{ fontSize: '13px', color: '#6B7280', marginTop: 2 }}>{sub}</div>}
+          {sub && <div style={{ fontSize: '13px', color: 'var(--ds-text-2)', marginTop: 2 }}>{sub}</div>}
         </div>
         <div className="flex items-center gap-2" style={{ flex: 'none' }}>
           {badge}
-          <ChevronDown className="w-4 h-4" style={{ color: '#9CA3AF', transform: open ? 'rotate(180deg)' : undefined }} />
+          <ChevronDown className="w-4 h-4" style={{ color: 'var(--ds-muted)', transform: open ? 'rotate(180deg)' : undefined }} />
         </div>
       </div>
       {open && <div style={{ padding: '4px 16px 16px', display: 'grid', gap: '12px' }}>{children}</div>}
@@ -200,7 +204,7 @@ function Row({ title, sub, badge, open, onToggle, children }: {
 function Notes(props: React.ComponentProps<typeof RecordNotesThread>) {
   return (
     <div>
-      <div className="text-[13px] font-bold" style={{ color: '#6B6E73', marginBottom: 6 }}>הערות</div>
+      <div className="text-[13px] font-bold" style={{ color: 'var(--ds-text-2)', marginBottom: 6 }}>הערות</div>
       <RecordNotesThread {...props} />
     </div>
   )
@@ -225,9 +229,9 @@ function Chips<K extends string>({ value, onChange, items }: { value: K; onChang
             className="rounded-full font-bold"
             style={{
               minHeight: MIN, padding: '0 16px', fontSize: '13.5px', cursor: 'pointer', fontFamily: 'inherit',
-              border: `1px solid ${on ? 'var(--brand-primary)' : '#E2E4E9'}`,
+              border: `1px solid ${on ? 'var(--brand-primary)' : 'var(--ds-border)'}`,
               background: on ? 'var(--brand-primary)' : 'white',
-              color: on ? 'white' : '#4B5563',
+              color: on ? 'white' : 'var(--ds-text-2)',
             }}
           >{label} · {n}</button>
         )
@@ -324,7 +328,7 @@ export default function SupplierTabs(p: SupplierTabsProps) {
 
   return (
     <div className="space-y-3" dir="rtl">
-      <div role="tablist" aria-label="אזורי הספק" className="flex flex-wrap" style={{ borderBottom: '2px solid #E2E4E9', gap: '2px' }}>
+      <div role="tablist" aria-label="אזורי הספק" className="flex flex-wrap" style={{ borderBottom: '2px solid var(--ds-border)', gap: '2px' }}>
         {(p.before ?? []).map(t => (
           <TabButton key={t.key} label={t.label} count={t.count} alerts={t.alerts} selected={tab === t.key} onClick={() => { onTab(t.key); setOpenKey(null) }} />
         ))}
@@ -419,7 +423,7 @@ export default function SupplierTabs(p: SupplierTabsProps) {
                   linked.length > 0 || n.linkedInvoiceId ? 'סגורה' : 'פתוחה',
                 ].filter(Boolean).join(' · ')}
               >
-                <div className="rounded-xl p-3 text-sm" style={{ background: '#F9FAFB', border: `1px solid ${HAIR}` }}>
+                <div className="rounded-xl p-3 text-sm" style={{ background: 'var(--ds-th-bg)', border: `1px solid ${HAIR}` }}>
                   {lines.length > 0
                     ? <ul className="list-disc pr-5 space-y-0.5" style={{ margin: 0 }}>{lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
                     : <span className="text-gray-400">לא נרשמו פריטים</span>}
@@ -463,7 +467,7 @@ export default function SupplierTabs(p: SupplierTabsProps) {
                 ].filter(Boolean).join(' · ')}
                 badge={isOnTheWay(o) && p.onArriveOrder
                   ? <LikeButton busy={arriving === o.id} onClick={() => arrive(o.id)} />
-                  : o.arrivedAt ? <span className="font-bold" style={{ fontSize: '13px', color: '#166534' }}>הגיעה {dayIso(o.arrivedAt)}</span> : undefined}
+                  : o.arrivedAt ? <span className="font-bold" style={{ fontSize: '13px', color: 'var(--ds-st-done)' }}>הגיעה {dayIso(o.arrivedAt)}</span> : undefined}
               >
                 <SupplierOrderBody
                   order={o}
@@ -532,7 +536,7 @@ export default function SupplierTabs(p: SupplierTabsProps) {
                 badge={<span className="rounded-lg font-bold" style={{ ...RETURN_STATE_TONE[r.state], fontSize: '13px', padding: '4px 8px' }}>{RETURN_STATE_LABEL[r.state]}</span>}
               >
                 {r.detail?.trim() && (
-                  <div className="rounded-xl p-3 text-sm whitespace-pre-wrap" style={{ background: '#F9FAFB', border: `1px solid ${HAIR}` }}>{r.detail}</div>
+                  <div className="rounded-xl p-3 text-sm whitespace-pre-wrap" style={{ background: 'var(--ds-th-bg)', border: `1px solid ${HAIR}` }}>{r.detail}</div>
                 )}
                 {(r.driveFileLink || (r.creditInvoiceId && invById.get(r.creditInvoiceId))) && (
                   <div className="flex gap-2 flex-wrap">
@@ -594,7 +598,7 @@ function SupplierOrderBody({ order: o, supplierId, arrived, hasGoods, riders, fo
     try { await fn() } catch (e) { setErr(e instanceof Error ? e.message : String(e)) } finally { setBusy(false) }
   }
   const input: React.CSSProperties = {
-    width: '100%', minHeight: MIN, border: '1px solid #DEDFE5', borderRadius: '10px',
+    width: '100%', minHeight: MIN, border: '1px solid var(--ds-border)', borderRadius: '10px',
     padding: '8px 12px', fontSize: '14px', fontFamily: 'inherit', background: 'white', marginTop: 4,
   }
 
@@ -602,7 +606,7 @@ function SupplierOrderBody({ order: o, supplierId, arrived, hasGoods, riders, fo
     <div ref={noteRef} className="rounded-xl" style={arrived
       ? { border: '2px solid var(--brand-primary)', background: 'var(--brand-active-bg)', padding: '10px 12px' }
       : undefined}>
-      <div className="font-bold" style={{ color: arrived ? 'var(--brand-primary)' : '#6B6E73', marginBottom: 6, fontSize: arrived ? '14px' : '12px' }}>
+      <div className="font-bold" style={{ color: arrived ? 'var(--brand-primary)' : 'var(--ds-text-2)', marginBottom: 6, fontSize: arrived ? '14px' : '12px' }}>
         {arrived ? 'מה חסר / הערה' : 'הערות'}
       </div>
       <RecordNotesThread supplierId={supplierId} recordType="order" recordId={o.id}
@@ -630,10 +634,10 @@ function SupplierOrderBody({ order: o, supplierId, arrived, hasGoods, riders, fo
       </div>
       {editing && (
         <div ref={formRef} className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
-          <label className="text-[13px] font-bold" style={{ color: '#6B6E73', gridColumn: '1 / -1' }}>מה הוזמן
+          <label className="text-[13px] font-bold" style={{ color: 'var(--ds-text-2)', gridColumn: '1 / -1' }}>מה הוזמן
             <textarea rows={2} value={desc} onChange={e => setDesc(e.target.value)} style={{ ...input, resize: 'vertical' }} />
           </label>
-          <label className="text-[13px] font-bold" style={{ color: '#6B6E73' }}>צפי הגעה
+          <label className="text-[13px] font-bold" style={{ color: 'var(--ds-text-2)' }}>צפי הגעה
             <input type="date" value={expected} onChange={e => setExpected(e.target.value)} style={input} />
           </label>
           <div className="flex items-end gap-2">
@@ -645,14 +649,14 @@ function SupplierOrderBody({ order: o, supplierId, arrived, hasGoods, riders, fo
           </div>
         </div>
       )}
-      {err && <p style={{ margin: 0, fontSize: '13px', color: '#DC2626' }}>{err}</p>}
+      {err && <p style={{ margin: 0, fontSize: '13px', color: 'var(--ds-st-error)' }}>{err}</p>}
       {!arrived && note}
       {confirmCancel && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.45)' }}
           onClick={e => { if (e.target === e.currentTarget) setConfirmCancel(false) }}>
           <div role="dialog" aria-modal="true" className="bg-white rounded-2xl shadow-2xl w-full text-right p-5 grid gap-4" style={{ maxWidth: 380 }} dir="rtl">
             <p className="font-bold text-gray-800" style={{ fontSize: '16px', margin: 0 }}>בטוח לבטל את ההזמנה?</p>
-            <p style={{ fontSize: '13.5px', color: '#6B7280', margin: 0 }}>{o.description || 'הזמנה'} · הוזמן {o.date}</p>
+            <p style={{ fontSize: '13.5px', color: 'var(--ds-text-2)', margin: 0 }}>{o.description || 'הזמנה'} · הוזמן {o.date}</p>
             <div className="flex gap-2">
               <ActionButton primary disabled={busy} onClick={() => { if (!busy) void run(async () => { await onCancel(); setConfirmCancel(false) }) }}>{busy ? 'מבטלת…' : 'כן, לבטל'}</ActionButton>
               <ActionButton onClick={() => setConfirmCancel(false)}>לא</ActionButton>

@@ -21,7 +21,7 @@ import { NewDot } from '../ui/NewDot'
 // dot until she opens it. "צריך לבחור" stays: several invoices fit and the
 // system will not choose for her.
 type Filter = 'all' | 'open' | 'ambiguous'
-const HAIRLINE = '#E2E4E9'
+const HAIRLINE = 'var(--ds-border)'
 
 export default function DeliveryNotesPage({ initialNoteId = null, onOpenInvoice, onCloseInitial, initialFilter = 'all', userEmail }: {
   initialNoteId?: string | null
@@ -102,7 +102,7 @@ export default function DeliveryNotesPage({ initialNoteId = null, onOpenInvoice,
   return (
     <div className="space-y-4" style={{ direction: 'rtl' }}>
       {!m.startDate && (
-        <div className="rounded-xl px-3 py-2 text-sm" style={{ background: '#FEF9C3', color: '#92400E' }}>
+        <div className="rounded-xl px-3 py-2 text-sm" style={{ background: 'var(--ds-tint-wait-2)', color: 'var(--ds-st-wait)' }}>
           לא נקבע תאריך תחילת מעקב התאמות (בהגדרות) — עד שייקבע, שום תעודה לא מקושרת אוטומטית.
         </div>
       )}
@@ -123,13 +123,13 @@ export default function DeliveryNotesPage({ initialNoteId = null, onOpenInvoice,
             <button key={k} type="button" onClick={() => setFilter(k)} className="text-sm rounded-full px-3 py-1.5"
               style={filter === k
                 ? { background: 'var(--brand-primary)', color: 'white', border: '1px solid var(--brand-primary)', minHeight: 44 }
-                : { background: 'white', color: '#374151', border: '1px solid #D1D5DB', minHeight: 44 }}>
+                : { background: 'white', color: 'var(--ds-text)', border: '1px solid var(--ds-border)', minHeight: 44 }}>
               {l} · {n}
             </button>
           ))}
         </div>
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="חיפוש לפי ספק או מספר תעודה..."
-          className="rounded-xl border px-3 py-2 text-sm bg-white flex-1" style={{ borderColor: '#D1D5DB', minWidth: 200, maxWidth: 320 }} />
+          className="rounded-xl border px-3 py-2 text-sm bg-white flex-1" style={{ borderColor: 'var(--ds-border)', minWidth: 200, maxWidth: 320 }} />
       </div>
 
       {narrow ? (
@@ -153,7 +153,7 @@ export default function DeliveryNotesPage({ initialNoteId = null, onOpenInvoice,
                   {o ? (o.description || o.date) : <span className="text-gray-400">בלי הזמנה</span>}
                 </div>
                 {n.notes && <div className="text-sm text-gray-600 mt-1">{n.notes}</div>}
-                <div className="mt-3 pt-3" style={{ borderTop: '1px solid #EEF0F3' }}>
+                <div className="mt-3 pt-3" style={{ borderTop: '1px solid var(--ds-row-line)' }}>
                   <NoteInvoiceCell note={n} m={m} onOpenInvoice={onOpenInvoice} compact />
                 </div>
               </div>
@@ -175,17 +175,17 @@ export default function DeliveryNotesPage({ initialNoteId = null, onOpenInvoice,
               const o = orderOf(n.id)
               return (
                 <tr key={n.id} className="cursor-pointer hover:bg-gray-50 align-top" onClick={() => setOpenId(n.id)}>
-                  <td className="px-3 py-3 font-bold" style={{ borderBottom: '1px solid #EEF0F3' }}>{seen.isNew(n.id) && <NewDot />}{n.supplierName}</td>
-                  <td className="px-3 py-3" style={{ borderBottom: '1px solid #EEF0F3' }}>
+                  <td className="px-3 py-3 font-bold" style={{ borderBottom: '1px solid var(--ds-row-line)' }}>{seen.isNew(n.id) && <NewDot />}{n.supplierName}</td>
+                  <td className="px-3 py-3" style={{ borderBottom: '1px solid var(--ds-row-line)' }}>
                     <span className="font-bold underline" style={{ color: 'var(--brand-primary)' }}>{n.noteNumber || 'ללא מספר'}</span>
                   </td>
-                  <td className="px-3 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid #EEF0F3' }}>{n.date}</td>
-                  <td className="px-3 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid #EEF0F3' }}>{intakeShort(n.intakeSource)}</td>
-                  <td className="px-3 py-3" style={{ borderBottom: '1px solid #EEF0F3' }}>{o ? (o.description || o.date) : <span className="text-gray-400">בלי הזמנה</span>}</td>
-                  <td className="px-3 py-3" style={{ borderBottom: '1px solid #EEF0F3', minWidth: 260 }}>
+                  <td className="px-3 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid var(--ds-row-line)' }}>{n.date}</td>
+                  <td className="px-3 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid var(--ds-row-line)' }}>{intakeShort(n.intakeSource)}</td>
+                  <td className="px-3 py-3" style={{ borderBottom: '1px solid var(--ds-row-line)' }}>{o ? (o.description || o.date) : <span className="text-gray-400">בלי הזמנה</span>}</td>
+                  <td className="px-3 py-3" style={{ borderBottom: '1px solid var(--ds-row-line)', minWidth: 260 }}>
                     <NoteInvoiceCell note={n} m={m} onOpenInvoice={onOpenInvoice} compact />
                   </td>
-                  <td className="px-3 py-3 text-gray-600" style={{ borderBottom: '1px solid #EEF0F3', maxWidth: 220 }}>{n.notes || '—'}</td>
+                  <td className="px-3 py-3 text-gray-600" style={{ borderBottom: '1px solid var(--ds-row-line)', maxWidth: 220 }}>{n.notes || '—'}</td>
                 </tr>
               )
             })}

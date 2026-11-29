@@ -53,21 +53,21 @@ const CATEGORIES = [
 ]
 
 const categoryColors: Record<string, { bg: string; color: string }> = {
-  'ספקים ביגוד':       { bg: '#EFF6FF', color: '#1D4ED8' },
+  'ספקים ביגוד':       { bg: 'var(--ds-tint-open)', color: 'var(--ds-st-open)' },
   'ספקים כיסויי ראש':  { bg: '#FDF4FF', color: '#9333EA' },
   'ספקים בגדי ים':     { bg: '#F0FDFA', color: '#0F766E' },
-  'ספקים שונות':       { bg: '#F3F4F6', color: '#4B5563' },
-  'הוצאות ניהול':      { bg: '#FFF7ED', color: '#C2410C' },
-  'הוצאות משרד':       { bg: '#FEF9C3', color: '#92400E' },
+  'ספקים שונות':       { bg: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)' },
+  'הוצאות ניהול':      { bg: '#FFF7ED', color: 'var(--ds-st-wait)' },
+  'הוצאות משרד':       { bg: 'var(--ds-tint-wait-2)', color: 'var(--ds-st-wait)' },
   'תשלומי מס הכנסה':   { bg: '#FFF1F2', color: '#BE123C' },
-  'משכורות':           { bg: '#F0FDF4', color: '#16A34A' },
-  'שונות':             { bg: '#F3F4F6', color: '#6B7280' },
+  'משכורות':           { bg: 'var(--ds-tint-done)', color: 'var(--ds-st-done)' },
+  'שונות':             { bg: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)' },
   // legacy mock categories
-  'מוצרי חלב':         { bg: '#EFF6FF', color: '#1D4ED8' },
-  'משקאות':            { bg: '#F0FDF4', color: '#16A34A' },
-  'מזון יבש':          { bg: '#FFF7ED', color: '#C2410C' },
+  'מוצרי חלב':         { bg: 'var(--ds-tint-open)', color: 'var(--ds-st-open)' },
+  'משקאות':            { bg: 'var(--ds-tint-done)', color: 'var(--ds-st-done)' },
+  'מזון יבש':          { bg: '#FFF7ED', color: 'var(--ds-st-wait)' },
   'ממתקים':            { bg: '#FDF4FF', color: '#9333EA' },
-  'שתייה חמה':         { bg: '#FEF3C7', color: '#92400E' },
+  'שתייה חמה':         { bg: 'var(--ds-tint-wait-2)', color: 'var(--ds-st-wait)' },
   'מאפים':             { bg: '#FFF1F2', color: '#BE123C' },
 }
 
@@ -118,7 +118,7 @@ function PartialPill() {
 }
 
 function CategoryChip({ category }: { category: string }) {
-  const c = categoryColors[category] ?? { bg: '#F3F4F6', color: '#6B7280' }
+  const c = categoryColors[category] ?? { bg: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)' }
   return (
     <span
       className="inline-block rounded-full font-medium truncate align-middle"
@@ -208,7 +208,7 @@ function SupplierFormCard({
 
       {/* Page title. No close button here — SupplierFormPage already carries the
           single "back to the list" affordance, and two of them read as clutter. */}
-      <h2 className="font-bold text-gray-800" style={{ fontSize: '22px' }}>{title}</h2>
+      <h2 style={{ fontSize: 'var(--ds-fs-page)', fontWeight: 700, color: 'var(--ds-text)', lineHeight: 1.25 }}>{title}</h2>
 
       <SectionCard title="פרטי זיהוי">
         <div className="space-y-4">
@@ -268,7 +268,7 @@ function SupplierFormCard({
               invoices shown as paid). Display-only — no invoice/payment data is changed. */}
           <label
             className="flex items-start gap-2.5 cursor-pointer text-right rounded-xl p-3.5"
-            style={{ fontSize: '14px', color: '#1F2937', background: '#F8F9FA' }}
+            style={{ fontSize: '14px', color: 'var(--ds-text)', background: 'var(--ds-th-bg)' }}
           >
             <input
               type="checkbox"
@@ -288,7 +288,7 @@ function SupplierFormCard({
               existing ones too (PartialReturnBulk). */}
           <label
             className="flex items-start gap-2.5 cursor-pointer text-right rounded-xl p-3.5"
-            style={{ fontSize: '14px', color: '#1F2937', background: '#F8F9FA' }}
+            style={{ fontSize: '14px', color: 'var(--ds-text)', background: 'var(--ds-th-bg)' }}
           >
             <input
               type="checkbox"
@@ -342,7 +342,7 @@ function SupplierFormPage({ children, onCancel }: { children: React.ReactNode; o
       <button
         onClick={onCancel}
         className="flex items-center gap-1.5 font-semibold transition-colors mb-5"
-        style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#6B7280', fontSize: '14px', padding: 0 }}
+        style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ds-text-2)', fontSize: '14px', padding: 0 }}
         onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.color = 'var(--brand-primary)')}
         onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.color = '#6B7280')}
       >
@@ -747,7 +747,7 @@ export default function Suppliers({
                     tabIndex={0}
                     onKeyDown={(e) => { if (e.key === 'Enter') openDetail(sup.id) }}
                     className="bg-white flex flex-col transition-all"
-                    style={{ border: '1px solid #EEEEF2', borderRadius: '16px', boxShadow: '0 1px 2px rgba(16,17,21,.04), 0 4px 16px rgba(16,17,21,.05)', position: 'relative', overflow: 'hidden', cursor: 'pointer' }}
+                    style={{ border: '1px solid var(--ds-border)', borderRadius: '16px', boxShadow: '0 1px 2px rgba(16,17,21,.04), 0 4px 16px rgba(16,17,21,.05)', position: 'relative', overflow: 'hidden', cursor: 'pointer' }}
                     onMouseEnter={(e) => { const el = e.currentTarget as HTMLElement; el.style.boxShadow = '0 2px 6px rgba(16,17,21,.06), 0 12px 28px rgba(16,17,21,.10)'; el.style.borderColor = '#E4E5EA' }}
                     onMouseLeave={(e) => { const el = e.currentTarget as HTMLElement; el.style.boxShadow = '0 1px 2px rgba(16,17,21,.04), 0 4px 16px rgba(16,17,21,.05)'; el.style.borderColor = '#EEEEF2' }}
                   >
@@ -771,7 +771,7 @@ export default function Suppliers({
                       </div>
                       {/* name + contact */}
                       <div className="text-right" style={{ minHeight: isTablet ? '52px' : '46px' }}>
-                        <h3 className="truncate flex items-center gap-1.5" style={{ color: '#12131A', fontSize: isTablet ? '20px' : '18px', fontWeight: 700, letterSpacing: '-0.01em' }}>
+                        <h3 className="truncate flex items-center gap-1.5" style={{ color: 'var(--ds-text)', fontSize: isTablet ? '20px' : '18px', fontWeight: 700, letterSpacing: '-0.01em' }}>
                           <span className="truncate">{sup.name}</span>
                           {/* Something is written about this supplier. The ICON only —
                               the text belongs in the panel, and a preview here would
@@ -788,10 +788,10 @@ export default function Suppliers({
                       {/* current balance, stamped with today's date */}
                       <div style={{ background: '#F7F7FA', borderRadius: '14px', padding: '14px 16px' }}>
                         <div className="flex items-center justify-between">
-                          <span style={{ fontSize: '11px', color: '#9CA3AF' }}>נכון ל־{today}</span>
-                          <span style={{ fontSize: '12px', color: '#9CA3AF', fontWeight: 500 }}>יתרה עדכנית</span>
+                          <span style={{ fontSize: '11px', color: 'var(--ds-muted)' }}>נכון ל־{today}</span>
+                          <span style={{ fontSize: '12px', color: 'var(--ds-muted)', fontWeight: 500 }}>יתרה עדכנית</span>
                         </div>
-                        <p className="text-right mt-1" style={{ fontSize: isTablet ? '26px' : '23px', fontWeight: 700, color: '#12131A', letterSpacing: '-0.02em' }}>
+                        <p className="text-right mt-1" style={{ fontSize: isTablet ? '26px' : '23px', fontWeight: 700, color: 'var(--ds-text)', letterSpacing: '-0.02em' }}>
                           {formatILS(Number(sup.balance) || 0)}
                         </p>
                       </div>
@@ -828,10 +828,10 @@ export default function Suppliers({
 
             /* ─────────── TABLE VIEW ─────────── */
             <div className="space-y-4">
-              <div className="bg-white overflow-x-auto" style={{ border: '1px solid #EEEEF2', borderRadius: '16px', boxShadow: '0 1px 2px rgba(16,17,21,.04), 0 4px 16px rgba(16,17,21,.05)' }}>
+              <div className="bg-white overflow-x-auto" style={{ border: '1px solid var(--ds-border)', borderRadius: '16px', boxShadow: '0 1px 2px rgba(16,17,21,.04), 0 4px 16px rgba(16,17,21,.05)' }}>
                 <div style={{ minWidth: '640px' }}>
                   {/* header */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '2fr 1.3fr 1.1fr 1fr 92px', gap: '12px', padding: '13px 20px', borderBottom: '1px solid #EEEEF2', background: '#FAFAFC' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '2fr 1.3fr 1.1fr 1fr 92px', gap: '12px', padding: '13px 20px', borderBottom: '1px solid var(--ds-border)', background: '#FAFAFC' }}>
                     {['ספק', 'קטגוריה', `יתרה · ${today}`, 'סטטוס', ''].map((h, i) => (
                       <span key={i} className="text-right" style={{ fontSize: '12px', fontWeight: 700, color: '#8A8D94', letterSpacing: '0.01em' }}>{h}</span>
                     ))}
@@ -849,12 +849,12 @@ export default function Suppliers({
                         tabIndex={0}
                         onKeyDown={(e) => { if (e.key === 'Enter') openDetail(sup.id) }}
                         className="items-center transition-colors"
-                        style={{ display: 'grid', gridTemplateColumns: '2fr 1.3fr 1.1fr 1fr 92px', gap: '12px', padding: '12px 20px', borderTop: idx === 0 ? 'none' : '1px solid #F1F2F4', cursor: 'pointer' }}
+                        style={{ display: 'grid', gridTemplateColumns: '2fr 1.3fr 1.1fr 1fr 92px', gap: '12px', padding: '12px 20px', borderTop: idx === 0 ? 'none' : '1px solid var(--ds-row-line)', cursor: 'pointer' }}
                         onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#FAFAFC')}
                         onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'transparent')}
                       >
                         <div className="min-w-0 text-right">
-                          <p className="truncate flex items-center gap-1.5" style={{ fontSize: '15px', fontWeight: 600, color: '#12131A' }}>
+                          <p className="truncate flex items-center gap-1.5" style={{ fontSize: '15px', fontWeight: 600, color: 'var(--ds-text)' }}>
                             <span className="truncate">{sup.name}</span>
                             {(notedSuppliers.has(sup.id) || (sup.notes ?? '').trim()) && (
                               <span title="יש הערות על הספק" style={{ display: 'flex', flexShrink: 0, color: 'var(--brand-primary)' }}>
@@ -866,7 +866,7 @@ export default function Suppliers({
                           {act && <ActivityLine act={act} supplierId={sup.id} compact />}
                         </div>
                         <div className="min-w-0 text-right"><CategoryChip category={sup.category} /></div>
-                        <div className="text-right" style={{ fontSize: '15px', fontWeight: 600, color: '#12131A' }}>{formatILS(Number(sup.balance) || 0)}</div>
+                        <div className="text-right" style={{ fontSize: '15px', fontWeight: 600, color: 'var(--ds-text)' }}>{formatILS(Number(sup.balance) || 0)}</div>
                         <div className="text-right flex flex-col items-end gap-1">
                           <StatusPill status={sup.status} />
                           {sup.paymentArrangement && <ArrangementPill />}
@@ -918,7 +918,7 @@ export default function Suppliers({
     <div className="space-y-5">
       {bulkModal}
       {error && (
-        <div className="rounded-xl p-3 text-sm text-right" style={{ background: '#FEF9C3', color: '#92400E' }}>
+        <div className="rounded-xl p-3 text-sm text-right" style={{ background: 'var(--ds-tint-wait-2)', color: 'var(--ds-st-wait)' }}>
           {error}
         </div>
       )}
@@ -960,7 +960,7 @@ export default function Suppliers({
         />
         <div
           className="flex items-center gap-2 flex-1 bg-white rounded-xl border px-4"
-          style={{ borderColor: '#EEEEF2', minHeight: '44px' }}
+          style={{ borderColor: 'var(--ds-border)', minHeight: '44px' }}
         >
           <Search className="w-4 h-4 text-gray-400 flex-shrink-0" />
           <input
@@ -974,7 +974,7 @@ export default function Suppliers({
         </div>
 
         {/* View toggle: cards ⇄ table (remembered per session) */}
-        <div className="flex items-center gap-1 bg-white rounded-xl border p-1 flex-shrink-0" style={{ borderColor: '#EEEEF2' }}>
+        <div className="flex items-center gap-1 bg-white rounded-xl border p-1 flex-shrink-0" style={{ borderColor: 'var(--ds-border)' }}>
           {([
             { key: 'cards', Icon: LayoutGrid, label: 'תצוגת כרטיסים' },
             { key: 'table', Icon: Table2,     label: 'תצוגת טבלה' },
@@ -991,7 +991,7 @@ export default function Suppliers({
                   width: isTablet ? '44px' : '38px',
                   height: isTablet ? '40px' : '34px',
                   background: on ? 'var(--brand-primary)' : 'transparent',
-                  color: on ? 'white' : '#9CA3AF',
+                  color: on ? 'white' : 'var(--ds-muted)',
                 }}
               >
                 <Icon className="w-4 h-4" />
@@ -1013,9 +1013,9 @@ export default function Suppliers({
           onClick={(e) => { if (e.target === e.currentTarget) setDupPrompt(null) }}
         >
           <div className="bg-white rounded-2xl shadow-2xl w-full" style={{ maxWidth: '460px', direction: 'rtl' }}>
-            <div className="flex items-center gap-2 border-b" style={{ padding: '16px 20px', borderColor: '#EEEEF2' }}>
-              <div className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ background: '#FEF9C3' }}>
-                <AlertTriangle className="w-5 h-5" style={{ color: '#A16207' }} />
+            <div className="flex items-center gap-2 border-b" style={{ padding: '16px 20px', borderColor: 'var(--ds-border)' }}>
+              <div className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ background: 'var(--ds-tint-wait-2)' }}>
+                <AlertTriangle className="w-5 h-5" style={{ color: 'var(--ds-st-wait)' }} />
               </div>
               <h3 className="font-bold text-gray-800" style={{ fontSize: '16px' }}>ספק דומה כבר קיים</h3>
               <button
@@ -1029,7 +1029,7 @@ export default function Suppliers({
             </div>
             <div style={{ padding: '18px 20px' }}>
               <p className="text-gray-600 text-right" style={{ fontSize: '14px' }}>נמצא ספק קיים עם שם או ח.פ דומה:</p>
-              <div className="rounded-xl text-right mt-3" style={{ background: '#FAFAFC', border: '1px solid #EEEEF2', padding: '12px 14px' }}>
+              <div className="rounded-xl text-right mt-3" style={{ background: 'var(--ds-th-bg)', border: '1px solid var(--ds-border)', padding: '12px 14px' }}>
                 <p className="font-bold text-gray-800" style={{ fontSize: '15px' }}>{dupPrompt.existing.name}</p>
                 <p className="text-gray-500 mt-0.5" style={{ fontSize: '13px' }}>
                   ח.פ: {dupPrompt.existing.hp?.trim() ? dupPrompt.existing.hp : 'לא הוזן'}
@@ -1039,7 +1039,7 @@ export default function Suppliers({
                 אפשר להשתמש בספק הקיים, או ליצור ספק חדש בכל זאת אם זה ספק אחר.
               </p>
             </div>
-            <div className="flex gap-2 border-t" style={{ padding: '14px 20px', borderColor: '#EEEEF2' }}>
+            <div className="flex gap-2 border-t" style={{ padding: '14px 20px', borderColor: 'var(--ds-border)' }}>
               <Button variant="primary" className="flex-1" onClick={useExisting}>השתמש בספק הקיים</Button>
               <Button variant="outline" className="flex-1" onClick={createAnyway}>צור ספק חדש בכל זאת</Button>
             </div>
@@ -1155,7 +1155,7 @@ function MergeSuppliersModal({
       <div className="rounded-xl text-right" style={{
         padding: '12px 14px',
         border: `1.5px solid ${on ? '#16A34A' : '#DC2626'}`,
-        background: on ? '#F0FDF4' : '#FEF2F2',
+        background: on ? 'var(--ds-tint-done)' : 'var(--ds-tint-error)',
       }}>
         <span className="inline-block rounded-md font-bold mb-1.5" style={{
           fontSize: '11px', padding: '2px 8px',
@@ -1177,7 +1177,7 @@ function MergeSuppliersModal({
     >
       <div className="bg-white rounded-2xl shadow-2xl w-full" style={{ maxWidth: '480px', direction: 'rtl' }}>
         {/* Header */}
-        <div className="flex items-center gap-2 border-b" style={{ padding: '16px 20px', borderColor: '#EEEEF2' }}>
+        <div className="flex items-center gap-2 border-b" style={{ padding: '16px 20px', borderColor: 'var(--ds-border)' }}>
           <div className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ background: '#EEF2FF' }}>
             <GitMerge className="w-5 h-5" style={{ color: '#4F46E5' }} />
           </div>
@@ -1198,7 +1198,7 @@ function MergeSuppliersModal({
                 <p className="text-gray-600 text-right mb-2" style={{ fontSize: '14px' }}>
                   בחרי את הספק למיזוג עם <span className="font-bold">"{start.name}"</span>:
                 </p>
-                <div className="flex items-center gap-2 bg-white rounded-xl border px-3 mb-2" style={{ borderColor: '#EEEEF2', minHeight: '40px' }}>
+                <div className="flex items-center gap-2 bg-white rounded-xl border px-3 mb-2" style={{ borderColor: 'var(--ds-border)', minHeight: '40px' }}>
                   <Search className="w-4 h-4 text-gray-400 flex-shrink-0" />
                   <input
                     type="text" value={search} onChange={(e) => setSearch(e.target.value)}
@@ -1207,14 +1207,14 @@ function MergeSuppliersModal({
                     style={{ fontSize: '15px' }}
                   />
                 </div>
-                <div className="rounded-xl border" style={{ borderColor: '#EEEEF2', maxHeight: '240px', overflowY: 'auto' }}>
+                <div className="rounded-xl border" style={{ borderColor: 'var(--ds-border)', maxHeight: '240px', overflowY: 'auto' }}>
                   {candidates.length === 0 ? (
                     <p className="text-gray-400 text-center" style={{ padding: '20px', fontSize: '14px' }}>לא נמצאו ספקים</p>
                   ) : candidates.map((s) => (
                     <button
                       key={s.id} onClick={() => chooseOther(s.id)}
                       className="w-full flex items-center justify-between text-right hover:bg-gray-50 border-b last:border-b-0"
-                      style={{ padding: '10px 14px', borderColor: '#F3F4F6', background: 'none', cursor: 'pointer' }}
+                      style={{ padding: '10px 14px', borderColor: 'var(--ds-row-line)', background: 'none', cursor: 'pointer' }}
                     >
                       <span className="font-medium text-gray-800" style={{ fontSize: '14px' }}>{s.name}</span>
                       <span className="text-gray-400" style={{ fontSize: '12px' }}>
@@ -1238,7 +1238,7 @@ function MergeSuppliersModal({
                   </Button>
                 </div>
                 <p className="text-gray-500 text-right mt-3" style={{ fontSize: '13px' }}>
-                  כל החשבוניות, התשלומים, ההחזרות והמסמכים של הכרטיס <span className="font-bold" style={{ color: '#DC2626' }}>שיימחק</span> יועברו לכרטיס <span className="font-bold" style={{ color: '#16A34A' }}>שנשמר</span>. הפעולה אינה הפיכה.
+                  כל החשבוניות, התשלומים, ההחזרות והמסמכים של הכרטיס <span className="font-bold" style={{ color: 'var(--ds-st-error)' }}>שיימחק</span> יועברו לכרטיס <span className="font-bold" style={{ color: 'var(--ds-st-done)' }}>שנשמר</span>. הפעולה אינה הפיכה.
                 </p>
                 <button
                   onClick={() => { if (busy) return; previewReq.current++; setOtherId(null); setKeepId(null); setSearch('') }}
@@ -1252,9 +1252,9 @@ function MergeSuppliersModal({
             /* Step 3 — preview counts + confirm */
             <>
               <p className="text-gray-600 text-right" style={{ fontSize: '14px' }}>
-                מיזוג <span className="font-bold" style={{ color: '#DC2626' }}>"{removed?.name}"</span> אל תוך <span className="font-bold" style={{ color: '#16A34A' }}>"{keep?.name}"</span>.
+                מיזוג <span className="font-bold" style={{ color: 'var(--ds-st-error)' }}>"{removed?.name}"</span> אל תוך <span className="font-bold" style={{ color: 'var(--ds-st-done)' }}>"{keep?.name}"</span>.
               </p>
-              <div className="rounded-xl text-right mt-3" style={{ background: '#FAFAFC', border: '1px solid #EEEEF2', padding: '12px 14px' }}>
+              <div className="rounded-xl text-right mt-3" style={{ background: 'var(--ds-th-bg)', border: '1px solid var(--ds-border)', padding: '12px 14px' }}>
                 {movedPairs.length === 0 ? (
                   <p className="text-gray-600" style={{ fontSize: '13px' }}>אין רשומות להעברה — הכרטיס יימחק בלבד.</p>
                 ) : (
@@ -1274,9 +1274,9 @@ function MergeSuppliersModal({
                 </p>
               </div>
               {preview.hpConflict && (
-                <label className="flex items-start gap-2 rounded-xl mt-3 cursor-pointer" style={{ background: '#FEF2F2', border: '1px solid #FECACA', padding: '10px 12px' }}>
+                <label className="flex items-start gap-2 rounded-xl mt-3 cursor-pointer" style={{ background: 'var(--ds-tint-error)', border: '1px solid var(--ds-tint-error-line)', padding: '10px 12px' }}>
                   <input type="checkbox" checked={ackConflict} onChange={(e) => setAckConflict(e.target.checked)} className="mt-0.5" />
-                  <span className="text-right" style={{ fontSize: '13px', color: '#991B1B' }}>
+                  <span className="text-right" style={{ fontSize: '13px', color: 'var(--ds-st-error)' }}>
                     <AlertTriangle className="w-4 h-4 inline-block ml-1" style={{ verticalAlign: '-2px' }} />
                     לשני הכרטיסים ח.פ שונה — ייתכן שאלה ספקים שונים. אני מאשרת שמדובר באותו ספק.
                   </span>
@@ -1286,14 +1286,14 @@ function MergeSuppliersModal({
           )}
 
           {err && (
-            <div className="rounded-xl text-right mt-3" style={{ background: '#FEF2F2', color: '#991B1B', padding: '10px 12px', fontSize: '13px' }}>
+            <div className="rounded-xl text-right mt-3" style={{ background: 'var(--ds-tint-error)', color: 'var(--ds-st-error)', padding: '10px 12px', fontSize: '13px' }}>
               {err}
             </div>
           )}
         </div>
 
         {/* Footer */}
-        <div className="flex gap-2 border-t" style={{ padding: '14px 20px', borderColor: '#EEEEF2' }}>
+        <div className="flex gap-2 border-t" style={{ padding: '14px 20px', borderColor: 'var(--ds-border)' }}>
           {!preview ? (
             <>
               <Button

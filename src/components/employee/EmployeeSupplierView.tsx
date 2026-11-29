@@ -80,7 +80,7 @@ function MetaModal({ title, Icon, rows, note, items, onClose }: MetaModalData & 
       onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
     >
       <div className="bg-white rounded-2xl shadow-2xl w-full" style={{ maxWidth: '520px', direction: 'rtl' }}>
-        <div className="flex items-center gap-2 border-b" style={{ padding: '14px 20px', borderColor: '#EEEEF2', background: '#FAFAFC' }}>
+        <div className="flex items-center gap-2 border-b" style={{ padding: '14px 20px', borderColor: 'var(--ds-border)', background: 'var(--ds-th-bg)' }}>
           <Icon className="w-4 h-4 text-gray-400" />
           <h2 className="font-bold text-gray-800" style={{ fontSize: '15px' }}>{title}</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600" style={{ background: 'none', border: 'none', cursor: 'pointer', marginInlineStart: 'auto' }} title="סגירה">
@@ -88,24 +88,24 @@ function MetaModal({ title, Icon, rows, note, items, onClose }: MetaModalData & 
           </button>
         </div>
         {rows.map(({ label, value }, i) => (
-          <div key={label} style={{ direction: 'ltr', display: 'flex', alignItems: 'center', gap: '12px', padding: '13px 20px', minHeight: '50px', borderTop: i > 0 ? '1px solid #EEEEF2' : undefined }}>
-            <span style={{ flex: 1, minWidth: 0, textAlign: 'left', direction: 'rtl', fontSize: '14px', color: '#1F2937', fontWeight: 500 }}>{value || '—'}</span>
-            <span style={{ width: '110px', textAlign: 'right', direction: 'rtl', fontSize: '13px', color: '#9CA3AF' }}>{label}</span>
+          <div key={label} style={{ direction: 'ltr', display: 'flex', alignItems: 'center', gap: '12px', padding: '13px 20px', minHeight: '50px', borderTop: i > 0 ? '1px solid var(--ds-border)' : undefined }}>
+            <span style={{ flex: 1, minWidth: 0, textAlign: 'left', direction: 'rtl', fontSize: '14px', color: 'var(--ds-text)', fontWeight: 500 }}>{value || '—'}</span>
+            <span style={{ width: '110px', textAlign: 'right', direction: 'rtl', fontSize: '13px', color: 'var(--ds-muted)' }}>{label}</span>
           </div>
         ))}
         {note?.trim() && (
-          <div style={{ padding: '13px 20px', borderTop: '1px solid #EEEEF2' }}>
+          <div style={{ padding: '13px 20px', borderTop: '1px solid var(--ds-border)' }}>
             <p className="text-right text-gray-400" style={{ fontSize: '13px', marginBottom: '4px' }}>הערות</p>
-            <p className="text-right" style={{ fontSize: '14px', color: '#1F2937', whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>{note}</p>
+            <p className="text-right" style={{ fontSize: '14px', color: 'var(--ds-text)', whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>{note}</p>
           </div>
         )}
         {items?.trim() && (
-          <div style={{ padding: '13px 20px', borderTop: '1px solid #EEEEF2' }}>
+          <div style={{ padding: '13px 20px', borderTop: '1px solid var(--ds-border)' }}>
             <p className="text-right text-gray-400 flex items-center gap-1.5 justify-end" style={{ fontSize: '13px', marginBottom: '6px' }}>
               פירוט פריטים <List className="w-3.5 h-3.5" />
             </p>
             {items.split('\n').filter((l) => l.trim()).map((line, i) => (
-              <div key={i} className="text-right" style={{ padding: '6px 0', borderTop: i > 0 ? '1px solid #F1F2F4' : undefined, fontSize: '14px', color: '#1F2937' }}>{line.trim()}</div>
+              <div key={i} className="text-right" style={{ padding: '6px 0', borderTop: i > 0 ? '1px solid var(--ds-row-line)' : undefined, fontSize: '14px', color: 'var(--ds-text)' }}>{line.trim()}</div>
             ))}
           </div>
         )}
@@ -130,8 +130,8 @@ function ReceiptFormModal({ form, setForm, supplierName, employees, onSave, onCl
   onClose: () => void
 }) {
   const valid = form.items.trim().length > 0
-  const labelStyle: React.CSSProperties = { display: 'block', fontSize: '13px', color: '#6B7280', marginBottom: '5px', fontWeight: 500 }
-  const inputStyle: React.CSSProperties = { width: '100%', border: '1px solid #DEDFE5', borderRadius: '10px', padding: '10px 12px', fontSize: '14px', direction: 'rtl', outline: 'none', background: 'white' }
+  const labelStyle: React.CSSProperties = { display: 'block', fontSize: '13px', color: 'var(--ds-text-2)', marginBottom: '5px', fontWeight: 500 }
+  const inputStyle: React.CSSProperties = { width: '100%', border: '1px solid var(--ds-border)', borderRadius: '10px', padding: '10px 12px', fontSize: '14px', direction: 'rtl', outline: 'none', background: 'white' }
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center"
@@ -139,7 +139,7 @@ function ReceiptFormModal({ form, setForm, supplierName, employees, onSave, onCl
       onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
     >
       <div className="bg-white rounded-2xl shadow-2xl w-full" style={{ maxWidth: '520px', direction: 'rtl' }}>
-        <div className="flex items-center gap-2 border-b" style={{ padding: '14px 20px', borderColor: '#EEEEF2', background: '#FAFAFC' }}>
+        <div className="flex items-center gap-2 border-b" style={{ padding: '14px 20px', borderColor: 'var(--ds-border)', background: 'var(--ds-th-bg)' }}>
           <Truck className="w-4 h-4 text-gray-400" />
           <h2 className="font-bold text-gray-800" style={{ fontSize: '15px' }}>קליטת סחורה ידנית</h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600" style={{ background: 'none', border: 'none', cursor: 'pointer', marginInlineStart: 'auto' }} title="סגירה">
@@ -147,8 +147,8 @@ function ReceiptFormModal({ form, setForm, supplierName, employees, onSave, onCl
           </button>
         </div>
         <div style={{ padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div className="text-right" style={{ fontSize: '14px', color: '#1F2937' }}>
-            <span style={{ color: '#9CA3AF', fontSize: '13px' }}>ספק: </span>{supplierName}
+          <div className="text-right" style={{ fontSize: '14px', color: 'var(--ds-text)' }}>
+            <span style={{ color: 'var(--ds-muted)', fontSize: '13px' }}>ספק: </span>{supplierName}
           </div>
           <div>
             <label style={labelStyle}>מי קלט/ה</label>
@@ -173,8 +173,8 @@ function ReceiptFormModal({ form, setForm, supplierName, employees, onSave, onCl
             <textarea value={form.items} onChange={(e) => setForm({ ...form, items: e.target.value })} placeholder={'שם פריט וכמות בכל שורה'} rows={5} style={{ ...inputStyle, resize: 'vertical', lineHeight: 1.5 }} />
           </div>
         </div>
-        <div className="flex items-center justify-end gap-2 border-t" style={{ padding: '14px 20px', borderColor: '#EEEEF2' }}>
-          <button onClick={onClose} style={{ padding: '10px 18px', borderRadius: '10px', border: '1.5px solid #DEDFE5', background: 'white', color: '#6B7280', fontSize: '14px', fontWeight: 500, cursor: 'pointer' }}>ביטול</button>
+        <div className="flex items-center justify-end gap-2 border-t" style={{ padding: '14px 20px', borderColor: 'var(--ds-border)' }}>
+          <button onClick={onClose} style={{ padding: '10px 18px', borderRadius: '10px', border: '1.5px solid var(--ds-border)', background: 'white', color: 'var(--ds-text-2)', fontSize: '14px', fontWeight: 500, cursor: 'pointer' }}>ביטול</button>
           <button
             onClick={onSave}
             disabled={!valid}
@@ -367,7 +367,7 @@ export default function EmployeeSupplierView({ supplier, tab, onTab, openKey, or
       {flash}
       {/* Supplier name */}
       <div className="text-right">
-        <h1 className="font-black text-gray-800" style={{ fontSize: '22px' }}>{supplier.name}</h1>
+        <h1 style={{ fontSize: 'var(--ds-fs-page)', fontWeight: 700, color: 'var(--ds-text)', lineHeight: 1.25 }}>{supplier.name}</h1>
         <p className="text-gray-500 mt-0.5" style={{ fontSize: '13px' }}>
           {[supplier.contact, supplier.phone].filter(Boolean).join(' · ')}
         </p>

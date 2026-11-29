@@ -157,7 +157,7 @@ export default function GoodsIntake({
     <button
       onClick={() => setMode('choose')}
       className="inline-flex items-center gap-1"
-      style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#6B6E73', fontSize: '13px', fontWeight: 600, fontFamily: 'inherit', padding: 0 }}
+      style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ds-text-2)', fontSize: '13px', fontWeight: 600, fontFamily: 'inherit', padding: 0 }}
     ><ChevronRight className="w-4 h-4" />חזרה לבחירה</button>
   )
 
@@ -173,7 +173,7 @@ export default function GoodsIntake({
       />
     )}
     <FormShell onClose={onClose} inline={inline} maxWidth={mode === 'photo' ? '680px' : '560px'}>
-        <div className="flex items-center justify-between px-5 py-3 border-b" style={{ borderColor: '#EEEEF2' }}>
+        <div className="flex items-center justify-between px-5 py-3 border-b" style={{ borderColor: 'var(--ds-border)' }}>
           <span className="font-bold text-gray-800 inline-flex items-center gap-2" style={{ fontSize: '15px' }}>
             <PackageCheck className="w-4 h-4" style={{ color: 'var(--brand-primary)' }} />
             {adoptNoteId
@@ -185,7 +185,7 @@ export default function GoodsIntake({
           {!(adoptNoteId && inline) && (
             <button
               onClick={onClose}
-              style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9CA3AF' }}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ds-muted)' }}
               title="סגירה" aria-label="סגירה"
             ><X className="w-5 h-5" /></button>
           )}
@@ -194,14 +194,14 @@ export default function GoodsIntake({
         {/* Said once, under the header, so it is seen whichever door is open. */}
         {err && (
           <p style={{
-            margin: 0, padding: '9px 20px', background: '#FFF0EF', color: '#B23B3B',
+            margin: 0, padding: '9px 20px', background: 'var(--ds-active-bg)', color: '#B23B3B',
             fontSize: '13px', borderBottom: '1px solid #F6D9D6',
           }}>{err}</p>
         )}
 
         {mode === 'choose' && (
           <div className="px-5 py-4 grid gap-3">
-            <p style={{ fontSize: '13px', color: '#9CA3AF', margin: 0 }}>
+            <p style={{ fontSize: '13px', color: 'var(--ds-muted)', margin: 0 }}>
               {adoptNoteId
                 ? 'רשמי מה הגיע — זה נכנס לשורה הזו, ולא נפתחת שורה שנייה.'
                 : 'שתי הדרכים מייצרות את אותה שורה, שממתינה לחשבונית. בחרי מה שנוח עכשיו.'}
@@ -214,14 +214,14 @@ export default function GoodsIntake({
             <button
               onClick={() => setMode('photo')}
               className="flex items-start gap-3 text-right"
-              style={{ border: '1px solid #E2E4E9', background: 'white', padding: '15px', cursor: 'pointer', font: 'inherit' }}
+              style={{ border: '1px solid var(--ds-border)', background: 'white', padding: '15px', cursor: 'pointer', font: 'inherit' }}
             >
               <Camera className="w-5 h-5" style={{ color: 'var(--brand-primary)', flex: 'none', marginTop: 2 }} />
               <span>
                 <b style={{ fontSize: '13.5px', display: 'block' }}>
                   {adoptNoteId ? 'צילום תעודת המשלוח' : 'צילום'}
                 </b>
-                <span style={{ fontSize: '13px', color: '#9CA3AF' }}>
+                <span style={{ fontSize: '13px', color: 'var(--ds-muted)' }}>
                   {adoptNoteId
                     ? 'תעודת המשלוח שהגיעה עם הסחורה — נצמדת לשורה הזו.'
                     : 'תעודה של הספק, או דף פריטים בכתב יד.'}
@@ -237,24 +237,24 @@ export default function GoodsIntake({
               <button
                 onClick={() => setMode('sheet')}
                 className="flex items-start gap-3 text-right"
-                style={{ border: '1px solid #E2E4E9', background: 'white', padding: '15px', cursor: 'pointer', font: 'inherit' }}
+                style={{ border: '1px solid var(--ds-border)', background: 'white', padding: '15px', cursor: 'pointer', font: 'inherit' }}
               >
                 <FileSignature className="w-5 h-5" style={{ color: 'var(--brand-primary)', flex: 'none', marginTop: 2 }} />
                 <span>
                   <b style={{ fontSize: '13.5px', display: 'block' }}>דף בכתב יד</b>
-                  <span style={{ fontSize: '13px', color: '#9CA3AF' }}>טופס הפריטים והכמויות שממלאים ליד המשטח.</span>
+                  <span style={{ fontSize: '13px', color: 'var(--ds-muted)' }}>טופס הפריטים והכמויות שממלאים ליד המשטח.</span>
                 </span>
               </button>
             )}
             <button
               onClick={() => setMode('manual')}
               className="flex items-start gap-3 text-right"
-              style={{ border: '1px solid #E2E4E9', background: 'white', padding: '15px', cursor: 'pointer', font: 'inherit' }}
+              style={{ border: '1px solid var(--ds-border)', background: 'white', padding: '15px', cursor: 'pointer', font: 'inherit' }}
             >
               <Keyboard className="w-5 h-5" style={{ color: 'var(--brand-primary)', flex: 'none', marginTop: 2 }} />
               <span>
                 <b style={{ fontSize: '13.5px', display: 'block' }}>הקלדה</b>
-                <span style={{ fontSize: '13px', color: '#9CA3AF' }}>פריטים וכמויות, שורה לכל פריט. כשאין תעודה בכלל.</span>
+                <span style={{ fontSize: '13px', color: 'var(--ds-muted)' }}>פריטים וכמויות, שורה לכל פריט. כשאין תעודה בכלל.</span>
               </span>
             </button>
           </div>
@@ -276,7 +276,7 @@ export default function GoodsIntake({
         {mode === 'sheet' && !sheetSupplier && (
           <div className="px-5 py-4 grid gap-3">
             {back}
-            <p style={{ fontSize: '13px', color: '#6B6E73', margin: 0 }}>
+            <p style={{ fontSize: '13px', color: 'var(--ds-text-2)', margin: 0 }}>
               הדף נושא פריטים וכמויות בלבד — <b>הספק לא כתוב עליו</b>. בחרי אותו כאן
               והוא יירשם על התעודה.
             </p>
@@ -330,10 +330,10 @@ export default function GoodsIntake({
                   <FieldLabel>ספק</FieldLabel>
                   <div
                     className="flex items-center justify-between"
-                    style={{ background: '#F3F4F6', border: '1px solid #E2E4E9', padding: '10px 14px', fontSize: '13.5px', color: '#4B5563' }}
+                    style={{ background: 'var(--ds-tag-bg)', border: '1px solid var(--ds-border)', padding: '10px 14px', fontSize: '13.5px', color: 'var(--ds-text-2)' }}
                   >
                     <span style={{ fontWeight: 700 }}>{lockedSupplier.name}</span>
-                    <small style={{ fontSize: '13px', color: '#9CA3AF', fontWeight: 700 }}>מכרטיס הספק</small>
+                    <small style={{ fontSize: '13px', color: 'var(--ds-muted)', fontWeight: 700 }}>מכרטיס הספק</small>
                   </div>
                 </div>
               ) : (
@@ -370,7 +370,7 @@ export default function GoodsIntake({
               <div>
                 <FieldLabel required>מה התקבל</FieldLabel>
                 <LineItemsEditor lines={lines} onChange={setLines} isoDate={isoDate} allowPriceEntry />
-                <p style={{ margin: '5px 2px 0', fontSize: '13px', color: '#9CA3AF' }}>
+                <p style={{ margin: '5px 2px 0', fontSize: '13px', color: 'var(--ds-muted)' }}>
                   {/* The price is optional and never reaches the ledger — it is
                       what the approval screen compares the invoice against. */}
                   {typed
@@ -395,7 +395,7 @@ export default function GoodsIntake({
                   console says nothing, and the reasonable conclusion is that the
                   system is broken. It cost a live testing session to learn that. */}
               {!ready && !busy && (
-                <span style={{ fontSize: '13px', color: '#B45309', fontWeight: 600 }}>
+                <span style={{ fontSize: '13px', color: 'var(--ds-st-wait)', fontWeight: 600 }}>
                   {!supplierId ? 'עוד לא נבחר ספק' : 'עוד לא נרשם אף פריט'}
                 </span>
               )}

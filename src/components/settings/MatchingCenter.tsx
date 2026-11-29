@@ -30,7 +30,7 @@ import type { Payment } from '../../hooks/usePayments'
 // same functions the job itself runs on, so the list and the job cannot disagree.
 
 const isoDay = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : iso || '—')
-const HAIRLINE = '#E2E4E9'
+const HAIRLINE = 'var(--ds-border)'
 const count = (n: number | undefined, one: string, many: string) => (n === 1 ? one : `${n ?? 0} ${many}`)
 
 const REASON_LABEL: Record<OpenReasonKind, string> = {
@@ -50,17 +50,17 @@ const REASON_LABEL: Record<OpenReasonKind, string> = {
 // Tone per reason: a decision of hers (amber), waiting for a document (grey), fine (green).
 const REASON_TONE: Record<OpenReasonKind, { bg: string; fg: string }> = {
   will_close: STATUS.green,
-  no_amount: { bg: '#F3F4F6', fg: '#4B5563' },
-  zero: { bg: '#F3F4F6', fg: '#4B5563' },
-  combined: { bg: '#FEF3C7', fg: '#92400E' },
-  partial: { bg: '#FEF3C7', fg: '#92400E' },
-  far: { bg: '#FEF3C7', fg: '#92400E' },
-  several: { bg: '#FEF3C7', fg: '#92400E' },
-  rival: { bg: '#FEF3C7', fg: '#92400E' },
+  no_amount: { bg: 'var(--ds-tag-bg)', fg: '#4B5563' },
+  zero: { bg: 'var(--ds-tag-bg)', fg: '#4B5563' },
+  combined: { bg: 'var(--ds-tint-wait-2)', fg: '#92400E' },
+  partial: { bg: 'var(--ds-tint-wait-2)', fg: '#92400E' },
+  far: { bg: 'var(--ds-tint-wait-2)', fg: '#92400E' },
+  several: { bg: 'var(--ds-tint-wait-2)', fg: '#92400E' },
+  rival: { bg: 'var(--ds-tint-wait-2)', fg: '#92400E' },
   rejected: { bg: '#EDE9FE', fg: '#5B21B6' },
-  no_supplier: { bg: '#FEE2E2', fg: '#991B1B' },
-  bad_date: { bg: '#FEE2E2', fg: '#991B1B' },
-  recurring: { bg: '#FEF3C7', fg: '#92400E' },
+  no_supplier: { bg: 'var(--ds-tint-error-2)', fg: '#991B1B' },
+  bad_date: { bg: 'var(--ds-tint-error-2)', fg: '#991B1B' },
+  recurring: { bg: 'var(--ds-tint-wait-2)', fg: '#92400E' },
 }
 
 /** The next Sunday 06:00 — today if the job has not run yet today. */
@@ -206,7 +206,7 @@ export default function MatchingCenter({ onNavigate, initialTab, onTabChange }: 
             </p>
           </div>
         </div>
-        {toggleErr && <p className="text-sm mt-2" style={{ color: '#B91C1C' }}>{toggleErr}</p>}
+        {toggleErr && <p className="text-sm mt-2" style={{ color: 'var(--ds-st-error)' }}>{toggleErr}</p>}
         <div className="flex items-center gap-3 flex-wrap mt-3">
           <div className="text-sm text-gray-700" style={{ lineHeight: 1.7 }}>
             {job.lastRun
@@ -219,12 +219,12 @@ export default function MatchingCenter({ onNavigate, initialTab, onTabChange }: 
             {run.busy ? 'מריצה…' : 'הרץ עכשיו'}
           </Button>
         </div>
-        {run.msg && <p className="text-sm mt-2" role="status" style={{ color: '#374151' }}>{run.msg}</p>}
+        {run.msg && <p className="text-sm mt-2" role="status" style={{ color: 'var(--ds-text)' }}>{run.msg}</p>}
       </SectionCard>
 
       <SectionCard title="מה נשאר פתוח, ולמה">
         {!startDate ? (
-          <p className="text-sm rounded-xl px-3 py-2" style={{ background: '#FEF9C3', color: '#92400E' }}>
+          <p className="text-sm rounded-xl px-3 py-2" style={{ background: 'var(--ds-tint-wait-2)', color: 'var(--ds-st-wait)' }}>
             לא נקבע תאריך תחילת מעקב התאמות (למעלה) — עד שייקבע, שום דבר לא נסגר ואין כאן מה להציג.
           </p>
         ) : (<>
@@ -239,7 +239,7 @@ export default function MatchingCenter({ onNavigate, initialTab, onTabChange }: 
               <button key={k} type="button" role="tab" aria-selected={tab === k}
                 onClick={() => { setTab(k); setReasonFilter(null) }}
                 className="rounded-xl text-sm font-semibold"
-                style={{ minHeight: 44, padding: '0 14px', border: `1.5px solid ${tab === k ? 'var(--brand-primary)' : HAIRLINE}`, background: tab === k ? 'var(--brand-active-bg)' : 'white', color: tab === k ? 'var(--brand-primary)' : '#374151', cursor: 'pointer', fontFamily: 'inherit' }}>
+                style={{ minHeight: 44, padding: '0 14px', border: `1.5px solid ${tab === k ? 'var(--brand-primary)' : HAIRLINE}`, background: tab === k ? 'var(--brand-active-bg)' : 'white', color: tab === k ? 'var(--brand-primary)' : 'var(--ds-text)', cursor: 'pointer', fontFamily: 'inherit' }}>
                 {label} ({items[k].length})
               </button>
             ))}
@@ -265,7 +265,7 @@ export default function MatchingCenter({ onNavigate, initialTab, onTabChange }: 
                 const tone = REASON_TONE[it.reason.kind]
                 const rel = it.reason.related.map(relatedLabel).filter(Boolean).slice(0, 4)
                 return (
-                  <div key={it.id} data-testid="open-item" className="flex flex-wrap items-start gap-x-3 gap-y-1.5 border-b last:border-b-0" style={{ padding: '12px 14px', borderColor: '#F1F2F4' }}>
+                  <div key={it.id} data-testid="open-item" className="flex flex-wrap items-start gap-x-3 gap-y-1.5 border-b last:border-b-0" style={{ padding: '12px 14px', borderColor: 'var(--ds-row-line)' }}>
                     <div style={{ flex: '1 1 220px', minWidth: 0 }}>
                       <div className="text-sm font-bold text-gray-800">{it.title} · {fmtILS(it.amount)}</div>
                       <div className="text-xs text-gray-500">{[it.sub, isoDay(it.date)].filter(Boolean).join(' · ')}</div>

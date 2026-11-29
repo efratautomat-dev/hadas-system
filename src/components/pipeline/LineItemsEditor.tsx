@@ -49,21 +49,21 @@ export default function LineItemsEditor({
   const footer = (
     <>
         {amounts && (
-          <div style={{ borderTop: '1px solid #E2E4E9', background: '#FAFAFC', padding: '8px 11px' }}>
+          <div style={{ borderTop: '1px solid var(--ds-border)', background: '#FAFAFC', padding: '8px 11px' }}>
             {/* All three, and in this order: the column she filled, what the state
                 adds, and what the delivery is actually worth. A single number
                 labelled "total" is the ambiguity this whole change is about. */}
-            <div className="flex items-center justify-between" style={{ fontSize: '13px', color: '#6B6E73' }}>
+            <div className="flex items-center justify-between" style={{ fontSize: '13px', color: 'var(--ds-text-2)' }}>
               <span>סה"כ לפני מע"מ</span>
               <span style={{ fontVariantNumeric: 'tabular-nums' }}>₪{amounts.net.toLocaleString('he-IL')}</span>
             </div>
-            <div className="flex items-center justify-between" style={{ fontSize: '13px', color: '#6B6E73', marginTop: '2px' }}>
+            <div className="flex items-center justify-between" style={{ fontSize: '13px', color: 'var(--ds-text-2)', marginTop: '2px' }}>
               <span>מע"מ {vatPercentFor(isoDate)}%</span>
               <span style={{ fontVariantNumeric: 'tabular-nums' }}>₪{amounts.vat.toLocaleString('he-IL')}</span>
             </div>
             <div
               className="flex items-center justify-between"
-              style={{ fontSize: '13px', fontWeight: 800, marginTop: '4px', paddingTop: '4px', borderTop: '1px solid #E9E9EE' }}
+              style={{ fontSize: '13px', fontWeight: 800, marginTop: '4px', paddingTop: '4px', borderTop: '1px solid var(--ds-border)' }}
             >
               <span>סה"כ כולל מע"מ</span>
               <span style={{ fontVariantNumeric: 'tabular-nums' }}>₪{amounts.gross.toLocaleString('he-IL')}</span>
@@ -85,12 +85,12 @@ export default function LineItemsEditor({
   // cannot label a field that is no longer under it.
   const stacked = !useIsWide(640)
   if (stacked) {
-    const LABEL: React.CSSProperties = { display: 'grid', gap: '3px', fontSize: '13px', fontWeight: 700, color: '#6B6E73', minWidth: 0 }
-    const BOX: React.CSSProperties = { ...CELL, border: '1px solid #E2E4E9', borderRadius: '8px', minHeight: '44px', background: 'white' }
+    const LABEL: React.CSSProperties = { display: 'grid', gap: '3px', fontSize: '13px', fontWeight: 700, color: 'var(--ds-text-2)', minWidth: 0 }
+    const BOX: React.CSSProperties = { ...CELL, border: '1px solid var(--ds-border)', borderRadius: '8px', minHeight: '44px', background: 'white' }
     return (
       <div className="grid" style={{ gap: '10px' }}>
         {lines.map((l, i) => (
-          <div key={l.key} className="border" style={{ borderColor: '#E2E4E9', borderRadius: '10px', padding: '10px', display: 'grid', gap: '8px', background: l.uncertain ? '#FFFBEB' : '#FAFAFC' }}>
+          <div key={l.key} className="border" style={{ borderColor: 'var(--ds-border)', borderRadius: '10px', padding: '10px', display: 'grid', gap: '8px', background: l.uncertain ? 'var(--ds-tint-wait)' : 'var(--ds-th-bg)' }}>
             <div className="flex items-end" style={{ gap: '8px' }}>
               <label style={{ ...LABEL, flex: 1 }}>פריט
                 <input value={l.item} onChange={e => set(i, { item: e.target.value })} style={BOX} />
@@ -98,7 +98,7 @@ export default function LineItemsEditor({
               <button
                 onClick={() => onChange(lines.filter((_, j) => j !== i))}
                 aria-label="מחיקת שורה"
-                style={{ background: 'none', border: '1px solid #E2E4E9', borderRadius: '8px', cursor: 'pointer', color: '#9CA3AF', width: 44, height: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}
+                style={{ background: 'none', border: '1px solid var(--ds-border)', borderRadius: '8px', cursor: 'pointer', color: 'var(--ds-muted)', width: 44, height: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}
               ><Trash2 className="w-4 h-4" /></button>
             </div>
             <div className="grid" style={{ gridTemplateColumns: priceInput ? '1fr 1fr 1fr' : '1fr 1fr', gap: '8px' }}>
@@ -115,7 +115,7 @@ export default function LineItemsEditor({
               )}
             </div>
             {!hidePrices && rowTotal(l) !== null && (
-              <span style={{ fontSize: '13px', color: '#6B6E73', fontVariantNumeric: 'tabular-nums' }}>סה״כ לשורה: ₪{rowTotal(l)!.toLocaleString('he-IL')}</span>
+              <span style={{ fontSize: '13px', color: 'var(--ds-text-2)', fontVariantNumeric: 'tabular-nums' }}>סה״כ לשורה: ₪{rowTotal(l)!.toLocaleString('he-IL')}</span>
             )}
           </div>
         ))}
@@ -125,24 +125,24 @@ export default function LineItemsEditor({
   }
 
   return (
-    <div className="border" style={{ borderColor: '#E2E4E9' }}>
+    <div className="border" style={{ borderColor: 'var(--ds-border)' }}>
       <div
         className="grid"
-        style={{ gridTemplateColumns: cols, background: '#F8F8FA', borderBottom: '1px solid #E2E4E9', fontSize: '13px', fontWeight: 800, color: '#6B6E73' }}
+        style={{ gridTemplateColumns: cols, background: 'var(--ds-bg)', borderBottom: '1px solid var(--ds-border)', fontSize: '13px', fontWeight: 800, color: 'var(--ds-text-2)' }}
       >
         <span style={{ padding: '7px 11px' }}>פריט</span>
         {/* Optional, and said so: most deliveries carry no model number, and a
             column that looks required is a column people put a dash in. */}
-        <span style={{ padding: '7px 11px' }}>דגם / מק״ט<span style={{ fontWeight: 600, color: '#9CA3AF' }}> (לא חובה)</span></span>
+        <span style={{ padding: '7px 11px' }}>דגם / מק״ט<span style={{ fontWeight: 600, color: 'var(--ds-muted)' }}> (לא חובה)</span></span>
         <span style={{ padding: '7px 11px' }}>כמות</span>
         {/* Said on the header, because it decides what the total means. The
             supplier's own note prints the price this way and the owner asked for
             the same: the column is pre-VAT and the total adds it. */}
-        {priceInput && <span style={{ padding: '7px 11px' }}>מחיר ליחידה<span style={{ fontWeight: 600, color: '#9CA3AF' }}> (לפני מע"מ)</span></span>}
+        {priceInput && <span style={{ padding: '7px 11px' }}>מחיר ליחידה<span style={{ fontWeight: 600, color: 'var(--ds-muted)' }}> (לפני מע"מ)</span></span>}
         {/* Computed, never typed. Showing it makes the arithmetic visible, which
             is how a wrong unit price gets noticed on the line rather than in a
             grand total nobody can take apart. */}
-        {!hidePrices && <span style={{ padding: '7px 11px', color: '#9CA3AF' }}>סה"כ</span>}
+        {!hidePrices && <span style={{ padding: '7px 11px', color: 'var(--ds-muted)' }}>סה"כ</span>}
         <span />
       </div>
 
@@ -152,8 +152,8 @@ export default function LineItemsEditor({
           className="grid items-center"
           style={{
             gridTemplateColumns: cols,
-            borderBottom: '1px solid #F3F4F6',
-            background: l.uncertain ? '#FFFBEB' : undefined,
+            borderBottom: '1px solid var(--ds-row-line)',
+            background: l.uncertain ? 'var(--ds-tint-wait)' : undefined,
           }}
         >
           <input value={l.item} onChange={e => set(i, { item: e.target.value })} style={CELL} />
@@ -161,13 +161,13 @@ export default function LineItemsEditor({
             value={l.sku ?? ''}
             onChange={e => set(i, { sku: e.target.value })}
             placeholder="—"
-            style={{ ...CELL, borderInlineStart: '1px solid #F3F4F6' }}
+            style={{ ...CELL, borderInlineStart: '1px solid var(--ds-row-line)' }}
           />
           <input
             value={l.quantity}
             inputMode="decimal"
             onChange={e => set(i, { quantity: e.target.value })}
-            style={{ ...CELL, borderInlineStart: '1px solid #F3F4F6' }}
+            style={{ ...CELL, borderInlineStart: '1px solid var(--ds-row-line)' }}
           />
           {priceInput && (
           <input
@@ -175,15 +175,15 @@ export default function LineItemsEditor({
             inputMode="decimal"
             placeholder="—"
             onChange={e => set(i, { price: e.target.value })}
-            style={{ ...CELL, borderInlineStart: '1px solid #F3F4F6', fontVariantNumeric: 'tabular-nums' }}
+            style={{ ...CELL, borderInlineStart: '1px solid var(--ds-row-line)', fontVariantNumeric: 'tabular-nums' }}
           />
           )}
           {!hidePrices && (
           <span
             style={{
-              padding: '9px 11px', fontSize: '13px', color: '#6B6E73',
-              borderInlineStart: '1px solid #F3F4F6', fontVariantNumeric: 'tabular-nums',
-              background: '#FAFAFC',
+              padding: '9px 11px', fontSize: '13px', color: 'var(--ds-text-2)',
+              borderInlineStart: '1px solid var(--ds-row-line)', fontVariantNumeric: 'tabular-nums',
+              background: 'var(--ds-th-bg)',
             }}
           >
             {rowTotal(l) !== null ? `₪${rowTotal(l)!.toLocaleString('he-IL')}` : '—'}

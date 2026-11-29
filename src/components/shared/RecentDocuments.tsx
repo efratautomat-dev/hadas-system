@@ -33,7 +33,7 @@ const WINDOW_DAYS = 7
 const KIND_LABEL: Record<RecentDoc['kind'], string> = { invoice: 'חשבונית', credit: 'זיכוי', delivery: 'תעודת משלוח' }
 const KIND_STYLE: Record<RecentDoc['kind'], { color: string; background: string }> = {
   invoice:  { color: '#1D4E89', background: '#E8F0FA' },
-  credit:   { color: '#8C1733', background: '#FDF2F4' },
+  credit:   { color: 'var(--brand-primary-dark)', background: '#FDF2F4' },
   delivery: { color: '#7A4B00', background: '#FDF1D8' },
 }
 
@@ -91,10 +91,10 @@ export function RecentDocuments({ supplierId, hideAmounts, onOpen, title = 'מס
     <section className="rounded-2xl border bg-white p-4" style={{ borderColor: '#E7E7EC' }} dir="rtl">
       <div className="flex items-baseline justify-between gap-2 flex-wrap mb-3">
         <h2 className="text-base font-extrabold m-0">{title}</h2>
-        <span className="text-xs" style={{ color: '#6B6E73' }}>3 אחרונים · עד שבוע אחורה</span>
+        <span className="text-xs" style={{ color: 'var(--ds-text-2)' }}>3 אחרונים · עד שבוע אחורה</span>
       </div>
       {docs.length === 0 ? (
-        <div className="text-sm" style={{ color: '#6B6E73' }}>לא הגיעו מסמכים בשבוע האחרון</div>
+        <div className="text-sm" style={{ color: 'var(--ds-text-2)' }}>לא הגיעו מסמכים בשבוע האחרון</div>
       ) : (
         <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
           {docs.map(d => (
@@ -107,7 +107,7 @@ export function RecentDocuments({ supplierId, hideAmounts, onOpen, title = 'מס
             >
               <span className="text-xs font-bold rounded px-2 py-0.5 self-start" style={KIND_STYLE[d.kind]}>{KIND_LABEL[d.kind]}</span>
               {!supplierId && <span className="font-bold">{d.supplier}</span>}
-              <span className="text-sm" style={{ color: '#6B6E73' }}>
+              <span className="text-sm" style={{ color: 'var(--ds-text-2)' }}>
                 {[d.number && `מס׳ ${d.number}`, d.enteredAt.slice(0, 10).split('-').reverse().join('.'), d.source].filter(Boolean).join(' · ')}
               </span>
               {!hideAmounts && d.amount != null && <span className="text-sm font-bold">{formatILS(d.amount)}</span>}

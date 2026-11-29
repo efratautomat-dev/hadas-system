@@ -181,10 +181,10 @@ export default function CaptureDocument({
           <Camera className="w-6 h-6" style={{ color: ACCENT }} />
         </div>
         <div>
-          <h1 className="text-xl font-semibold" style={{ color: '#1A1A2E' }}>
+          <h1 className="text-xl font-semibold" style={{ color: 'var(--ds-text)' }}>
             {attachToNoteId ? 'צילום תעודת המשלוח' : 'צילום מסמך'}
           </h1>
-          <p className="text-sm" style={{ color: '#9CA3AF' }}>
+          <p className="text-sm" style={{ color: 'var(--ds-muted)' }}>
             {attachToNoteId
               ? 'התעודה תיצמד לשורה הזו — לא תיפתח שורה חדשה'
               : 'בחרי סוג מסמך, צלמי והעלי למערכת'}
@@ -196,7 +196,7 @@ export default function CaptureDocument({
           the supplier's delivery note, and it is the only thing that fits. */}
       {!attachToNoteId && (
       <div className="mb-6">
-        <p className="text-sm font-medium mb-3" style={{ color: '#6B7280' }}>1. סוג המסמך</p>
+        <p className="text-sm font-medium mb-3" style={{ color: 'var(--ds-text-2)' }}>1. סוג המסמך</p>
         <div className="grid grid-cols-2 gap-3">
           {TYPE_OPTIONS.map((opt) => {
             const active = selected?.key === opt.key
@@ -209,9 +209,9 @@ export default function CaptureDocument({
                 style={{
                   opacity: uploading && !active ? 0.5 : 1,
                   padding: '14px 16px',
-                  borderColor: active ? ACCENT : '#EEEEF2',
-                  background: active ? ACCENT_BG : '#FFFFFF',
-                  color: active ? ACCENT : '#374151',
+                  borderColor: active ? ACCENT : 'var(--ds-border)',
+                  background: active ? ACCENT_BG : 'var(--ds-surface)',
+                  color: active ? ACCENT : 'var(--ds-text)',
                   cursor: uploading ? 'not-allowed' : 'pointer',
                   fontWeight: active ? 600 : 500,
                 }}
@@ -228,7 +228,7 @@ export default function CaptureDocument({
       {/* Step 2 — capture / preview */}
       {selected && (
         <div className="mb-6">
-          <p className="text-sm font-medium mb-3" style={{ color: '#6B7280' }}>2. צילום המסמך</p>
+          <p className="text-sm font-medium mb-3" style={{ color: 'var(--ds-text-2)' }}>2. צילום המסמך</p>
 
           <input
             ref={inputRef}
@@ -243,13 +243,13 @@ export default function CaptureDocument({
               <button
                 onClick={() => (isNative() ? void onTakePhoto() : inputRef.current?.click())}
                 className="w-full flex flex-col items-center justify-center rounded-2xl border-2 border-dashed transition-all"
-                style={{ borderColor: '#E5D5DA', background: '#FFFFFF', padding: '40px 20px', color: ACCENT, cursor: 'pointer' }}
+                style={{ borderColor: '#E5D5DA', background: 'var(--ds-surface)', padding: '40px 20px', color: ACCENT, cursor: 'pointer' }}
               >
                 <Camera className="w-9 h-9 mb-2" />
                 <span style={{ fontSize: '15px', fontWeight: 600 }}>
                   {isNative() ? 'צילום המסמך' : 'צלמי או בחרי קובץ'}
                 </span>
-                <span style={{ fontSize: '13px', color: '#9CA3AF', marginTop: '4px' }}>
+                <span style={{ fontSize: '13px', color: 'var(--ds-muted)', marginTop: '4px' }}>
                   {isNative() ? 'המצלמה נפתחת ישירות' : 'תמונה או קובץ PDF'}
                 </span>
               </button>
@@ -258,7 +258,7 @@ export default function CaptureDocument({
                 <button
                   onClick={() => inputRef.current?.click()}
                   className="w-full flex items-center justify-center gap-2 rounded-2xl border"
-                  style={{ borderColor: '#E2E4E9', background: '#FFFFFF', padding: '14px', color: '#6B7280', fontSize: '14px', fontWeight: 600, cursor: 'pointer' }}
+                  style={{ borderColor: 'var(--ds-border)', background: 'var(--ds-surface)', padding: '14px', color: 'var(--ds-text-2)', fontSize: '14px', fontWeight: 600, cursor: 'pointer' }}
                 >
                   <FileText className="w-4 h-4" />
                   בחירת קובץ מהמכשיר (גם PDF)
@@ -266,12 +266,12 @@ export default function CaptureDocument({
               )}
             </div>
           ) : (
-            <div className="relative rounded-2xl overflow-hidden border" style={{ borderColor: '#EEEEF2' }}>
+            <div className="relative rounded-2xl overflow-hidden border" style={{ borderColor: 'var(--ds-border)' }}>
               {file?.type === 'application/pdf' ? (
-                <div className="flex flex-col items-center justify-center gap-2" style={{ padding: '48px 20px', background: '#F9FAFB', minHeight: '220px' }}>
+                <div className="flex flex-col items-center justify-center gap-2" style={{ padding: '48px 20px', background: 'var(--ds-th-bg)', minHeight: '220px' }}>
                   <FileText className="w-12 h-12" style={{ color: ACCENT }} />
-                  <span style={{ fontSize: '14px', color: '#374151', fontWeight: 600, wordBreak: 'break-all', textAlign: 'center' }}>{file.name}</span>
-                  <span style={{ fontSize: '13px', color: '#9CA3AF' }}>קובץ PDF מוכן להעלאה</span>
+                  <span style={{ fontSize: '14px', color: 'var(--ds-text)', fontWeight: 600, wordBreak: 'break-all', textAlign: 'center' }}>{file.name}</span>
+                  <span style={{ fontSize: '13px', color: 'var(--ds-muted)' }}>קובץ PDF מוכן להעלאה</span>
                 </div>
               ) : (
                 <img src={previewUrl} alt="תצוגה מקדימה" style={{ width: '100%', display: 'block', maxHeight: '420px', objectFit: 'contain', background: '#0b0b0f' }} />
@@ -317,7 +317,7 @@ export default function CaptureDocument({
 
       {/* Result */}
       {result && result.ok && (
-        <div className="flex items-start gap-3 rounded-2xl mt-4" style={{ background: '#ECFDF3', padding: '16px' }}>
+        <div className="flex items-start gap-3 rounded-2xl mt-4" style={{ background: 'var(--ds-tint-done)', padding: '16px' }}>
           <CheckCircle2 className="w-6 h-6 flex-shrink-0" style={{ color: '#0E9F6E' }} />
           <div>
             <p style={{ color: '#03543F', fontSize: '15px', fontWeight: 600 }}>
@@ -354,12 +354,12 @@ export default function CaptureDocument({
             {/* Two things she is TOLD rather than left to discover. Neither stops
                 the attach — she picked the row, and that decision stands. */}
             {result.outcome === 'attached' && result.supplierMismatch && (
-              <p style={{ color: '#92400E', fontSize: '13px', marginTop: '6px', fontWeight: 700 }}>
+              <p style={{ color: 'var(--ds-st-wait)', fontSize: '13px', marginTop: '6px', fontWeight: 700 }}>
                 שימי לב: על התעודה מופיע <b>{result.supplierMismatch}</b>, ולא הספק של השורה.
               </p>
             )}
             {result.outcome === 'attached' && result.duplicateOf && (
-              <p style={{ color: '#92400E', fontSize: '13px', marginTop: '4px', fontWeight: 700 }}>
+              <p style={{ color: 'var(--ds-st-wait)', fontSize: '13px', marginTop: '4px', fontWeight: 700 }}>
                 שימי לב: כבר קיימת שורה אחרת עם מספר התעודה הזה אצל הספק.
               </p>
             )}
@@ -397,7 +397,7 @@ export default function CaptureDocument({
                 <button
                   onClick={() => setResult(null)}
                   className="rounded-xl"
-                  style={{ background: '#FFFFFF', color: ACCENT, border: `1px solid ${ACCENT}`, padding: '8px 16px', fontSize: '14px', fontWeight: 600, cursor: 'pointer' }}
+                  style={{ background: 'var(--ds-surface)', color: ACCENT, border: `1px solid ${ACCENT}`, padding: '8px 16px', fontSize: '14px', fontWeight: 600, cursor: 'pointer' }}
                 >
                   צילום מסמך נוסף
                 </button>

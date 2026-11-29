@@ -27,7 +27,7 @@ export function useFlash(ms = 4000): [React.ReactNode, (text: string) => void] {
       role="status"
       className="inline-flex items-center gap-2 font-bold"
       style={{
-        background: '#DCFCE7', color: '#166534', border: '1px solid #BBF7D0',
+        background: 'var(--ds-tint-done-2)', color: 'var(--ds-st-done)', border: '1px solid var(--ds-tint-done-line)',
         borderRadius: '10px', padding: '10px 14px', fontSize: '14px',
       }}
     >

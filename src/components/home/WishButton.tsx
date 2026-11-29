@@ -66,7 +66,7 @@ export default function WishButton({ page, pageLabel, compact }: { page: string;
                   style={{ background: 'var(--brand-primary)' }}>
                   שמירה
                 </button>
-                {saved && <span className="text-xs font-bold" style={{ color: '#166534' }}>נשמר ✓</span>}
+                {saved && <span className="text-xs font-bold" style={{ color: 'var(--ds-st-done)' }}>נשמר ✓</span>}
               </div>
             </div>
 

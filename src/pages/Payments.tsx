@@ -174,15 +174,15 @@ const TYPE_EMOJI: Record<string, string> = {
 }
 
 const TYPE_COLORS: Record<string, { bg: string; color: string; accent: string }> = {
-  "צ'ק":                    { bg: '#FEF3C7', color: '#92400E', accent: '#D97706' },
+  "צ'ק":                    { bg: 'var(--ds-tint-wait-2)', color: 'var(--ds-st-wait)', accent: '#D97706' },
   'עמלה':                   { bg: '#FDF2F8', color: '#9D174D', accent: '#BE185D' },
   'סליקה':                  { bg: '#EEF2FF', color: '#3730A3', accent: '#4338CA' },
-  'מזומן':                  { bg: '#F0FDF4', color: '#16A34A', accent: '#16A34A' },
+  'מזומן':                  { bg: 'var(--ds-tint-done)', color: 'var(--ds-st-done)', accent: '#16A34A' },
   'כרטיס אשראי':            { bg: '#F5F3FF', color: '#7C3AED', accent: '#7C3AED' },
-  'הרשאה לחיוב חשבון':      { bg: '#FFF7ED', color: '#C2410C', accent: '#EA580C' },
-  'העברה בנקאית':           { bg: '#EFF6FF', color: '#1D4ED8', accent: '#1D4ED8' },
+  'הרשאה לחיוב חשבון':      { bg: '#FFF7ED', color: 'var(--ds-st-wait)', accent: '#EA580C' },
+  'העברה בנקאית':           { bg: 'var(--ds-tint-open)', color: 'var(--ds-st-open)', accent: '#1D4ED8' },
   'הלוואה':                 { bg: '#FFF1F2', color: '#9F1239', accent: '#E11D48' },
-  'אחר':                    { bg: '#F9FAFB', color: '#374151', accent: '#6B7280' },
+  'אחר':                    { bg: 'var(--ds-th-bg)', color: 'var(--ds-text)', accent: '#6B7280' },
 }
 
 const EMPTY_FORM: FormState = {
@@ -197,10 +197,10 @@ const EMPTY_FORM: FormState = {
 
 // ─── sub-components ───────────────────────────────────────────────────────────
 
-const UNKNOWN_TYPE = { bg: '#F9FAFB', color: '#374151', accent: '#6B7280' }
+const UNKNOWN_TYPE = { bg: 'var(--ds-th-bg)', color: 'var(--ds-text)', accent: '#6B7280' }
 
 function TypeBadge({ type }: { type: string }) {
-  const c = TYPE_COLORS[type] ?? { bg: '#F9FAFB', color: '#374151', accent: '#6B7280' }
+  const c = TYPE_COLORS[type] ?? { bg: 'var(--ds-th-bg)', color: 'var(--ds-text)', accent: '#6B7280' }
   return (
     <span
       className="inline-flex items-center gap-1 rounded-lg font-bold"
@@ -217,7 +217,7 @@ function BizboxBadge() {
   return (
     <span
       className="inline-flex items-center rounded-lg font-semibold"
-      style={{ background: '#EFF6FF', color: '#1D4ED8', fontSize: '11px', padding: '3px 8px', whiteSpace: 'nowrap' }}
+      style={{ background: 'var(--ds-tint-open)', color: 'var(--ds-st-open)', fontSize: '11px', padding: '3px 8px', whiteSpace: 'nowrap' }}
       title="התשלום כבר יוצא לביזבוקס"
     >
       ✓ עבר לביזבוקס
@@ -247,7 +247,7 @@ function SupplierSelect({
   return (
     <div>
       <label style={labelStyle}>
-        ספק{required && <span style={{ color: '#DC2626' }}> *</span>}
+        ספק{required && <span style={{ color: 'var(--ds-st-error)' }}> *</span>}
       </label>
       <SearchableSelect
         value={value}
@@ -687,12 +687,12 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
   // ── shared style helpers ─────────────────────────────────────────────────
 
   const inputStyle: React.CSSProperties = {
-    border: '1.5px solid #E2E4E9',
+    border: '1.5px solid var(--ds-border)',
     borderRadius: '10px',
     padding: isTablet ? '11px 14px' : '9px 12px',
     fontSize: isTablet ? '16px' : '14px',
     background: 'white',
-    color: '#1F2937',
+    color: 'var(--ds-text)',
     width: '100%',
     direction: 'rtl',
     outline: 'none',
@@ -703,7 +703,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
   const labelStyle: React.CSSProperties = {
     fontSize: '12px',
     fontWeight: 600,
-    color: '#6B7280',
+    color: 'var(--ds-text-2)',
     marginBottom: '5px',
     display: 'block',
   }
@@ -715,7 +715,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
       days === 0 ? 'היום' : days === 1 ? 'מחר' : `${days} ימים`
     // Neutral at every distance (owner, 05.11 §33: no red payment marks). The
     // count of days is the information; the colour was an alarm nobody asked for.
-    const style: React.CSSProperties = { background: '#F3F4F6', color: '#374151' }
+    const style: React.CSSProperties = { background: 'var(--ds-tag-bg)', color: 'var(--ds-text)' }
     return (
       <span
         className="rounded-xl font-bold whitespace-nowrap text-center"
@@ -739,7 +739,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
       <div
         className="bg-white rounded-2xl shadow-sm border transition-all cursor-pointer"
         style={{
-          borderColor: isBad ? '#DC2626' : '#E2E4E9',
+          borderColor: isBad ? '#DC2626' : 'var(--ds-border)',
           borderRight: `4px solid ${isBad ? '#DC2626' : tc.accent}`,
           background: isBad ? '#FFF5F5' : 'white',
           opacity: isCancelled ? 0.55 : 1,
@@ -771,7 +771,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
           {/* Row 2 — badges */}
           <div className="flex items-center gap-2 flex-wrap justify-end" style={{ marginTop: '12px' }}>
             {isFutureValue && (
-              <span className="rounded-lg font-medium" style={{ background: '#FEF3C7', color: '#92400E', fontSize: '11px', padding: '3px 9px' }}>
+              <span className="rounded-lg font-medium" style={{ background: 'var(--ds-tint-wait-2)', color: 'var(--ds-st-wait)', fontSize: '11px', padding: '3px 9px' }}>
                 📅 ערך {fmtDate(p.valueDate)}
               </span>
             )}
@@ -798,7 +798,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
               <button
                 onClick={() => handleRestore(p.id)}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-opacity hover:opacity-80"
-                style={{ background: '#DCFCE7', color: '#166534' }}
+                style={{ background: 'var(--ds-tint-done-2)', color: 'var(--ds-st-done)' }}
               >
                 <RotateCcw className="w-3 h-3" />
                 שחזור
@@ -807,7 +807,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
               <button
                 onClick={() => setConfirmId(p.id)}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-opacity hover:opacity-80"
-                style={{ background: '#FEE2E2', color: '#DC2626' }}
+                style={{ background: 'var(--ds-tint-error-2)', color: 'var(--ds-st-error)' }}
               >
                 <X className="w-3 h-3" />
                 ביטול
@@ -830,7 +830,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
     return (
       <div
         className="bg-white rounded-2xl shadow-sm border transition-all cursor-pointer"
-        style={{ borderColor: '#E2E4E9', borderRight: `4px solid ${borderColor}` }}
+        style={{ borderColor: 'var(--ds-border)', borderRight: `4px solid ${borderColor}` }}
         onClick={() => openEdit(p.id)}
         onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.boxShadow = '0 4px 14px rgba(16,17,21,.08)')}
         onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.boxShadow = '')}
@@ -857,7 +857,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
 
           {/* Row 2 — value-date chip · type · days-until chip */}
           <div className="flex items-center gap-2 flex-wrap justify-start" style={{ marginTop: '12px' }}>
-            <span className="rounded-lg font-medium" style={{ background: '#FEF3C7', color: '#92400E', fontSize: '11px', padding: '3px 9px' }}>
+            <span className="rounded-lg font-medium" style={{ background: 'var(--ds-tint-wait-2)', color: 'var(--ds-st-wait)', fontSize: '11px', padding: '3px 9px' }}>
               📅 ערך {fmtDate(p.valueDate)}
             </span>
             <TypeBadge type={p.type} />
@@ -884,7 +884,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
   if ((paymentsLoading || suppliersLoading) && payments.length === 0) {
     return (
       <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2" style={{ borderColor: '#E8645A' }} />
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2" style={{ borderColor: 'var(--ds-action)' }} />
       </div>
     )
   }
@@ -938,11 +938,11 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
           {/* Add form card */}
           <div
             className="bg-white rounded-2xl shadow-sm border overflow-hidden"
-            style={{ borderColor: '#E2E4E9' }}
+            style={{ borderColor: 'var(--ds-border)' }}
           >
             <div
               className="flex items-center justify-between px-5 py-3 border-b"
-              style={{ borderColor: '#F5EEEE', background: '#F8F9FA', direction: 'rtl' }}
+              style={{ borderColor: '#F5EEEE', background: 'var(--ds-th-bg)', direction: 'rtl' }}
             >
               {/* RIGHT (RTL start): title cluster */}
               <div className="flex items-center gap-2 font-bold text-gray-700">
@@ -952,7 +952,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
               {/* LEFT (RTL end): show/hide toggle */}
               <button
                 className="text-sm font-medium rounded-lg px-3 py-1.5 transition-colors"
-                style={{ color: 'var(--brand-primary-dark)', background: '#FFF0EF' }}
+                style={{ color: 'var(--brand-primary-dark)', background: 'var(--ds-active-bg)' }}
                 onClick={() => setShowForm((v) => !v)}
               >
                 {showForm ? 'הסתר' : 'הצג'}
@@ -983,7 +983,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                   {/* Amount */}
                   <div>
                     <label style={labelStyle}>
-                      סכום (₪) <span style={{ color: '#DC2626' }}>*</span>
+                      סכום (₪) <span style={{ color: 'var(--ds-st-error)' }}>*</span>
                     </label>
                     <input
                       style={inputStyle}
@@ -1002,7 +1002,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                   {/* Type */}
                   <div>
                     <label style={labelStyle}>
-                      סוג תשלום <span style={{ color: '#DC2626' }}>*</span>
+                      סוג תשלום <span style={{ color: 'var(--ds-st-error)' }}>*</span>
                     </label>
                     <select
                       style={inputStyle}
@@ -1025,7 +1025,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                   {/* Date */}
                   <div>
                     <label style={labelStyle}>
-                      תאריך תשלום <span style={{ color: '#DC2626' }}>*</span>
+                      תאריך תשלום <span style={{ color: 'var(--ds-st-error)' }}>*</span>
                     </label>
                     <DateField
                       style={inputStyle}
@@ -1099,11 +1099,11 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
           {/* Filters card */}
           <div
             className="bg-white rounded-2xl shadow-sm border"
-            style={{ borderColor: '#E2E4E9' }}
+            style={{ borderColor: 'var(--ds-border)' }}
           >
             <div
               className="flex items-center justify-end px-5 py-3 border-b gap-2 font-bold text-gray-700"
-              style={{ borderColor: '#F5EEEE', background: '#F8F9FA' }}
+              style={{ borderColor: '#F5EEEE', background: 'var(--ds-th-bg)' }}
             >
               סינון
               <Search className="w-4 h-4 text-gray-400" />
@@ -1118,7 +1118,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                 <div
                   className="flex items-center gap-2 bg-white rounded-xl border px-3"
                   style={{
-                    borderColor: '#E2E4E9',
+                    borderColor: 'var(--ds-border)',
                     minHeight: isTablet ? '44px' : '38px',
                   }}
                 >
@@ -1195,9 +1195,9 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                 <button
                   className="rounded-xl font-medium transition-all flex-shrink-0"
                   style={{
-                    border: '1.5px solid #E2E4E9',
+                    border: '1.5px solid var(--ds-border)',
                     background: 'white',
-                    color: '#6B7280',
+                    color: 'var(--ds-text-2)',
                     padding: '0 14px',
                     minHeight: isTablet ? '44px' : '38px',
                     fontSize: '13px',
@@ -1222,7 +1222,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
           <div className="flex items-center justify-between">
             <div
               style={{
-                display: 'flex', gap: '3px', background: '#F3F4F6',
+                display: 'flex', gap: '3px', background: 'var(--ds-tag-bg)',
                 borderRadius: '10px', padding: '3px',
               }}
             >
@@ -1233,7 +1233,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                   padding: '7px 13px', borderRadius: '8px', fontSize: '13px',
                   fontWeight: 600, border: 'none', cursor: 'pointer',
                   background: viewMode === 'table' ? 'white' : 'transparent',
-                  color: viewMode === 'table' ? 'var(--brand-primary-dark)' : '#6B7280',
+                  color: viewMode === 'table' ? 'var(--brand-primary-dark)' : 'var(--ds-text-2)',
                   boxShadow: viewMode === 'table' ? '0 1px 3px rgba(0,0,0,.08)' : 'none',
                 }}
               >
@@ -1247,7 +1247,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                   padding: '7px 13px', borderRadius: '8px', fontSize: '13px',
                   fontWeight: 600, border: 'none', cursor: 'pointer',
                   background: viewMode === 'cards' ? 'white' : 'transparent',
-                  color: viewMode === 'cards' ? 'var(--brand-primary-dark)' : '#6B7280',
+                  color: viewMode === 'cards' ? 'var(--brand-primary-dark)' : 'var(--ds-text-2)',
                   boxShadow: viewMode === 'cards' ? '0 1px 3px rgba(0,0,0,.08)' : 'none',
                 }}
               >
@@ -1255,7 +1255,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                 כרטיסיות
               </button>
             </div>
-            <span style={{ fontSize: '13px', color: '#9CA3AF' }}>
+            <span style={{ fontSize: '13px', color: 'var(--ds-muted)' }}>
               {filtered.length} תשלומים
               {filtered.length !== payments.length && ` מתוך ${payments.length}`}
             </span>
@@ -1265,7 +1265,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
           {filtered.length === 0 ? (
             <div
               className="bg-white rounded-2xl shadow-sm border flex flex-col items-center justify-center py-16"
-              style={{ borderColor: '#E2E4E9' }}
+              style={{ borderColor: 'var(--ds-border)' }}
             >
               <CreditCard className="w-12 h-12 mb-3" style={{ color: '#E2E4E9' }} />
               <p className="text-gray-400" style={{ fontSize: '16px' }}>
@@ -1308,7 +1308,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                       const isBad = highlightedBadIds.has(p.id)
                       const valueDays = p.valueDate ? daysFromToday(p.valueDate) : null
                       // Neutral (05.11 §33) — the chip below still says how soon.
-                      const valueDateColor = '#374151'
+                      const valueDateColor = 'var(--ds-text)'
                       return (
                         <div
                           key={p.id}
@@ -1324,7 +1324,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                             transition: 'background 0.1s',
                             opacity: isCancelled ? 0.6 : 1,
                             ...(isBad ? {
-                              borderTop: index === 0 ? undefined : '1px solid #FECACA',
+                              borderTop: index === 0 ? undefined : '1px solid var(--ds-tint-error-line)',
                               background: '#FFF5F5',
                               outline: '2px solid #DC2626',
                               outlineOffset: '-2px',
@@ -1335,7 +1335,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                           onClick={() => openEdit(p.id)}
                         >
                           {/* Order/creation date (payment_date) — the table is sorted by this. */}
-                          <span style={{ whiteSpace: 'nowrap', fontSize: isTablet ? '14px' : '13px', color: '#374151' }}>
+                          <span style={{ whiteSpace: 'nowrap', fontSize: isTablet ? '14px' : '13px', color: 'var(--ds-text)' }}>
                             {p.date ? fmtDate(p.date) : <span style={{ color: '#D1D5DB' }}>—</span>}
                           </span>
                           {/* Value date (when money leaves the account). Falls back to the
@@ -1346,7 +1346,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                               <span style={{ color: valueDateColor, fontWeight: 400, fontSize: isTablet ? '14px' : '13px' }}>
                                 {fmtDate(p.valueDate || p.date)}
                                 {valueDays !== null && valueDays > 0 && valueDays <= 7 && (
-                                  <span style={{ marginRight: '6px', fontSize: '11px', background: '#F3F4F6', color: '#4B5563', padding: '1px 6px', borderRadius: '5px', fontWeight: 700 }}>
+                                  <span style={{ marginRight: '6px', fontSize: '11px', background: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)', padding: '1px 6px', borderRadius: '5px', fontWeight: 700 }}>
                                     {valueDays === 1 ? 'מחר' : `${valueDays}י׳`}
                                   </span>
                                 )}
@@ -1355,13 +1355,13 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                               <span style={{ color: '#D1D5DB' }}>—</span>
                             )}
                           </span>
-                          <span style={{ fontSize: isTablet ? '14px' : '13px', fontWeight: 700, color: '#1F2937' }}>{p.supplier}</span>
-                          <span style={{ fontSize: isTablet ? '14px' : '13px', fontWeight: 800, color: '#1F2937', whiteSpace: 'nowrap' }}>
+                          <span style={{ fontSize: isTablet ? '14px' : '13px', fontWeight: 700, color: 'var(--ds-text)' }}>{p.supplier}</span>
+                          <span style={{ fontSize: isTablet ? '14px' : '13px', fontWeight: 800, color: 'var(--ds-text)', whiteSpace: 'nowrap' }}>
                             {fmtILS(p.amount)}
                           </span>
                           <span><TypeBadge type={p.type} /></span>
                           {!isMobile && (
-                            <span style={{ fontSize: '12px', color: '#6B7280' }}>
+                            <span style={{ fontSize: '12px', color: 'var(--ds-text-2)' }}>
                               {p.ref || <span style={{ color: '#D1D5DB' }}>—</span>}
                             </span>
                           )}
@@ -1374,7 +1374,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                             onClick={e => e.stopPropagation()}
                           >
                             <button
-                              style={{ background: '#FFF0EF', border: 'none', borderRadius: '8px', width: '32px', height: '32px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#9CA3AF' }}
+                              style={{ background: 'var(--ds-active-bg)', border: 'none', borderRadius: '8px', width: '32px', height: '32px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--ds-muted)' }}
                               onClick={() => openEdit(p.id)}
                               title="עריכה"
                               onMouseEnter={e => ((e.currentTarget as HTMLElement).style.color = '#E8645A')}
@@ -1384,7 +1384,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                             </button>
                             {isCancelled ? (
                               <button
-                                style={{ background: '#F0FDF4', border: 'none', borderRadius: '8px', width: '32px', height: '32px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#9CA3AF' }}
+                                style={{ background: 'var(--ds-tint-done)', border: 'none', borderRadius: '8px', width: '32px', height: '32px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--ds-muted)' }}
                                 onClick={() => handleRestore(p.id)}
                                 title="שחזור"
                                 onMouseEnter={e => ((e.currentTarget as HTMLElement).style.color = '#16A34A')}
@@ -1394,7 +1394,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                               </button>
                             ) : (
                               <button
-                                style={{ background: '#FEF2F2', border: 'none', borderRadius: '8px', width: '32px', height: '32px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#9CA3AF' }}
+                                style={{ background: 'var(--ds-tint-error)', border: 'none', borderRadius: '8px', width: '32px', height: '32px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--ds-muted)' }}
                                 onClick={() => setConfirmId(p.id)}
                                 title="ביטול"
                                 onMouseEnter={e => ((e.currentTarget as HTMLElement).style.color = '#DC2626')}
@@ -1414,12 +1414,12 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                       className="grid items-center"
                       style={{
                         gridTemplateColumns: pCOL, minWidth: pMIN,
-                        borderTop: '2px solid #E2E4E9', background: '#F8F9FA',
+                        borderTop: '2px solid var(--ds-border)', background: '#F8F9FA',
                         padding: isTablet ? '13px 16px' : '11px 16px',
                         textAlign: 'right',
                       }}
                     >
-                      <span style={{ gridColumn: 'span 2', fontWeight: 700, color: '#6B7280', fontSize: isTablet ? '14px' : '13px' }}>
+                      <span style={{ gridColumn: 'span 2', fontWeight: 700, color: 'var(--ds-text-2)', fontSize: isTablet ? '14px' : '13px' }}>
                         סה"כ ({activeCount} פעילים)
                       </span>
                       <span style={{ fontWeight: 900, fontSize: isTablet ? '16px' : '14px', color: 'var(--brand-primary-dark)' }}>
@@ -1445,19 +1445,19 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
       {activeTab === 'future' && (
         <div
           className="bg-white rounded-2xl shadow-sm border overflow-hidden"
-          style={{ borderColor: '#E2E4E9' }}
+          style={{ borderColor: 'var(--ds-border)' }}
         >
           {/* One header style across the system: a bold title on white with a
               single hairline under it. The grey band and the emoji made this one
               card louder than the screens it sits beside, for no information. */}
           <div
             className="px-5 py-4 border-b flex items-baseline gap-3"
-            style={{ borderColor: '#E2E4E9' }}
+            style={{ borderColor: 'var(--ds-border)' }}
           >
             <span className="font-bold text-gray-800" style={{ fontSize: isTablet ? '16px' : '15px' }}>
               תשלומים עתידיים
             </span>
-            <span style={{ fontSize: '12.5px', color: '#9CA3AF' }}>
+            <span style={{ fontSize: '12.5px', color: 'var(--ds-muted)' }}>
               לפי תאריך ערך · הקרוב ביותר למעלה
             </span>
           </div>
@@ -1476,7 +1476,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                   <div>
                     <div
                       className="flex items-center justify-start gap-2 mb-3 pb-2 border-b font-bold uppercase tracking-wide"
-                      style={{ borderColor: '#E5E7EB', color: '#4B5563', fontSize: '12px' }}
+                      style={{ borderColor: 'var(--ds-border)', color: 'var(--ds-text-2)', fontSize: '12px' }}
                     >
                       {/* No red, no "דחוף" — payment dates are grouped, not alarmed (05.11 §33). */}
                       תוך 7 ימים ({urgentList.length})
@@ -1493,7 +1493,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                   <div>
                     <div
                       className="flex items-center justify-start gap-2 mb-3 pb-2 border-b font-bold uppercase tracking-wide"
-                      style={{ borderColor: '#E5E7EB', color: '#4B5563', fontSize: '12px' }}
+                      style={{ borderColor: 'var(--ds-border)', color: 'var(--ds-text-2)', fontSize: '12px' }}
                     >
                       8–30 ימים ({soonList.length})
                     </div>
@@ -1509,7 +1509,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                   <div>
                     <div
                       className="flex items-center justify-start gap-2 mb-3 pb-2 border-b font-bold uppercase tracking-wide"
-                      style={{ borderColor: '#E5E7EB', color: '#4B5563', fontSize: '12px' }}
+                      style={{ borderColor: 'var(--ds-border)', color: 'var(--ds-text-2)', fontSize: '12px' }}
                     >
                       מעל 30 יום ({laterList.length})
                     </div>
@@ -1524,7 +1524,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                 {/* Total — label on the RIGHT (RTL start), amount on the LEFT */}
                 <div
                   className="flex items-center justify-between rounded-xl px-5 py-4 mt-2"
-                  style={{ background: '#F8F9FA', border: '1.5px solid #E2E4E9', direction: 'rtl' }}
+                  style={{ background: 'var(--ds-th-bg)', border: '1.5px solid var(--ds-border)', direction: 'rtl' }}
                 >
                   <p className="font-semibold text-gray-500" style={{ fontSize: isTablet ? '15px' : '14px' }}>
                     סה"כ תשלומים עתידיים
@@ -1554,11 +1554,11 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
             {/* Modal header */}
             <div
               className="flex items-center justify-between px-5 py-4 border-b sticky top-0 bg-white z-10"
-              style={{ borderColor: '#E2E4E9' }}
+              style={{ borderColor: 'var(--ds-border)' }}
             >
               <button
                 className="rounded-xl flex items-center justify-center text-gray-400 transition-colors"
-                style={{ background: '#F3F4F6', width: '40px', height: '40px' }}
+                style={{ background: 'var(--ds-tag-bg)', width: '40px', height: '40px' }}
                 onClick={leaveEdit}
                 onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.color = '#1F2937')}
                 onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.color = '')}
@@ -1661,7 +1661,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
 
               <div
                 className="flex gap-3 mt-5 pt-4 border-t"
-                style={{ borderColor: '#E2E4E9' }}
+                style={{ borderColor: 'var(--ds-border)' }}
               >
                 <Button type="submit" variant="primary" disabled={editSaving}>
                   💾 שמור שינויים
@@ -1697,23 +1697,23 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
             onClick={e => e.stopPropagation()}
           >
             {/* Header */}
-            <div style={{ background: '#FEF2F2', borderBottom: '1px solid #FECACA', padding: '16px 20px' }}>
+            <div style={{ background: 'var(--ds-tint-error)', borderBottom: '1px solid var(--ds-tint-error-line)', padding: '16px 20px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', direction: 'rtl' }}>
                 <button
                   onClick={() => setShowBizboxValidation(false)}
                   style={{
                     background: 'rgba(0,0,0,0.06)', border: 'none', borderRadius: '8px',
-                    width: '32px', height: '32px', cursor: 'pointer', color: '#6B7280',
+                    width: '32px', height: '32px', cursor: 'pointer', color: 'var(--ds-text-2)',
                     display: 'flex', alignItems: 'center', justifyContent: 'center',
                   }}
                 >
                   <X size={16} />
                 </button>
                 <div style={{ textAlign: 'right' }}>
-                  <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 800, color: '#DC2626' }}>
+                  <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 800, color: 'var(--ds-st-error)' }}>
                     נמצאו {bizboxIssues.length} תשלומים עם נתונים חסרים
                   </h3>
-                  <p style={{ margin: '3px 0 0', fontSize: '13px', color: '#991B1B' }}>
+                  <p style={{ margin: '3px 0 0', fontSize: '13px', color: 'var(--ds-st-error)' }}>
                     יש לתקן לפני ייצוא, או לייצא רק שורות תקינות
                   </p>
                 </div>
@@ -1735,27 +1735,27 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                   <div
                     style={{
                       width: '28px', height: '28px', borderRadius: '50%', flexShrink: 0,
-                      background: '#FEE2E2', color: '#DC2626', fontSize: '12px', fontWeight: 800,
+                      background: 'var(--ds-tint-error-2)', color: 'var(--ds-st-error)', fontSize: '12px', fontWeight: 800,
                       display: 'flex', alignItems: 'center', justifyContent: 'center',
                     }}
                   >
                     {i + 1}
                   </div>
                   <div style={{ flex: 1, textAlign: 'right' }}>
-                    <p style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: '#1F2937' }}>
-                      תשלום לספק {issue.payment.supplier || <em style={{ color: '#9CA3AF' }}>ללא שם</em>}
+                    <p style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: 'var(--ds-text)' }}>
+                      תשלום לספק {issue.payment.supplier || <em style={{ color: 'var(--ds-muted)' }}>ללא שם</em>}
                       {' '}
-                      <span style={{ fontWeight: 400, color: '#6B7280' }}>
+                      <span style={{ fontWeight: 400, color: 'var(--ds-text-2)' }}>
                         מתאריך {fmtDate(issue.payment.date)}
                       </span>
                     </p>
-                    <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#DC2626' }}>
+                    <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--ds-st-error)' }}>
                       חסר:{' '}
                       {issue.missing.map((f, j) => (
                         <span key={f}>
                           <span
                             style={{
-                              background: '#FEE2E2', color: '#991B1B',
+                              background: 'var(--ds-tint-error-2)', color: 'var(--ds-st-error)',
                               padding: '1px 7px', borderRadius: '5px', fontWeight: 700, fontSize: '12px',
                             }}
                           >
@@ -1853,27 +1853,27 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
               {/* Optional date-range filter (by creation date) */}
               <div style={{ marginBottom: '14px' }}>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', justifyContent: 'flex-end' }}>
-                  <span style={{ fontSize: '13px', fontWeight: 700, color: '#374151' }}>🔎 סינון לפי טווח תאריכים</span>
+                  <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--ds-text)' }}>🔎 סינון לפי טווח תאריכים</span>
                   <input
                     type="checkbox"
                     checked={bizboxUseRange}
                     onChange={e => setBizboxUseRange(e.target.checked)}
-                    style={{ width: '16px', height: '16px', accentColor: '#1D4ED8', cursor: 'pointer' }}
+                    style={{ width: '16px', height: '16px', accentColor: 'var(--ds-st-open)', cursor: 'pointer' }}
                   />
                 </label>
                 {bizboxUseRange && (
                   <>
-                    <p style={{ fontSize: '11px', color: '#9CA3AF', textAlign: 'right', margin: '6px 0 8px' }}>
+                    <p style={{ fontSize: '11px', color: 'var(--ds-muted)', textAlign: 'right', margin: '6px 0 8px' }}>
                       לפי תאריך הוספת התשלום למערכת
                     </p>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                       <div>
-                        <label style={{ fontSize: '11px', fontWeight: 700, color: '#6B7280', display: 'block', marginBottom: '4px' }}>מתאריך</label>
+                        <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--ds-text-2)', display: 'block', marginBottom: '4px' }}>מתאריך</label>
                         <DateField value={bizboxFrom} onChange={e => setBizboxFrom(e.target.value)}
                           style={{ ...inputStyle, borderRadius: '10px', minHeight: '40px', fontSize: '14px' }} />
                       </div>
                       <div>
-                        <label style={{ fontSize: '11px', fontWeight: 700, color: '#6B7280', display: 'block', marginBottom: '4px' }}>עד תאריך</label>
+                        <label style={{ fontSize: '11px', fontWeight: 700, color: 'var(--ds-text-2)', display: 'block', marginBottom: '4px' }}>עד תאריך</label>
                         <DateField value={bizboxTo} onChange={e => setBizboxTo(e.target.value)}
                           style={{ ...inputStyle, borderRadius: '10px', minHeight: '40px', fontSize: '14px' }} />
                       </div>
@@ -1888,15 +1888,15 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                 const total = bizboxRows.reduce((s, p) => s + (Number(p.amount) || 0), 0)
                 return (
                   <div style={{
-                    background: count > 0 ? '#EFF6FF' : '#F9FAFB',
+                    background: count > 0 ? 'var(--ds-tint-open)' : 'var(--ds-th-bg)',
                     borderRadius: '10px', padding: '12px 14px',
                     display: 'flex', justifyContent: 'space-between', alignItems: 'center',
                     marginBottom: '16px',
                   }}>
-                    <span style={{ fontSize: '15px', fontWeight: 800, color: count > 0 ? '#1D4ED8' : '#9CA3AF' }}>
+                    <span style={{ fontSize: '15px', fontWeight: 800, color: count > 0 ? 'var(--ds-st-open)' : 'var(--ds-muted)' }}>
                       {count > 0 ? fmtILS(total) : '—'}
                     </span>
-                    <span style={{ fontSize: '13px', color: count > 0 ? '#1E40AF' : '#9CA3AF' }}>
+                    <span style={{ fontSize: '13px', color: count > 0 ? 'var(--ds-st-open)' : 'var(--ds-muted)' }}>
                       {count > 0 ? `${count} תשלומים מוכנים לייצוא` : 'אין תשלומים חדשים לייצוא'}
                     </span>
                   </div>
@@ -1905,12 +1905,12 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
 
               {/* Columns preview */}
               <div style={{
-                border: '1px solid #E5E7EB', borderRadius: '10px', overflow: 'hidden',
+                border: '1px solid var(--ds-border)', borderRadius: '10px', overflow: 'hidden',
                 marginBottom: '20px', fontSize: '12px',
               }}>
                 <div style={{
-                  background: '#F9FAFB', padding: '8px 12px', fontWeight: 700,
-                  color: '#6B7280', borderBottom: '1px solid #E5E7EB', textAlign: 'right',
+                  background: 'var(--ds-th-bg)', padding: '8px 12px', fontWeight: 700,
+                  color: 'var(--ds-text-2)', borderBottom: '1px solid var(--ds-border)', textAlign: 'right',
                 }}>
                   עמודות בקובץ
                 </div>
@@ -1922,7 +1922,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                     <span
                       key={col}
                       style={{
-                        background: '#EFF6FF', color: '#1D4ED8', padding: '2px 8px',
+                        background: 'var(--ds-tint-open)', color: 'var(--ds-st-open)', padding: '2px 8px',
                         borderRadius: '5px', fontWeight: 600, fontSize: '11px',
                       }}
                     >
@@ -2004,7 +2004,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
               בטוחה שתרצי למחוק את התשלום לספק{' '}
               <strong>{payments.find((p) => p.id === confirmDeleteId)?.supplier}</strong>?
               <br />
-              <span style={{ color: '#DC2626', fontWeight: 600 }}>פעולה זו בלתי הפיכה.</span>
+              <span style={{ color: 'var(--ds-st-error)', fontWeight: 600 }}>פעולה זו בלתי הפיכה.</span>
             </p>
             <div className="flex gap-3 justify-center">
               <Button variant="danger" onClick={doDelete}>
@@ -2033,38 +2033,38 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
           onClick={(e) => { if (e.target === e.currentTarget) setTwin(null) }}
         >
           <div className="bg-white shadow-2xl w-full" style={{ maxWidth: '480px', direction: 'rtl' }}>
-            <div className="flex items-center gap-2 px-5 py-3 border-b" style={{ borderColor: '#EEEEF2' }}>
+            <div className="flex items-center gap-2 px-5 py-3 border-b" style={{ borderColor: 'var(--ds-border)' }}>
               <AlertTriangle className="w-4 h-4" style={{ color: '#D97706' }} />
               <span className="font-bold text-gray-800" style={{ fontSize: '15px' }}>
                 קיים תשלום זהה במערכת
               </span>
             </div>
             <div className="px-5 py-4">
-              <p style={{ fontSize: '13.5px', color: '#4B5563', margin: '0 0 12px' }}>
+              <p style={{ fontSize: '13.5px', color: 'var(--ds-text-2)', margin: '0 0 12px' }}>
                 לספק הזה כבר רשום תשלום באותו סכום ולאותו <b>תאריך ערך</b> — התאריך
                 שבו הכסף יורד בפועל.
               </p>
               {twin.existing && (
-                <div style={{ background: '#FAFAFC', border: '1px solid #E2E4E9', padding: '11px 13px', fontSize: '13px' }}>
+                <div style={{ background: 'var(--ds-th-bg)', border: '1px solid var(--ds-border)', padding: '11px 13px', fontSize: '13px' }}>
                   <div className="flex items-center justify-between" style={{ marginBottom: '4px' }}>
-                    <span style={{ color: '#6B6E73' }}>סכום</span>
+                    <span style={{ color: 'var(--ds-text-2)' }}>סכום</span>
                     <b style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtILS(Number(twin.existing.amount) || 0)}</b>
                   </div>
                   <div className="flex items-center justify-between" style={{ marginBottom: '4px' }}>
-                    <span style={{ color: '#6B6E73' }}>תאריך ערך</span>
+                    <span style={{ color: 'var(--ds-text-2)' }}>תאריך ערך</span>
                     <b>{fmtDate(twin.existing.valueDate || '')}</b>
                   </div>
                   <div className="flex items-center justify-between" style={{ marginBottom: '4px' }}>
-                    <span style={{ color: '#6B6E73' }}>נרשם ב</span>
+                    <span style={{ color: 'var(--ds-text-2)' }}>נרשם ב</span>
                     <span>{fmtDate(twin.existing.date || '')}</span>
                   </div>
                   <div className="flex items-center justify-between">
-                    <span style={{ color: '#6B6E73' }}>סוג ואסמכתא</span>
+                    <span style={{ color: 'var(--ds-text-2)' }}>סוג ואסמכתא</span>
                     <span>{twin.existing.type || '—'}{twin.existing.ref ? ` · ${twin.existing.ref}` : ''}</span>
                   </div>
                 </div>
               )}
-              <p style={{ fontSize: '12.5px', color: '#9CA3AF', margin: '12px 0 0' }}>
+              <p style={{ fontSize: '12.5px', color: 'var(--ds-muted)', margin: '12px 0 0' }}>
                 אם זה תשלום נוסף באמת — אישור יישמור אותו. אם זו טעות, ביטול משאיר
                 את הטופס כמו שהוא.
               </p>
@@ -2079,7 +2079,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
               <button
                 type="button"
                 onClick={() => setTwin(null)}
-                style={{ background: 'white', border: '1px solid #E2E4E9', color: '#6B6E73', padding: '9px 16px', fontSize: '13px', cursor: 'pointer', fontFamily: 'inherit' }}
+                style={{ background: 'white', border: '1px solid var(--ds-border)', color: '#6B6E73', padding: '9px 16px', fontSize: '13px', cursor: 'pointer', fontFamily: 'inherit' }}
               >ביטול</button>
             </div>
           </div>

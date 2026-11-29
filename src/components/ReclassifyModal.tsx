@@ -60,24 +60,24 @@ export function ReclassifyModal({
         style={{ background: 'white', borderRadius: '20px', width: '100%', maxWidth: '560px', maxHeight: '90vh', overflowY: 'auto' }}
       >
         {/* Header */}
-        <div style={{ padding: '18px 22px', borderBottom: '1px solid #EEEEF2', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9CA3AF', padding: '4px' }}>
+        <div style={{ padding: '18px 22px', borderBottom: '1px solid var(--ds-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ds-muted)', padding: '4px' }}>
             <X className="w-5 h-5" />
           </button>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <h2 style={{ fontSize: '17px', fontWeight: 600, color: '#1F2937', margin: 0 }}>סיווג מחדש של המסמך</h2>
-            <FileX className="w-5 h-5" style={{ color: '#B45309' }} />
+            <h2 style={{ fontSize: '17px', fontWeight: 600, color: 'var(--ds-text)', margin: 0 }}>סיווג מחדש של המסמך</h2>
+            <FileX className="w-5 h-5" style={{ color: 'var(--ds-st-wait)' }} />
           </div>
         </div>
 
         {/* Document image */}
         <div style={{ padding: '16px 22px 8px' }}>
           {docUrl ? (
-            <div style={{ height: '340px', border: '1px solid #E2E4E9', borderRadius: '12px', background: '#F9FAFB', overflow: 'hidden' }}>
+            <div style={{ height: '340px', border: '1px solid var(--ds-border)', borderRadius: '12px', background: 'var(--ds-th-bg)', overflow: 'hidden' }}>
               <DocumentBody url={docUrl} previewSrc={docUrl} />
             </div>
           ) : (
-            <div style={{ height: '140px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid #E2E4E9', borderRadius: '12px', background: '#F9FAFB', color: '#6B7280', fontSize: '13px', textAlign: 'center', padding: '0 20px', lineHeight: 1.6 }}>
+            <div style={{ height: '140px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--ds-border)', borderRadius: '12px', background: 'var(--ds-th-bg)', color: 'var(--ds-text-2)', fontSize: '13px', textAlign: 'center', padding: '0 20px', lineHeight: 1.6 }}>
               {storagePath
                 ? 'טוען את המסמך…'
                 : messageLink
@@ -95,13 +95,13 @@ export function ReclassifyModal({
                   setMailResult(how === 'opened' ? null : how)
                 }}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-opacity hover:opacity-80"
-                style={{ background: '#EFF6FF', color: '#1D4ED8', border: 'none', cursor: 'pointer', fontFamily: 'inherit' }}
+                style={{ background: 'var(--ds-tint-open)', color: 'var(--ds-st-open)', border: 'none', cursor: 'pointer', fontFamily: 'inherit' }}
               >
                 <Mail className="w-3 h-3" />
                 פתח מייל מקורי
               </button>
               {mailResult && (
-                <span style={{ fontSize: '11.5px', color: '#6B7280', lineHeight: 1.5 }}>{emailOpenNote(mailResult)}</span>
+                <span style={{ fontSize: '11.5px', color: 'var(--ds-text-2)', lineHeight: 1.5 }}>{emailOpenNote(mailResult)}</span>
               )}
             </div>
           )}
@@ -109,7 +109,7 @@ export function ReclassifyModal({
 
         {/* Type picker */}
         <div style={{ padding: '8px 22px 22px' }}>
-          <p style={{ fontSize: '13px', fontWeight: 600, color: '#374151', textAlign: 'right', margin: '0 0 10px' }}>בחר את סוג המסמך הנכון:</p>
+          <p style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ds-text)', textAlign: 'right', margin: '0 0 10px' }}>בחר את סוג המסמך הנכון:</p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '16px' }}>
             {types.map(dt => (
               <button
@@ -118,7 +118,7 @@ export function ReclassifyModal({
                 style={{
                   padding: '8px 14px', borderRadius: '10px', fontSize: '14px', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit',
                   background: choice === dt ? 'var(--brand-primary-dark)' : 'white',
-                  color:      choice === dt ? 'white'   : '#6B7280',
+                  color:      choice === dt ? 'white'   : 'var(--ds-text-2)',
                   border: `1.5px solid ${choice === dt ? 'var(--brand-primary-dark)' : '#E2E4E9'}`,
                 }}
               >
@@ -136,8 +136,8 @@ export function ReclassifyModal({
             style={{
               width: '100%', height: '46px', borderRadius: '12px', border: 'none', fontWeight: 700, fontSize: '15px', fontFamily: 'inherit',
               cursor: choice && !busy ? 'pointer' : 'not-allowed',
-              background: choice && !busy ? 'var(--brand-primary)' : '#F3F4F6',
-              color:      choice && !busy ? 'white'   : '#9CA3AF',
+              background: choice && !busy ? 'var(--brand-primary)' : 'var(--ds-tag-bg)',
+              color:      choice && !busy ? 'white'   : 'var(--ds-muted)',
             }}
           >
             שמור סיווג

@@ -251,9 +251,9 @@ export default function GlobalSearch({ mode = 'manager', onClose, onSelect }: {
         aria-label="חיפוש"
         onClick={e => e.stopPropagation()}
         className="bg-white flex flex-col w-full h-full sm:h-auto sm:rounded-2xl sm:border sm:mt-16"
-        style={{ borderColor: '#EEEEF2', maxWidth: '640px', maxHeight: '100%', boxShadow: '0 12px 40px rgba(16,17,21,.18)' }}
+        style={{ borderColor: 'var(--ds-border)', maxWidth: '640px', maxHeight: '100%', boxShadow: '0 12px 40px rgba(16,17,21,.18)' }}
       >
-        <div className="flex items-center gap-2 border-b" style={{ borderColor: '#EEEEF2', padding: '8px 12px' }}>
+        <div className="flex items-center gap-2 border-b" style={{ borderColor: 'var(--ds-border)', padding: '8px 12px' }}>
           <Search className="w-5 h-5 flex-shrink-0" style={{ color: 'var(--brand-primary)' }} />
           <input
             ref={inputRef}
@@ -267,14 +267,14 @@ export default function GlobalSearch({ mode = 'manager', onClose, onSelect }: {
             }}
             placeholder={employee ? 'ספק, ח.פ, מספר חשבונית או תעודה, לקוחה…' : 'ספק, ח.פ, מספר מסמך, לקוחה, מילה מהערה…'}
             className="flex-1 bg-transparent outline-none"
-            style={{ minHeight: '44px', fontSize: '16px', color: '#1A1A2E', fontFamily: 'inherit' }}
+            style={{ minHeight: '44px', fontSize: '16px', color: 'var(--ds-text)', fontFamily: 'inherit' }}
           />
           <button
             type="button"
             onClick={onClose}
             aria-label="סגירה"
             className="flex items-center justify-center rounded-xl flex-shrink-0"
-            style={{ width: '44px', height: '44px', background: 'none', border: 'none', color: '#6B7280', cursor: 'pointer' }}
+            style={{ width: '44px', height: '44px', background: 'none', border: 'none', color: 'var(--ds-text-2)', cursor: 'pointer' }}
           >
             <X className="w-5 h-5" />
           </button>
@@ -290,8 +290,8 @@ export default function GlobalSearch({ mode = 'manager', onClose, onSelect }: {
           ) : total === 0 ? (
             <p className="text-center text-gray-400" style={{ padding: '28px 16px', fontSize: '14px' }}>לא נמצא דבר</p>
           ) : groups.map(g => (
-            <div key={g.id} style={{ borderTop: '1px solid #F5F5F7' }}>
-              <div className="flex items-center gap-1.5 text-xs font-bold" style={{ padding: '10px 16px 4px', color: '#6B7280' }}>
+            <div key={g.id} style={{ borderTop: '1px solid var(--ds-row-line)' }}>
+              <div className="flex items-center gap-1.5 text-xs font-bold" style={{ padding: '10px 16px 4px', color: 'var(--ds-text-2)' }}>
                 <g.Icon className="w-3.5 h-3.5" />
                 {g.label}
               </div>
@@ -305,7 +305,7 @@ export default function GlobalSearch({ mode = 'manager', onClose, onSelect }: {
                   onMouseEnter={e => ((e.currentTarget as HTMLElement).style.background = 'var(--brand-active-bg)')}
                   onMouseLeave={e => ((e.currentTarget as HTMLElement).style.background = 'none')}
                 >
-                  <span className="text-sm font-semibold truncate w-full" style={{ color: '#1A1A2E' }}>{r.title}</span>
+                  <span className="text-sm font-semibold truncate w-full" style={{ color: 'var(--ds-text)' }}>{r.title}</span>
                   {r.sub && <span className="text-xs text-gray-400 truncate w-full">{r.sub}</span>}
                 </button>
               ))}

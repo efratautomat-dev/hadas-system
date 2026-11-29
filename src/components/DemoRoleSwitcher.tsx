@@ -39,9 +39,9 @@ export default function DemoRoleSwitcher() {
         style={{
           position: 'fixed', left: '16px', bottom: '64px', zIndex: 9999,
           padding: '7px 12px', borderRadius: '999px',
-          border: `1px solid ${confirmReset ? '#FCA5A5' : '#E2E4E9'}`,
-          background: confirmReset ? '#FEF2F2' : 'white',
-          color: confirmReset ? '#B91C1C' : '#6B7280',
+          border: `1px solid ${confirmReset ? '#FCA5A5' : 'var(--ds-border)'}`,
+          background: confirmReset ? 'var(--ds-tint-error)' : 'white',
+          color: confirmReset ? 'var(--ds-st-error)' : 'var(--ds-text-2)',
           boxShadow: '0 2px 12px rgba(0,0,0,0.10)', fontSize: '12px',
           fontFamily: 'inherit', cursor: 'pointer', direction: 'rtl', minHeight: 36,
         }}
@@ -65,12 +65,12 @@ export default function DemoRoleSwitcher() {
         gap: '8px',
         padding: '9px 14px',
         borderRadius: '999px',
-        border: '1px solid #E2E4E9',
+        border: '1px solid var(--ds-border)',
         background: 'white',
         boxShadow: '0 2px 12px rgba(0,0,0,0.12)',
         fontSize: '13px',
         fontFamily: 'inherit',
-        color: '#4B5563',
+        color: 'var(--ds-text-2)',
         cursor: 'pointer',
         direction: 'rtl',
       }}

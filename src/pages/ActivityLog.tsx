@@ -113,9 +113,9 @@ function CopyErrorButton({ entry }: { entry: Entry }) {
       className="inline-flex items-center gap-1.5 rounded-lg"
       style={{
         padding: '6px 12px', fontSize: '13px', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap',
-        border: '1px solid ' + (state === 'done' ? '#A7F3D0' : '#FECACA'),
+        border: '1px solid ' + (state === 'done' ? '#A7F3D0' : 'var(--ds-tint-error-line)'),
         background: state === 'done' ? '#ECFDF5' : '#FFF5F5',
-        color: state === 'done' ? '#047857' : '#B91C1C',
+        color: state === 'done' ? '#047857' : 'var(--ds-st-error)',
       }}
     >
       <Icon style={{ width: 14, height: 14 }} />
@@ -187,9 +187,9 @@ export default function ActivityLog() {
       className="inline-flex items-center gap-2 rounded-full"
       style={{
         padding: '7px 14px', fontSize: '14px', fontWeight: 700, cursor: 'pointer',
-        border: '1px solid ' + (filter === id ? tint : '#E5E7EB'),
+        border: '1px solid ' + (filter === id ? tint : 'var(--ds-border)'),
         background: filter === id ? tint : 'white',
-        color: filter === id ? 'white' : '#374151',
+        color: filter === id ? 'white' : 'var(--ds-text)',
       }}
     >
       {label}
@@ -201,17 +201,17 @@ export default function ActivityLog() {
     <div className="space-y-5" dir="rtl">
       {/* Summary */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
-        <div className="bg-white rounded-2xl border p-4" style={{ borderColor: '#EEEEF2' }}>
-          <div style={{ fontSize: '13px', color: '#6B7280' }}>פעולות שנרשמו</div>
-          <div style={{ fontSize: '28px', fontWeight: 800, color: '#111827' }}>{entries.length}</div>
+        <div className="bg-white rounded-2xl border p-4" style={{ borderColor: 'var(--ds-border)' }}>
+          <div style={{ fontSize: '13px', color: 'var(--ds-text-2)' }}>פעולות שנרשמו</div>
+          <div style={{ fontSize: '28px', fontWeight: 800, color: 'var(--ds-text)' }}>{entries.length}</div>
         </div>
-        <div className="bg-white rounded-2xl border p-4" style={{ borderColor: '#EEEEF2' }}>
-          <div style={{ fontSize: '13px', color: '#6B7280' }}>עברו בהצלחה</div>
+        <div className="bg-white rounded-2xl border p-4" style={{ borderColor: 'var(--ds-border)' }}>
+          <div style={{ fontSize: '13px', color: 'var(--ds-text-2)' }}>עברו בהצלחה</div>
           <div style={{ fontSize: '28px', fontWeight: 800, color: '#047857' }}>{okCount}</div>
         </div>
-        <div className="rounded-2xl border p-4" style={{ borderColor: failedCount ? '#FECACA' : '#EEEEF2', background: failedCount ? '#FFF5F5' : 'white' }}>
-          <div style={{ fontSize: '13px', color: '#6B7280' }}>נכשלו</div>
-          <div style={{ fontSize: '28px', fontWeight: 800, color: failedCount ? '#B91C1C' : '#111827' }}>{failedCount}</div>
+        <div className="rounded-2xl border p-4" style={{ borderColor: failedCount ? 'var(--ds-tint-error-line)' : 'var(--ds-border)', background: failedCount ? '#FFF5F5' : 'white' }}>
+          <div style={{ fontSize: '13px', color: 'var(--ds-text-2)' }}>נכשלו</div>
+          <div style={{ fontSize: '28px', fontWeight: 800, color: failedCount ? 'var(--ds-st-error)' : 'var(--ds-text)' }}>{failedCount}</div>
         </div>
       </div>
 
@@ -224,14 +224,14 @@ export default function ActivityLog() {
           value={docType}
           onChange={e => setDocType(e.target.value)}
           className="rounded-lg border text-sm"
-          style={{ borderColor: '#DEDFE5', padding: '7px 10px', background: 'white' }}
+          style={{ borderColor: 'var(--ds-border)', padding: '7px 10px', background: 'white' }}
           aria-label="סוג מסמך"
         >
           <option value="">כל סוגי המסמכים</option>
           {docTypes.map(t => <option key={t} value={t}>{t}</option>)}
         </select>
-        <div className="flex items-center gap-2 rounded-lg border bg-white" style={{ borderColor: '#DEDFE5', padding: '7px 10px', flex: '1 1 200px', minWidth: 0 }}>
-          <Search style={{ width: 16, height: 16, color: '#9CA3AF', flexShrink: 0 }} />
+        <div className="flex items-center gap-2 rounded-lg border bg-white" style={{ borderColor: 'var(--ds-border)', padding: '7px 10px', flex: '1 1 200px', minWidth: 0 }}>
+          <Search style={{ width: 16, height: 16, color: 'var(--ds-muted)', flexShrink: 0 }} />
           <input
             id="activity-log-search"
             type="text"
@@ -255,7 +255,7 @@ export default function ActivityLog() {
       </div>
 
       {error && (
-        <div className="rounded-xl p-3 text-sm" style={{ background: '#FEE2E2', color: '#991B1B' }}>
+        <div className="rounded-xl p-3 text-sm" style={{ background: 'var(--ds-tint-error-2)', color: 'var(--ds-st-error)' }}>
           הלוגים לא נטענו: {error}
         </div>
       )}
@@ -267,8 +267,8 @@ export default function ActivityLog() {
         <div className="py-16 text-center text-gray-400">אין פעולות שמתאימות לסינון</div>
       ) : days.map(day => (
         <section key={day.key} className="space-y-2">
-          <h3 style={{ fontSize: '14px', fontWeight: 700, color: '#6B7280' }}>{day.label}</h3>
-          <div className="bg-white rounded-2xl border overflow-hidden" style={{ borderColor: '#EEEEF2' }}>
+          <h3 style={{ fontSize: '14px', fontWeight: 700, color: 'var(--ds-text-2)' }}>{day.label}</h3>
+          <div className="bg-white rounded-2xl border overflow-hidden" style={{ borderColor: 'var(--ds-border)' }}>
             {day.items.map((e, i) => {
               const In = INTAKE[e.intake]
               const isOpen = open === e.id
@@ -282,29 +282,29 @@ export default function ActivityLog() {
                     className="flex flex-wrap items-center gap-x-4 gap-y-2 cursor-pointer"
                     style={{ padding: '12px 16px' }}
                   >
-                    <span style={{ fontSize: '14px', fontWeight: 700, color: '#6B7280', fontVariantNumeric: 'tabular-nums', width: '44px' }}>{fmtTime(e.when)}</span>
+                    <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--ds-text-2)', fontVariantNumeric: 'tabular-nums', width: '44px' }}>{fmtTime(e.when)}</span>
                     {e.ok
                       ? <CheckCircle2 style={{ width: 20, height: 20, color: '#059669', flexShrink: 0 }} aria-label="עבר" />
-                      : <XCircle style={{ width: 20, height: 20, color: '#DC2626', flexShrink: 0 }} aria-label="נכשל" />}
+                      : <XCircle style={{ width: 20, height: 20, color: 'var(--ds-st-error)', flexShrink: 0 }} aria-label="נכשל" />}
                     <div style={{ flex: '1 1 220px', minWidth: 0 }}>
-                      <div style={{ fontSize: '15px', fontWeight: 700, color: '#111827' }}>{e.action}</div>
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1" style={{ fontSize: '13px', color: '#6B7280', marginTop: '2px' }}>
-                        <span style={{ background: '#F3F4F6', padding: '1px 8px', borderRadius: '6px', color: '#374151' }}>{e.docType}</span>
+                      <div style={{ fontSize: '15px', fontWeight: 700, color: 'var(--ds-text)' }}>{e.action}</div>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1" style={{ fontSize: '13px', color: 'var(--ds-text-2)', marginTop: '2px' }}>
+                        <span style={{ background: 'var(--ds-tag-bg)', padding: '1px 8px', borderRadius: '6px', color: 'var(--ds-text)' }}>{e.docType}</span>
                         <span className="inline-flex items-center gap-1"><In.Icon style={{ width: 13, height: 13 }} />{In.label}</span>
                         {e.supplier && <span>{e.supplier}</span>}
                       </div>
                       {!e.ok && (
-                        <div style={{ fontSize: '13.5px', color: '#B91C1C', marginTop: '6px' }}>{e.error}</div>
+                        <div style={{ fontSize: '13.5px', color: 'var(--ds-st-error)', marginTop: '6px' }}>{e.error}</div>
                       )}
                     </div>
-                    <span style={{ fontSize: '13px', fontWeight: 700, color: e.ok ? '#047857' : '#B91C1C' }}>{e.ok ? 'עבר' : 'נכשל'}</span>
+                    <span style={{ fontSize: '13px', fontWeight: 700, color: e.ok ? '#047857' : 'var(--ds-st-error)' }}>{e.ok ? 'עבר' : 'נכשל'}</span>
                     {!e.ok && <CopyErrorButton entry={e} />}
-                    <ChevronDown style={{ width: 16, height: 16, color: '#9CA3AF', transform: isOpen ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} />
+                    <ChevronDown style={{ width: 16, height: 16, color: 'var(--ds-muted)', transform: isOpen ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }} />
                   </div>
                   {isOpen && (
                     <div style={{ padding: '0 16px 14px' }}>
-                      <div style={{ fontSize: '12px', color: '#6B7280', marginBottom: '6px' }}>פרטים טכניים</div>
-                      <pre style={{ margin: 0, padding: '12px', background: '#1F2937', color: '#D1FAE5', borderRadius: '8px', fontSize: '12px', direction: 'ltr', textAlign: 'left', overflow: 'auto', maxHeight: '300px' }}>
+                      <div style={{ fontSize: '12px', color: 'var(--ds-text-2)', marginBottom: '6px' }}>פרטים טכניים</div>
+                      <pre style={{ margin: 0, padding: '12px', background: 'var(--ds-text)', color: '#D1FAE5', borderRadius: '8px', fontSize: '12px', direction: 'ltr', textAlign: 'left', overflow: 'auto', maxHeight: '300px' }}>
                         {JSON.stringify({ source: e.raw.source, level: e.raw.level, message: e.raw.message, message_id: e.raw.message_id, context: e.raw.context }, null, 2)}
                       </pre>
                     </div>

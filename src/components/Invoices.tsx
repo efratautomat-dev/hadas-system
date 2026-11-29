@@ -91,7 +91,7 @@ function formatILS(n: number | null | undefined) {
 // ── Field primitives ────────────────────────────────────────────────────────
 
 const BASE: React.CSSProperties = {
-  border: '1.5px solid #DEDFE5',
+  border: '1.5px solid var(--ds-border)',
   borderRadius: '10px',
   // Tightened from 9/13 + 15px. The detail screen stacks ~20 of these in one
   // column; every pixel of field padding is paid twenty times over in scrolling.
@@ -145,7 +145,7 @@ function useIsTablet() {
 
 function Lbl({ t }: { t: string }) {
   return (
-    <span style={{ fontSize: '12.5px', fontWeight: 600, color: '#6B7280', display: 'block', marginBottom: '3px', textAlign: 'right' }}>
+    <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--ds-text-2)', display: 'block', marginBottom: '3px', textAlign: 'right' }}>
       {t}
     </span>
   )
@@ -174,7 +174,7 @@ function TInput({
         readOnly={readOnly}
         onFocus={() => { if (isDate) d.onFocus(); f.onFocus() }}
         onBlur={() => { if (isDate) d.onBlur(); f.onBlur() }}
-        style={{ ...BASE, borderColor: f.on && !readOnly ? 'var(--brand-primary)' : '#DEDFE5', background: readOnly ? '#F8F8FA' : 'white' }}
+        style={{ ...BASE, borderColor: f.on && !readOnly ? 'var(--brand-primary)' : 'var(--ds-border)', background: readOnly ? 'var(--ds-bg)' : 'white' }}
       />
     </div>
   )
@@ -199,7 +199,7 @@ function TSelect({
         onChange={e => onChange(e.target.value)}
         onFocus={f.onFocus}
         onBlur={f.onBlur}
-        style={{ ...BASE, borderColor: f.on ? 'var(--brand-primary)' : '#DEDFE5', cursor: 'pointer' }}
+        style={{ ...BASE, borderColor: f.on ? 'var(--brand-primary)' : 'var(--ds-border)', cursor: 'pointer' }}
       >
         <option value="">-- בחר --</option>
         {opts.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -214,7 +214,7 @@ function TCheckbox({ label, checked, onChange }: { label: string; checked: boole
       style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '9px', cursor: 'pointer', padding: '5px 0', userSelect: 'none' }}
       onClick={() => onChange(!checked)}
     >
-      <span style={{ fontSize: '14px', color: '#374151' }}>{label}</span>
+      <span style={{ fontSize: '14px', color: 'var(--ds-text)' }}>{label}</span>
       <div style={{
         width: '22px', height: '22px', borderRadius: '6px', flexShrink: 0,
         border: checked ? '2px solid var(--brand-primary)' : '2px solid #D1C4C4',
@@ -243,7 +243,7 @@ function TTextarea({ label, value, onChange }: { label: string; value: string; o
         onFocus={f.onFocus}
         onBlur={f.onBlur}
         rows={3}
-        style={{ ...BASE, borderColor: f.on ? 'var(--brand-primary)' : '#DEDFE5', resize: 'vertical', lineHeight: 1.55 }}
+        style={{ ...BASE, borderColor: f.on ? 'var(--brand-primary)' : 'var(--ds-border)', resize: 'vertical', lineHeight: 1.55 }}
       />
     </div>
   )
@@ -263,14 +263,14 @@ function TLink({ label, value, onChange, showPreview = false }: { label: string;
           onBlur={f.onBlur}
           placeholder="https://..."
           dir="ltr"
-          style={{ ...BASE, flex: 1, textAlign: 'left', borderColor: f.on ? 'var(--brand-primary)' : '#DEDFE5' }}
+          style={{ ...BASE, flex: 1, textAlign: 'left', borderColor: f.on ? 'var(--brand-primary)' : 'var(--ds-border)' }}
         />
         {value && showPreview && <PdfPreviewButton url={value} />}
         {value && (
           <a
             {...externalLinkProps(value)}
             style={{
-              padding: '9px 11px', borderRadius: '10px', border: '1.5px solid #DEDFE5',
+              padding: '9px 11px', borderRadius: '10px', border: '1.5px solid var(--ds-border)',
               color: 'var(--brand-primary)', display: 'flex', alignItems: 'center', flexShrink: 0, textDecoration: 'none',
             }}
           >
@@ -311,13 +311,13 @@ function Group({ id, title, defaultOpen = true, children }: {
   }, [key, open])
 
   return (
-    <div style={{ background: 'white', borderRadius: '14px', border: '1px solid #EEEEF2', overflow: 'hidden' }}>
+    <div style={{ background: 'white', borderRadius: '14px', border: '1px solid var(--ds-border)', overflow: 'hidden' }}>
       <button
         type="button"
         onClick={() => setOpen(o => !o)}
         style={{
-          width: '100%', padding: '9px 14px', borderBottom: open ? '1px solid #EEEEF2' : 'none',
-          background: '#FAFAFC', border: 'none', cursor: 'pointer', fontFamily: 'inherit',
+          width: '100%', padding: '9px 14px', borderBottom: open ? '1px solid var(--ds-border)' : 'none',
+          background: 'var(--ds-th-bg)', border: 'none', cursor: 'pointer', fontFamily: 'inherit',
           display: 'flex', alignItems: 'center', gap: '7px', textAlign: 'right',
         }}
       >
@@ -611,7 +611,7 @@ function InvoiceDetailScreen({
   const [workOpen, setWorkOpen] = useState(false)
   const renderDocPane = (inWork: boolean) => (
     <div style={{
-      background: '#F3F4F6', border: '1.5px solid #DEDFE5', borderRadius: '14px',
+      background: 'var(--ds-tag-bg)', border: '1.5px solid var(--ds-border)', borderRadius: '14px',
       overflow: 'hidden', display: 'flex', flexDirection: 'column',
       ...(inWork
         ? { flex: '1 1 50%', height: '100%', minWidth: 0 }
@@ -623,10 +623,10 @@ function InvoiceDetailScreen({
     }}>
       <div style={{
         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-        padding: '8px 12px', background: '#FAFAFC', borderBottom: '1px solid #E2E4E9', flexShrink: 0,
+        padding: '8px 12px', background: 'var(--ds-th-bg)', borderBottom: '1px solid var(--ds-border)', flexShrink: 0,
       }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <span style={{ fontSize: '13px', fontWeight: 600, color: '#6B7280' }}>מסמך מקור</span>
+          <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ds-text-2)' }}>מסמך מקור</span>
           {!inWork && <WorkModeButton onClick={() => setWorkOpen(true)} />}
         </span>
         {docSrc && (
@@ -639,7 +639,7 @@ function InvoiceDetailScreen({
               title="הגדל למסך מלא"
               style={{
                 display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '5px 10px',
-                borderRadius: '8px', border: '1px solid #DEDFE5', background: 'white',
+                borderRadius: '8px', border: '1px solid var(--ds-border)', background: 'white',
                 color: 'var(--brand-primary)', cursor: 'pointer', fontSize: '12px', fontFamily: 'inherit',
               }}
             >
@@ -655,7 +655,7 @@ function InvoiceDetailScreen({
                 title="תיקיית החודש בדרייב"
                 style={{
                   display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '5px 10px',
-                  borderRadius: '8px', border: '1px solid #DEDFE5', background: 'white',
+                  borderRadius: '8px', border: '1px solid var(--ds-border)', background: 'white',
                   color: 'var(--brand-primary)', fontSize: '12px', textDecoration: 'none',
                 }}
               >
@@ -668,7 +668,7 @@ function InvoiceDetailScreen({
               title="פתח בכרטיסייה חדשה"
               style={{
                 display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '5px 10px',
-                borderRadius: '8px', border: '1px solid #DEDFE5', background: 'white',
+                borderRadius: '8px', border: '1px solid var(--ds-border)', background: 'white',
                 color: 'var(--brand-primary)', fontSize: '12px', textDecoration: 'none',
               }}
             >
@@ -680,9 +680,9 @@ function InvoiceDetailScreen({
 
       <div style={{ flex: 1, overflow: 'auto', display: 'flex', minHeight: 0 }}>
         {docState === 'loading' ? (
-          <div style={{ margin: 'auto', fontSize: '13px', color: '#9CA3AF' }}>טוען מסמך…</div>
+          <div style={{ margin: 'auto', fontSize: '13px', color: 'var(--ds-muted)' }}>טוען מסמך…</div>
         ) : docState === 'none' ? (
-          <div style={{ margin: 'auto', textAlign: 'center', color: '#9CA3AF', padding: '20px' }}>
+          <div style={{ margin: 'auto', textAlign: 'center', color: 'var(--ds-muted)', padding: '20px' }}>
             <FileText size={34} style={{ margin: '0 auto 10px', display: 'block', opacity: 0.5 }} />
             <div style={{ fontSize: '14px', fontWeight: 600, marginBottom: '4px' }}>אין מסמך מצורף</div>
             <div style={{ fontSize: '12px' }}>לחשבונית הזו לא נשמר קובץ מקור</div>
@@ -714,9 +714,9 @@ function InvoiceDetailScreen({
               ['ספק', form.supplier],
               ['קטגוריה', form.category],
             ] as const).map(([label, value]) => (
-              <div key={label} className="flex items-center justify-between gap-3" style={{ minHeight: 40, borderBottom: '1px solid #F1F2F4' }}>
-                <span style={{ fontSize: '13px', color: '#9CA3AF' }}>{label}</span>
-                <span style={{ fontSize: '14px', color: '#1F2937', fontWeight: 500 }}>{value || '—'}</span>
+              <div key={label} className="flex items-center justify-between gap-3" style={{ minHeight: 40, borderBottom: '1px solid var(--ds-row-line)' }}>
+                <span style={{ fontSize: '13px', color: 'var(--ds-muted)' }}>{label}</span>
+                <span style={{ fontSize: '14px', color: 'var(--ds-text)', fontWeight: 500 }}>{value || '—'}</span>
               </div>
             ))}
           </Group>
@@ -756,7 +756,7 @@ function InvoiceDetailScreen({
                 keywords: (s as { hp?: string }).hp,
               }))}
             />
-            <p style={{ margin: '3px 2px 0', fontSize: '11.5px', color: '#9CA3AF' }}>
+            <p style={{ margin: '3px 2px 0', fontSize: '11.5px', color: 'var(--ds-muted)' }}>
               חיפוש לפי שם או ח.פ. · שינוי כאן מעביר את החשבונית לכרטסת של הספק הנבחר
             </p>
           </div>
@@ -795,7 +795,7 @@ function InvoiceDetailScreen({
               of those and the gross recomputes. Deliberately NOT tightened with the
               rest of the form — it is the figure the whole screen is about. */}
           <div style={{
-            background: '#FAFAFC', border: '1.5px solid #F0D4DA', borderRadius: '12px',
+            background: 'var(--ds-th-bg)', border: '1.5px solid #F0D4DA', borderRadius: '12px',
             padding: '14px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px',
           }}>
             <input
@@ -810,7 +810,7 @@ function InvoiceDetailScreen({
                 textAlign: 'right',
               }}
             />
-            <span style={{ fontSize: '14px', color: '#9CA3AF', textAlign: 'left' }}>
+            <span style={{ fontSize: '14px', color: 'var(--ds-muted)', textAlign: 'left' }}>
               סכום כולל<br />
               <span style={{ fontSize: '12px' }}>
                 ניתן לעריכה — המערכת תחשב לפי מע״מ {vatPercentFor(form.invoiceDate)}%
@@ -820,7 +820,7 @@ function InvoiceDetailScreen({
           {/* Amounts are derived to the agora, so anything above half an agora is a
               real inconsistency in the document — not a rounding artefact. */}
           {Math.abs(total - (Number(form.amount) || 0)) > 0.005 && (
-            <p style={{ margin: '6px 2px 0', fontSize: '12px', color: '#DC2626' }}>
+            <p style={{ margin: '6px 2px 0', fontSize: '12px', color: 'var(--ds-st-error)' }}>
               שים לב: סכום לפני מע״מ + מע״מ = {formatILS(total)}, ולא {formatILS(Number(form.amount) || 0)}
             </p>
           )}
@@ -873,7 +873,7 @@ function InvoiceDetailScreen({
             invoice's own list was stored and invisible, which is the worst of
             both — nobody could check it and nobody could fix it. */}
         {(lineDraftOpen || (form.lineDetails ?? '').trim()) && (
-          <div style={{ background: 'white', borderRadius: '14px', border: '1px solid #EEEEF2', padding: '14px' }}>
+          <div style={{ background: 'white', borderRadius: '14px', border: '1px solid var(--ds-border)', padding: '14px' }}>
             <div className="flex items-center gap-2" style={{ marginBottom: '7px' }}>
               <FileText size={15} style={{ color: 'var(--brand-primary)' }} />
               <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: 'var(--brand-primary)' }}>פריטים בחשבונית</h3>
@@ -910,12 +910,12 @@ function InvoiceDetailScreen({
                     type="button"
                     onClick={() => setLineDraftOpen(false)}
                     className="rounded-xl"
-                    style={{ background: 'white', color: '#6B6E73', border: '1px solid #E2E4E9', padding: '7px 14px', fontSize: '13px', cursor: 'pointer', fontFamily: 'inherit' }}
+                    style={{ background: 'white', color: 'var(--ds-text-2)', border: '1px solid var(--ds-border)', padding: '7px 14px', fontSize: '13px', cursor: 'pointer', fontFamily: 'inherit' }}
                   >ביטול</button>
                 </div>
               </>
             ) : (
-              <p style={{ margin: 0, fontSize: '13px', lineHeight: 1.6, whiteSpace: 'pre-wrap', color: '#4B5563' }}>
+              <p style={{ margin: 0, fontSize: '13px', lineHeight: 1.6, whiteSpace: 'pre-wrap', color: 'var(--ds-text-2)' }}>
                 {/* The item text carries the unit price inline — an employee reads it without. */}
                 {employee ? stripPrices(form.lineDetails) : form.lineDetails}
               </p>
@@ -929,14 +929,14 @@ function InvoiceDetailScreen({
             send-by-mail button does not belong beside the invoice number. Same
             block as StatementReconciliation's — textarea, save, two send buttons
             that are not wired yet, and a status line that says so. */}
-        <div style={{ background: 'white', borderRadius: '14px', border: '1px solid #EEEEF2', padding: '14px' }}>
+        <div style={{ background: 'white', borderRadius: '14px', border: '1px solid var(--ds-border)', padding: '14px' }}>
           <div className="flex items-center gap-2" style={{ marginBottom: '7px' }}>
             <StickyNote size={15} style={{ color: 'var(--brand-primary)' }} />
             <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: 'var(--brand-primary)' }}>הערות לחשבונית</h3>
             {/* Until the two send buttons below are wired, this is how the text
                 gets out of the system: copy, and paste into the mail. */}
             <CopyButton text={form.notes ?? ''} title="העתקת ההערה" />
-            <span style={{ marginInlineStart: 'auto', fontSize: '11.5px', color: '#9CA3AF' }}>
+            <span style={{ marginInlineStart: 'auto', fontSize: '11.5px', color: 'var(--ds-muted)' }}>
               מופיעה גם בהערות הספק
             </span>
           </div>
@@ -970,7 +970,7 @@ function InvoiceDetailScreen({
               style={{ background: 'white', color: 'var(--brand-primary)', border: '1px solid var(--brand-primary)', padding: '7px 14px', fontSize: '13px', cursor: 'pointer', fontFamily: 'inherit', opacity: (form.notes ?? '').trim() ? 1 : 0.45 }}
             >שליחה בוואטסאפ</button>
             </>}
-            <span style={{ marginInlineStart: 'auto', fontSize: '11.5px', color: noteState === 'error' ? '#DC2626' : '#9CA3AF' }}>
+            <span style={{ marginInlineStart: 'auto', fontSize: '11.5px', color: noteState === 'error' ? 'var(--ds-st-error)' : 'var(--ds-muted)' }}>
               {noteState === 'saving' ? 'שומר…'
                 : noteState === 'saved' ? 'ההערה נשמרה'
                 : noteState === 'error' ? 'ההערה לא נשמרה — נסי שוב'
@@ -980,7 +980,7 @@ function InvoiceDetailScreen({
           <NotActiveYet open={!!notActive} feature={notActive ?? undefined} onClose={() => setNotActive(null)} />
           {/* The record's note thread (demo): the conversation about THIS
               invoice, the field above shown first as its opening entry. */}
-          <div style={{ marginTop: '12px', paddingTop: '10px', borderTop: '1px solid #EEEEF2' }}>
+          <div style={{ marginTop: '12px', paddingTop: '10px', borderTop: '1px solid var(--ds-border)' }}>
             <RecordNotesThread supplierId={invoice.supplierId || null} recordType="invoice" recordId={invoice.id} legacy={invoice.notes} />
           </div>
         </div>
@@ -1065,11 +1065,11 @@ function InvoiceDetailScreen({
             {/* Headline is the SUPPLIER's invoice number — that's what the owner
                 matches against the paper document. The system id stays visible
                 next to it, in a lighter weight, for support/lookup. */}
-            <h2 style={{ margin: 0, fontSize: '19px', fontWeight: 600, color: '#1F2937' }}>
+            <h2 style={{ margin: 0, fontSize: '19px', fontWeight: 600, color: 'var(--ds-text)' }}>
               {form.invoiceNumber || form.id}
             </h2>
             {form.invoiceNumber && (
-              <span style={{ fontSize: '13px', color: '#9CA3AF' }} title="מספר במערכת">
+              <span style={{ fontSize: '13px', color: 'var(--ds-muted)' }} title="מספר במערכת">
                 {form.id}
               </span>
             )}
@@ -1088,15 +1088,15 @@ function InvoiceDetailScreen({
               {form.supplier}
             </button>
           ) : (
-            <p style={{ margin: '3px 0 0', fontSize: '13px', color: '#9CA3AF' }}>{form.supplier}</p>
+            <p style={{ margin: '3px 0 0', fontSize: '13px', color: 'var(--ds-muted)' }}>{form.supplier}</p>
           )}
         </div>
 
         <button
           onClick={onBack}
           style={{
-            background: 'white', border: '1.5px solid #DEDFE5', borderRadius: '12px',
-            padding: '10px 16px', fontSize: '14px', color: '#6B7280', cursor: 'pointer',
+            background: 'white', border: '1.5px solid var(--ds-border)', borderRadius: '12px',
+            padding: '10px 16px', fontSize: '14px', color: 'var(--ds-text-2)', cursor: 'pointer',
             display: 'flex', alignItems: 'center', gap: '6px',
           }}
         >
@@ -1136,12 +1136,12 @@ function InvoiceDetailScreen({
             onClick={e => e.stopPropagation()}
           >
             <div style={{ fontSize: '44px', marginBottom: '12px' }}>🗑️</div>
-            <h3 style={{ margin: '0 0 10px', fontSize: '18px', fontWeight: 700, color: '#1F2937' }}>
+            <h3 style={{ margin: '0 0 10px', fontSize: '18px', fontWeight: 700, color: 'var(--ds-text)' }}>
               מחיקת חשבונית
             </h3>
-            <p style={{ margin: '0 0 24px', fontSize: '14px', color: '#6B7280', lineHeight: 1.6 }}>
+            <p style={{ margin: '0 0 24px', fontSize: '14px', color: 'var(--ds-text-2)', lineHeight: 1.6 }}>
               בטוחה שתרצי למחוק את החשבונית?{' '}
-              <span style={{ color: '#DC2626', fontWeight: 600 }}>
+              <span style={{ color: 'var(--ds-st-error)', fontWeight: 600 }}>
                 הפעולה תמחק גם את הקובץ מהדרייב ולא ניתנת לביטול.
               </span>
             </p>
@@ -1171,21 +1171,21 @@ function InvoiceDetailScreen({
             onClick={e => e.stopPropagation()}
           >
             <div style={{ fontSize: '44px', marginBottom: '12px' }}>🔁</div>
-            <h3 style={{ margin: '0 0 10px', fontSize: '18px', fontWeight: 700, color: '#1F2937' }}>
+            <h3 style={{ margin: '0 0 10px', fontSize: '18px', fontWeight: 700, color: 'var(--ds-text)' }}>
               {isCredit ? 'החזרה לחשבונית חיוב' : 'סימון כחשבונית זיכוי'}
             </h3>
-            <p style={{ margin: '0 0 18px', fontSize: '14px', color: '#6B7280', lineHeight: 1.6 }}>
+            <p style={{ margin: '0 0 18px', fontSize: '14px', color: 'var(--ds-text-2)', lineHeight: 1.6 }}>
               {isCredit
                 ? 'המסמך יחזור להיות חשבונית חיוב רגילה, והסכומים יחזרו להיות חיוביים.'
                 : 'המסמך יסומן כזיכוי. הסכומים יהפכו לשליליים, כך שהזיכוי יקזז את יתרת הספק במקום להגדיל אותה.'}
             </p>
 
             <div style={{
-              background: '#FAFAFC', border: '1.5px solid #F0D4DA', borderRadius: '12px',
+              background: 'var(--ds-th-bg)', border: '1.5px solid #F0D4DA', borderRadius: '12px',
               padding: '14px 18px', marginBottom: '18px',
               display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px',
             }}>
-              <span style={{ fontSize: '18px', fontWeight: 600, color: '#9CA3AF', textDecoration: 'line-through' }}>
+              <span style={{ fontSize: '18px', fontWeight: 600, color: 'var(--ds-muted)', textDecoration: 'line-through' }}>
                 {formatILS(total)}
               </span>
               <ChevronRight size={18} color="#9CA3AF" />
@@ -1194,7 +1194,7 @@ function InvoiceDetailScreen({
               </span>
             </div>
 
-            <p style={{ margin: '0 0 24px', fontSize: '13px', color: '#6B7280' }}>
+            <p style={{ margin: '0 0 24px', fontSize: '13px', color: 'var(--ds-text-2)' }}>
               יתרת הספק {form.supplier ? `"${form.supplier}" ` : ''}
               {isCredit ? 'תגדל' : 'תקטן'} ב־{formatILS(Math.abs(total) * 2)}.
             </p>
@@ -1235,7 +1235,7 @@ function DupCompareButton({ onClick }: { onClick: (e: React.MouseEvent) => void 
       title="קיימת חשבונית נוספת עם אותו מספר לספק זה — פתיחת ההשוואה"
       style={{
         display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0,
-        background: '#FFFBEB', border: '1px solid #FCD34D', color: '#92400E', borderRadius: '8px',
+        background: 'var(--ds-tint-wait)', border: '1px solid #FCD34D', color: '#92400E', borderRadius: '8px',
         padding: '2px 8px', minHeight: 28, fontSize: '12px', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
       }}
     >
@@ -1701,7 +1701,7 @@ function InvoicesScreen({
   return (
     <div className="space-y-5" dir="rtl">
       {error && (
-        <div className="rounded-xl p-3 text-sm text-right" style={{ background: '#FEF9C3', color: '#92400E' }}>
+        <div className="rounded-xl p-3 text-sm text-right" style={{ background: 'var(--ds-tint-wait-2)', color: 'var(--ds-st-wait)' }}>
           לא ניתן לטעון נתונים מהשרת — מוצגים נתוני ברירת מחדל
         </div>
       )}
@@ -1714,7 +1714,7 @@ function InvoicesScreen({
       </div>
 
       {matching && !startDate && (
-        <div className="rounded-xl p-3 text-sm text-right" style={{ background: '#FEF9C3', color: '#92400E' }}>
+        <div className="rounded-xl p-3 text-sm text-right" style={{ background: 'var(--ds-tint-wait-2)', color: 'var(--ds-st-wait)' }}>
           לא נקבע תאריך תחילת מעקב (בהגדרות). אפשר לסמן ״שולם״ על כל חשבונית גם בלעדיו.
         </div>
       )}
@@ -1731,16 +1731,16 @@ function InvoicesScreen({
                 type="button"
                 onClick={() => setPayFilter(payFilter === t.key ? null : t.key)}
                 className="bg-white rounded-2xl border p-4 text-right"
-                style={{ borderColor: payFilter === t.key ? t.tone : '#EEEEF2', boxShadow: payFilter === t.key ? `inset 0 0 0 1px ${t.tone}` : undefined, minHeight: 44, cursor: 'pointer' }}
+                style={{ borderColor: payFilter === t.key ? t.tone : 'var(--ds-border)', boxShadow: payFilter === t.key ? `inset 0 0 0 1px ${t.tone}` : undefined, minHeight: 44, cursor: 'pointer' }}
               >
-                <div style={{ fontSize: '13px', fontWeight: 600, color: '#4B5563' }}>{t.label}</div>
+                <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ds-text-2)' }}>{t.label}</div>
                 <div style={{ fontSize: '24px', fontWeight: 800, color: t.tone, marginTop: '2px' }}>{t.value}</div>
-                <div style={{ fontSize: '12px', color: '#6B7280' }}>{t.sub}</div>
+                <div style={{ fontSize: '12px', color: 'var(--ds-text-2)' }}>{t.sub}</div>
               </button>
             ))}
           </div>
           {payFilter && (
-            <div className="text-sm" style={{ color: '#4B5563' }}>
+            <div className="text-sm" style={{ color: 'var(--ds-text-2)' }}>
               {payFilter === 'unmatched' ? 'מוצגות חשבוניות פתוחות של ספקים שיש להם תשלום שלא הותאם.' : 'הרשימה מסוננת לפי האריח שנבחר.'}{' '}
               <button type="button" onClick={() => setPayFilter(null)} style={{ color: 'var(--brand-primary)', textDecoration: 'underline', background: 'none', border: 'none', cursor: 'pointer', minHeight: 44, fontFamily: 'inherit' }}>הצג הכול</button>
             </div>
@@ -1750,8 +1750,8 @@ function InvoicesScreen({
             <div className="bg-white rounded-2xl border" style={{ borderColor: '#FCD34D', padding: '14px 16px' }}>
               <div className="flex items-center gap-2" style={{ marginBottom: '8px' }}>
                 <AlertTriangle className="w-5 h-5" style={{ color: '#D97706' }} />
-                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: '#92400E' }}>תשלומים לסימון</h3>
-                <span style={{ fontSize: '12px', color: '#6B7280' }}>
+                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: 'var(--ds-st-wait)' }}>תשלומים לסימון</h3>
+                <span style={{ fontSize: '12px', color: 'var(--ds-text-2)' }}>
                   {decisions.length} תשלומים מאז {isoDay(startDate)} שעוד לא סומנו על חשבונית. המערכת לא משייכת לבד — רק מציעה
                 </span>
               </div>
@@ -1760,11 +1760,11 @@ function InvoicesScreen({
                   const p = d.payment
                   const pid = String(p.id)
                   return (
-                    <div key={pid} className="flex items-center flex-wrap rounded-xl" style={{ gap: '8px', padding: '8px 10px', background: '#FFFBEB' }}>
+                    <div key={pid} className="flex items-center flex-wrap rounded-xl" style={{ gap: '8px', padding: '8px 10px', background: 'var(--ds-tint-wait)' }}>
                       <div style={{ fontSize: '13.5px', flex: '1 1 260px', minWidth: 0 }}>
                         <b>{supplierName(p.supplier_id)}</b> · תשלום · <b>{formatILS(Number(p.amount) || 0)}</b> · {isoDay(String(p.payment_date ?? ''))}
-                        {p.payment_type ? <span style={{ color: '#6B7280' }}> · {String(p.payment_type)}</span> : null}
-                        <div style={{ fontSize: '12px', color: '#6B7280' }}>
+                        {p.payment_type ? <span style={{ color: 'var(--ds-text-2)' }}> · {String(p.payment_type)}</span> : null}
+                        <div style={{ fontSize: '12px', color: 'var(--ds-text-2)' }}>
                           {d.candidates.length >= 2
                             ? `${d.candidates.length} חשבוניות פתוחות באותו סכום — לאיזו שייך?`
                             : d.candidates.length === 1
@@ -1789,7 +1789,7 @@ function InvoicesScreen({
                   )
                 })}
               </div>
-              {linkErr && !pickFor && <p style={{ margin: '8px 0 0', fontSize: '12.5px', color: '#B91C1C' }}>{linkErr}</p>}
+              {linkErr && !pickFor && <p style={{ margin: '8px 0 0', fontSize: '12.5px', color: 'var(--ds-st-error)' }}>{linkErr}</p>}
             </div>
           )}
         </>
@@ -1826,7 +1826,7 @@ function InvoicesScreen({
         />
         <div
           className="flex items-center gap-2 flex-1 bg-white rounded-xl border px-4"
-          style={{ borderColor: '#EEEEF2', minHeight: '44px' }}
+          style={{ borderColor: 'var(--ds-border)', minHeight: '44px' }}
         >
           <Search className="w-4 h-4 text-gray-400 flex-shrink-0" />
           <input
@@ -1845,17 +1845,17 @@ function InvoicesScreen({
       {dupCount > 0 && filter !== 'כפילויות' && (
         <div
           className="rounded-2xl p-4 border flex items-center justify-between cursor-pointer"
-          style={{ background: '#FFFBEB', borderColor: '#FDE68A' }}
+          style={{ background: 'var(--ds-tint-wait)', borderColor: 'var(--ds-tint-wait-line)' }}
           onClick={() => setFilter('כפילויות')}
         >
           {/* RIGHT (first in RTL): icon + warning text */}
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
-              style={{ background: '#FEF3C7', color: '#D97706' }}>
+              style={{ background: 'var(--ds-tint-wait-2)', color: '#D97706' }}>
               <AlertTriangle className="w-5 h-5" />
             </div>
             <div className="text-right">
-              <p className="font-bold text-sm" style={{ color: '#92400E' }}>
+              <p className="font-bold text-sm" style={{ color: 'var(--ds-st-wait)' }}>
                 נמצאו {dupCount} חשבוניות עם מספר כפול אפשרי
               </p>
               <p className="text-xs text-gray-500 mt-0.5">יש לבדוק ולאשר או למחוק לפני סגירת חודש</p>
@@ -1872,7 +1872,7 @@ function InvoicesScreen({
       )}
 
       {filter === 'כפילויות' && dupCount > 0 && (
-        <p className="text-sm" style={{ margin: 0, color: '#92400E' }}>
+        <p className="text-sm" style={{ margin: 0, color: 'var(--ds-st-wait)' }}>
           לחיצה על שורה (או על "השוואה") פותחת את שתי החשבוניות זו מול זו — שם מוחקים אחת או מאשרים ששתיהן תקינות.
         </p>
       )}
@@ -1903,8 +1903,8 @@ function InvoicesScreen({
             {pageRows.visible.map((inv, index) => {
               const lowConf   = isLowConfidence(inv)
               const flags = [
-                inv.isDuplicate      && { label: 'כפילות',       bg: '#FEF3C7', color: '#92400E' },
-                inv.hasError         && { label: 'שגיאה',         bg: '#FEE2E2', color: '#DC2626' },
+                inv.isDuplicate      && { label: 'כפילות',       bg: 'var(--ds-tint-wait-2)', color: 'var(--ds-st-wait)' },
+                inv.hasError         && { label: 'שגיאה',         bg: 'var(--ds-tint-error-2)', color: 'var(--ds-st-error)' },
               ].filter(Boolean) as { label: string; bg: string; color: string }[]
               const payState = payStateOf.get(inv.id)
               const pre = payState?.kind === 'pre_tracking'
@@ -1941,7 +1941,7 @@ function InvoicesScreen({
                         style={{
                           fontSize: '14px',
                           fontWeight: 700,
-                          color: '#1F2937',
+                          color: 'var(--ds-text)',
                           minWidth: 0,
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
@@ -1991,22 +1991,22 @@ function InvoicesScreen({
                   {!isMobile && (
                     <div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <span style={{ fontSize: '13px', color: '#374151' }}>{inv.invoiceNumber || inv.id}</span>
+                        <span style={{ fontSize: '13px', color: 'var(--ds-text)' }}>{inv.invoiceNumber || inv.id}</span>
                         {dupIds.has(inv.id) && <DupCompareButton onClick={e => openDupModal(inv, e)} />}
                       </div>
-                      <span style={{ fontSize: '12px', color: '#9CA3AF', display: 'block', marginTop: '2px' }}>{inv.date}</span>
+                      <span style={{ fontSize: '12px', color: 'var(--ds-muted)', display: 'block', marginTop: '2px' }}>{inv.date}</span>
                     </div>
                   )}
 
                   {/* Col 3: קטגוריה (desktop only) */}
                   {!isMobile && !isTablet && (
-                    <span style={{ fontSize: '12px', color: '#6B7280' }}>{inv.category || ''}</span>
+                    <span style={{ fontSize: '12px', color: 'var(--ds-text-2)' }}>{inv.category || ''}</span>
                   )}
 
                   {showNoteCol && (
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
                       {deliveriesFor(inv.id).length === 0
-                        ? <span style={{ fontSize: '12px', color: '#9CA3AF' }}>—</span>
+                        ? <span style={{ fontSize: '12px', color: 'var(--ds-muted)' }}>—</span>
                         : deliveriesFor(inv.id).map(nid => {
                             const n = pipelineNotes.find(x => x.id === nid)
                             return (
@@ -2021,7 +2021,7 @@ function InvoicesScreen({
                   )}
 
                   {/* Col 4: סכום */}
-                  <span style={{ fontSize: '14px', fontWeight: 800, color: '#1F2937', whiteSpace: 'nowrap' }}>
+                  <span style={{ fontSize: '14px', fontWeight: 800, color: 'var(--ds-text)', whiteSpace: 'nowrap' }}>
                     {formatILS(inv.amount)}
                   </span>
 
@@ -2064,13 +2064,13 @@ function InvoicesScreen({
             <div dir="rtl" style={{ background: 'white', borderRadius: '18px', width: '100%', maxWidth: '560px', maxHeight: '88vh', overflowY: 'auto', padding: '20px' }}
               onClick={e => e.stopPropagation()}>
               <h3 style={{ margin: '0 0 4px', fontSize: '17px', fontWeight: 800 }}>שיוך תשלום — {supplierName(p.supplier_id)}</h3>
-              <p style={{ margin: '0 0 12px', fontSize: '13px', color: '#6B7280' }}>
+              <p style={{ margin: '0 0 12px', fontSize: '13px', color: 'var(--ds-text-2)' }}>
                 {formatILS(payAmt)} · {isoDay(String(p.payment_date ?? ''))}. סמני את החשבוניות שהתשלום הזה משלם — אחת או כמה.
               </p>
-              {open.length === 0 && <p style={{ fontSize: '13px', color: '#9CA3AF' }}>אין לספק הזה חשבוניות פתוחות מאז תחילת המעקב.</p>}
+              {open.length === 0 && <p style={{ fontSize: '13px', color: 'var(--ds-muted)' }}>אין לספק הזה חשבוניות פתוחות מאז תחילת המעקב.</p>}
               <div className="flex flex-col" style={{ gap: '6px' }}>
                 {open.map(i => (
-                  <label key={i.id} className="flex items-center rounded-xl border" style={{ gap: '10px', padding: '8px 12px', minHeight: 44, borderColor: picked.has(i.id) ? 'var(--brand-primary)' : '#E2E4E9', cursor: 'pointer' }}>
+                  <label key={i.id} className="flex items-center rounded-xl border" style={{ gap: '10px', padding: '8px 12px', minHeight: 44, borderColor: picked.has(i.id) ? 'var(--brand-primary)' : 'var(--ds-border)', cursor: 'pointer' }}>
                     <input type="checkbox" checked={picked.has(i.id)} style={{ width: 20, height: 20 }}
                       onChange={() => setPicked(prev => { const n = new Set(prev); if (n.has(i.id)) n.delete(i.id); else n.add(i.id); return n })} />
                     <span style={{ fontSize: '13.5px', flex: 1 }}><b>{i.invoiceNumber || i.id}</b> · {i.date}</span>
@@ -2078,11 +2078,11 @@ function InvoicesScreen({
                   </label>
                 ))}
               </div>
-              <p style={{ margin: '12px 0 0', fontSize: '13px', fontWeight: 700, color: Math.abs(sum - payAmt) < 0.005 ? '#166534' : '#92400E' }}>
+              <p style={{ margin: '12px 0 0', fontSize: '13px', fontWeight: 700, color: Math.abs(sum - payAmt) < 0.005 ? 'var(--ds-st-done)' : 'var(--ds-st-wait)' }}>
                 נבחרו {formatILS(sum)} מתוך תשלום של {formatILS(payAmt)}
                 {picked.size > 0 && Math.abs(sum - payAmt) >= 0.005 && ' — הסכומים לא שווים (תשלום חלקי או עודף)'}
               </p>
-              {linkErr && <p style={{ margin: '6px 0 0', fontSize: '12.5px', color: '#B91C1C' }}>{linkErr}</p>}
+              {linkErr && <p style={{ margin: '6px 0 0', fontSize: '12.5px', color: 'var(--ds-st-error)' }}>{linkErr}</p>}
               <div className="flex" style={{ gap: '8px', marginTop: '14px' }}>
                 <Button variant="primary" disabled={linkBusy || picked.size === 0} onClick={() => void linkMany(pid, [...picked])}>
                   {linkBusy ? 'משייכת…' : `שיוך ${picked.size || ''} חשבוניות`}
@@ -2105,15 +2105,15 @@ function InvoicesScreen({
             onClick={e => e.stopPropagation()}
           >
             {/* Modal header */}
-            <div style={{ padding: '20px 24px', borderBottom: '1px solid #EEEEF2', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--ds-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <button
                 onClick={closeDupModal}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9CA3AF', padding: '4px', borderRadius: '8px' }}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ds-muted)', padding: '4px', borderRadius: '8px' }}
               >
                 <X className="w-5 h-5" />
               </button>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <h2 style={{ fontSize: '17px', fontWeight: 600, color: '#1F2937', margin: 0 }}>השוואת חשבוניות כפולות</h2>
+                <h2 style={{ fontSize: '17px', fontWeight: 600, color: 'var(--ds-text)', margin: 0 }}>השוואת חשבוניות כפולות</h2>
                 <AlertTriangle className="w-5 h-5" style={{ color: '#D97706' }} />
               </div>
             </div>
@@ -2121,12 +2121,12 @@ function InvoicesScreen({
             {/* Column sub-headers — each side gets an eye (open the real source
                 document) and a trash (choose this one to delete). */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '6px', padding: '14px 24px 8px' }}>
-              <span style={{ fontSize: '11px', fontWeight: 700, color: '#6B7280', textAlign: 'right' }}>שדה</span>
+              <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--ds-text-2)', textAlign: 'right' }}>שדה</span>
               {([
                 // Titled by which one arrived when — not by which row was clicked,
                 // which said "this invoice" about whichever side the alert opened.
                 { title: dupModal.invoice.duplicateFlag ? 'הגיעה שנייה — סומנה ככפולה' : 'הגיעה ראשונה', inv: dupModal.invoice, color: 'var(--brand-primary)', key: 'invoice' as const },
-                { title: dupModal.pair.duplicateFlag    ? 'הגיעה שנייה — סומנה ככפולה' : 'הגיעה ראשונה', inv: dupModal.pair,    color: '#9CA3AF', key: 'pair'    as const },
+                { title: dupModal.pair.duplicateFlag    ? 'הגיעה שנייה — סומנה ככפולה' : 'הגיעה ראשונה', inv: dupModal.pair,    color: 'var(--ds-muted)', key: 'pair'    as const },
               ]).map(({ title, inv, color, key }) => (
                 <div key={key} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
                   <span style={{ fontSize: '11px', fontWeight: 700, color, textAlign: 'center' }}>{title}</span>
@@ -2134,14 +2134,14 @@ function InvoicesScreen({
                     <button
                       onClick={() => openInvoiceSource(inv)}
                       title="פתח את מסמך המקור"
-                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '30px', height: '30px', borderRadius: '8px', background: '#F3F4F6', color: '#374151', border: 'none', cursor: 'pointer' }}
+                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '30px', height: '30px', borderRadius: '8px', background: 'var(--ds-tag-bg)', color: 'var(--ds-text)', border: 'none', cursor: 'pointer' }}
                     >
                       <Eye className="w-4 h-4" />
                     </button>
                     <button
                       onClick={() => setDeleteTarget(key)}
                       title="בחר למחיקה"
-                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '30px', height: '30px', borderRadius: '8px', background: '#FEF2F2', color: '#DC2626', border: '1px solid #FECACA', cursor: 'pointer' }}
+                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '30px', height: '30px', borderRadius: '8px', background: 'var(--ds-tint-error)', color: 'var(--ds-st-error)', border: '1px solid var(--ds-tint-error-line)', cursor: 'pointer' }}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -2168,27 +2168,27 @@ function InvoicesScreen({
                     style={{
                       display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '6px',
                       padding: '9px 10px', borderRadius: '8px', marginBottom: '3px',
-                      background: diff ? '#FFFBEB' : '#F9FAFB',
+                      background: diff ? 'var(--ds-tint-wait)' : 'var(--ds-th-bg)',
                     }}
                   >
-                    <span style={{ fontSize: '12px', color: '#6B7280', textAlign: 'right' }}>{label}</span>
-                    <span style={{ fontSize: '13px', fontWeight: 700, color: diff ? '#D97706' : '#1F2937', textAlign: 'center' }}>{a || '—'}</span>
-                    <span style={{ fontSize: '13px', fontWeight: 600, color: diff ? '#9CA3AF' : '#374151', textAlign: 'center' }}>{b || '—'}</span>
+                    <span style={{ fontSize: '12px', color: 'var(--ds-text-2)', textAlign: 'right' }}>{label}</span>
+                    <span style={{ fontSize: '13px', fontWeight: 700, color: diff ? '#D97706' : 'var(--ds-text)', textAlign: 'center' }}>{a || '—'}</span>
+                    <span style={{ fontSize: '13px', fontWeight: 600, color: diff ? 'var(--ds-muted)' : 'var(--ds-text)', textAlign: 'center' }}>{b || '—'}</span>
                   </div>
                 )
               })}
             </div>
 
             {dupError && (
-              <p role="alert" style={{ margin: '0 24px 12px', padding: '10px 12px', borderRadius: '10px', background: '#FEF2F2', border: '1px solid #FECACA', color: '#991B1B', fontSize: '13px', textAlign: 'right' }}>
+              <p role="alert" style={{ margin: '0 24px 12px', padding: '10px 12px', borderRadius: '10px', background: 'var(--ds-tint-error)', border: '1px solid var(--ds-tint-error-line)', color: 'var(--ds-st-error)', fontSize: '13px', textAlign: 'right' }}>
                 {dupError}
               </p>
             )}
 
             {/* Delete confirmation — names WHICH side is being deleted */}
             {deleteTarget && (
-              <div style={{ margin: '0 24px 16px', padding: '16px', borderRadius: '12px', background: '#FEF2F2', border: '1px solid #FECACA' }}>
-                <p style={{ fontSize: '14px', fontWeight: 600, color: '#991B1B', textAlign: 'right', margin: '0 0 12px' }}>
+              <div style={{ margin: '0 24px 16px', padding: '16px', borderRadius: '12px', background: 'var(--ds-tint-error)', border: '1px solid var(--ds-tint-error-line)' }}>
+                <p style={{ fontSize: '14px', fontWeight: 600, color: 'var(--ds-st-error)', textAlign: 'right', margin: '0 0 12px' }}>
                   למחוק את {deleteTarget === 'invoice' ? 'החשבונית הזו' : 'הכפילות האפשרית'}? פעולה זו בלתי הפיכה ותמחק גם את הקובץ מ-Drive.
                 </p>
                 <div style={{ display: 'flex', gap: '8px' }}>
@@ -2205,7 +2205,7 @@ function InvoicesScreen({
             {/* Keep-both action — deleting is done per-side via the trash icons above */}
             {!deleteTarget && (
               <div style={{ padding: '0 24px 24px' }}>
-                <p style={{ fontSize: '12px', color: '#9CA3AF', textAlign: 'right', margin: '0 0 10px' }}>
+                <p style={{ fontSize: '12px', color: 'var(--ds-muted)', textAlign: 'right', margin: '0 0 10px' }}>
                   השווה בעזרת 👁, ובחר איזו חשבונית למחוק — או השאר את שתיהן.
                 </p>
                 <Button variant="primary" className="w-full" onClick={handleApproveAll} disabled={dupBusy}>
@@ -2254,7 +2254,7 @@ function PipelineRow({ stage, onOpen, onView }: {
       {stage ? (
         <div className="flex items-center gap-2 flex-wrap">
           {/* No stage label (05.11) — only the fact that a chain exists. */}
-          <span style={{ fontSize: '13px', color: '#374151' }}>מקושרת לסחורה.</span>
+          <span style={{ fontSize: '13px', color: 'var(--ds-text)' }}>מקושרת לסחורה.</span>
           {onView && (
             <button
               onClick={onView}
@@ -2264,7 +2264,7 @@ function PipelineRow({ stage, onOpen, onView }: {
         </div>
       ) : (
         <div className="flex items-center gap-2 flex-wrap">
-          <span style={{ fontSize: '13px', color: '#6B6E73' }}>
+          <span style={{ fontSize: '13px', color: 'var(--ds-text-2)' }}>
             לא מקושרת לסחורה.
           </span>
           <button

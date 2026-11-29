@@ -80,8 +80,8 @@ export function LedgerResetControl({
         disabled={disabled}
         className="inline-flex items-center gap-1.5"
         style={{
-          padding: '6px 12px', border: '1px solid #E2E4E9', background: 'white',
-          color: '#6B6E73', fontSize: '12.5px', fontWeight: 600, fontFamily: 'inherit',
+          padding: '6px 12px', border: '1px solid var(--ds-border)', background: 'white',
+          color: 'var(--ds-text-2)', fontSize: '12.5px', fontWeight: 600, fontFamily: 'inherit',
           cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.5 : 1,
           borderRadius: 'var(--ui-radius, 2px)',
         }}
@@ -104,13 +104,13 @@ export function LedgerResetControl({
         <button
           onClick={close}
           title="ביטול"
-          style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#9CA3AF', padding: 0, display: 'flex' }}
+          style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--ds-muted)', padding: 0, display: 'flex' }}
         ><X size={15} /></button>
       </div>
 
       {stage === 'ask' ? (
         <>
-          <p style={{ fontSize: '12.5px', color: '#6B6E73', margin: '0 0 10px', lineHeight: 1.6 }}>
+          <p style={{ fontSize: '12.5px', color: 'var(--ds-text-2)', margin: '0 0 10px', lineHeight: 1.6 }}>
             היתרה תתאפס ל־0 נכון להיום. החשבוניות והתשלומים נשארים במקומם ואפשר
             לבטל את האיפוס בכל רגע.
           </p>
@@ -127,8 +127,8 @@ export function LedgerResetControl({
             <button
               onClick={close}
               style={{
-                padding: '7px 16px', border: '1px solid #E2E4E9', background: 'white',
-                color: '#6B6E73', fontSize: '12.5px', fontWeight: 600, cursor: 'pointer',
+                padding: '7px 16px', border: '1px solid var(--ds-border)', background: 'white',
+                color: 'var(--ds-text-2)', fontSize: '12.5px', fontWeight: 600, cursor: 'pointer',
                 fontFamily: 'inherit', borderRadius: 'var(--ui-radius, 2px)',
               }}
             >ביטול</button>
@@ -144,15 +144,15 @@ export function LedgerResetControl({
             placeholder="למשל: סגרנו את החוב במזומן, הכרטסת התבלבלה בהעברה מאיירטייבל"
             style={{
               width: '100%', padding: '8px 10px', fontSize: '13px', fontFamily: 'inherit',
-              border: '1px solid #E2E4E9', borderRadius: 'var(--ui-radius, 2px)',
+              border: '1px solid var(--ds-border)', borderRadius: 'var(--ui-radius, 2px)',
               resize: 'vertical', marginBottom: '8px', direction: 'rtl',
             }}
           />
-          <p style={{ fontSize: '11.5px', color: '#9CA3AF', margin: '0 0 10px' }}>
+          <p style={{ fontSize: '11.5px', color: 'var(--ds-muted)', margin: '0 0 10px' }}>
             הסיבה והתאריך יופיעו בשורה דקה בתוך הכרטסת. בהדפסה הם לא מופיעים.
           </p>
           {error && (
-            <p style={{ fontSize: '12px', color: '#B91C1C', margin: '0 0 8px' }}>{error}</p>
+            <p style={{ fontSize: '12px', color: 'var(--ds-st-error)', margin: '0 0 8px' }}>{error}</p>
           )}
           <div className="flex gap-2">
             <button
@@ -160,9 +160,9 @@ export function LedgerResetControl({
               disabled={busy || !reason.trim()}
               style={{
                 padding: '7px 16px', border: '1px solid var(--brand-primary)',
-                background: reason.trim() ? 'var(--brand-primary)' : '#E2E4E9',
-                borderColor: reason.trim() ? 'var(--brand-primary)' : '#E2E4E9',
-                color: reason.trim() ? 'white' : '#9CA3AF', fontSize: '12.5px',
+                background: reason.trim() ? 'var(--brand-primary)' : 'var(--ds-border)',
+                borderColor: reason.trim() ? 'var(--brand-primary)' : 'var(--ds-border)',
+                color: reason.trim() ? 'white' : 'var(--ds-muted)', fontSize: '12.5px',
                 fontWeight: 700, cursor: busy || !reason.trim() ? 'default' : 'pointer',
                 fontFamily: 'inherit', borderRadius: 'var(--ui-radius, 2px)',
               }}
@@ -171,8 +171,8 @@ export function LedgerResetControl({
               onClick={close}
               disabled={busy}
               style={{
-                padding: '7px 16px', border: '1px solid #E2E4E9', background: 'white',
-                color: '#6B6E73', fontSize: '12.5px', fontWeight: 600, cursor: 'pointer',
+                padding: '7px 16px', border: '1px solid var(--ds-border)', background: 'white',
+                color: 'var(--ds-text-2)', fontSize: '12.5px', fontWeight: 600, cursor: 'pointer',
                 fontFamily: 'inherit', borderRadius: 'var(--ui-radius, 2px)',
               }}
             >ביטול</button>

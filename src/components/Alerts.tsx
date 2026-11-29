@@ -32,10 +32,10 @@ type AlertTypeConf = {
 }
 
 const BUCKET_PALETTE: Record<Bucket, { bg: string; color: string }> = {
-  urgent: { bg: '#FEE2E2', color: '#B91C1C' }, // red    — broken, needs manual handling
-  action: { bg: '#FFEDD5', color: '#C2410C' }, // orange — a human action is required
-  check:  { bg: '#FEF9C3', color: '#B45309' }, // yellow — worth a look / verify
-  info:   { bg: '#F3F4F6', color: '#6B7280' }, // gray   — informational
+  urgent: { bg: 'var(--ds-tint-error-2)', color: 'var(--ds-st-error)' }, // red    — broken, needs manual handling
+  action: { bg: '#FFEDD5', color: 'var(--ds-st-wait)' }, // orange — a human action is required
+  check:  { bg: 'var(--ds-tint-wait-2)', color: 'var(--ds-st-wait)' }, // yellow — worth a look / verify
+  info:   { bg: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)' }, // gray   — informational
 }
 
 // Filter-chip labels per bucket (the leading dot mirrors the badge palette).
@@ -163,9 +163,9 @@ const ALERT_TYPE_CONFIG: Record<string, AlertTypeConf> = {
 
   // ── Legacy / mock-only types (kept so demo + mock data still render; no
   //     bucket → intentionally absent from the bucket type filter) ──
-  delivery_note:               { label: 'תעודת משלוח',     Icon: Truck,         bg: '#DBEAFE', color: '#1E40AF' },
-  invoice_unclassified:        { label: 'לא סווג',         Icon: HelpCircle,    bg: '#F3F4F6', color: '#4B5563' },
-  extraction_failed:           { label: 'פענוח נכשל',      Icon: FileWarning,   bg: '#FEE2E2', color: '#B91C1C' },
+  delivery_note:               { label: 'תעודת משלוח',     Icon: Truck,         bg: 'var(--ds-tint-open-2)', color: 'var(--ds-st-open)' },
+  invoice_unclassified:        { label: 'לא סווג',         Icon: HelpCircle,    bg: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)' },
+  extraction_failed:           { label: 'פענוח נכשל',      Icon: FileWarning,   bg: 'var(--ds-tint-error-2)', color: 'var(--ds-st-error)' },
 }
 
 // Resolve config for any alert type. Unknown types get a neutral gray badge
@@ -175,8 +175,8 @@ export function getAlertTypeConf(type: string): AlertTypeConf {
   return ALERT_TYPE_CONFIG[type] ?? {
     label: type || 'לא ידוע',
     Icon: Tag,
-    bg: '#F3F4F6',
-    color: '#6B7280',
+    bg: 'var(--ds-tag-bg)',
+    color: 'var(--ds-text-2)',
   }
 }
 
@@ -186,9 +186,9 @@ const STATUS_CONFIG: Record<AlertStatus, {
   color: string
   indicator: string
 }> = {
-  new:      { label: 'חדש',  bg: '#FEE2E2', color: '#DC2626', indicator: '#EF4444' },
-  read:     { label: 'נקראה', bg: '#F3F4F6', color: '#6B7280', indicator: '#D1D5DB' },
-  resolved: { label: 'טופל', bg: '#DCFCE7', color: '#166534', indicator: '#22C55E' },
+  new:      { label: 'חדש',  bg: 'var(--ds-tint-error-2)', color: 'var(--ds-st-error)', indicator: '#EF4444' },
+  read:     { label: 'נקראה', bg: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)', indicator: '#D1D5DB' },
+  resolved: { label: 'טופל', bg: 'var(--ds-tint-done-2)', color: 'var(--ds-st-done)', indicator: '#22C55E' },
 }
 
 // An alert has exactly three states (owner, 28.11.2026):
@@ -250,7 +250,7 @@ function AlertCard({ alert, onMarkRead, onMarkResolved, onDelete, onClick }: Ale
       } : undefined}
       className={`bg-white rounded-2xl shadow-sm border overflow-hidden transition-all ${clickable ? 'hover:shadow-md' : ''}`}
       style={{
-        borderColor: '#E2E4E9',
+        borderColor: 'var(--ds-border)',
         borderRight: `4px solid ${statusConf.indicator}`,
         opacity: isResolved ? 0.72 : 1,
         cursor: clickable ? 'pointer' : 'default',
@@ -317,14 +317,14 @@ function AlertCard({ alert, onMarkRead, onMarkResolved, onDelete, onClick }: Ale
                   }
                 }}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-opacity hover:opacity-80"
-                style={{ background: '#EFF6FF', color: '#1D4ED8' }}
+                style={{ background: 'var(--ds-tint-open)', color: 'var(--ds-st-open)' }}
               >
                 <Mail className="w-3 h-3" />
                 פתח מייל מקורי
               </button>
             )}
             {mailResult && (
-              <span style={{ fontSize: '11.5px', color: '#6B7280', lineHeight: 1.5 }}>
+              <span style={{ fontSize: '11.5px', color: 'var(--ds-text-2)', lineHeight: 1.5 }}>
                 {emailOpenNote(mailResult)}
               </span>
             )}
@@ -332,7 +332,7 @@ function AlertCard({ alert, onMarkRead, onMarkResolved, onDelete, onClick }: Ale
               <button
                 onClick={() => onMarkResolved(alert.id)}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-opacity hover:opacity-80"
-                style={{ background: '#DCFCE7', color: '#166534' }}
+                style={{ background: 'var(--ds-tint-done-2)', color: 'var(--ds-st-done)' }}
               >
                 <Check className="w-3 h-3" />
                 סמן כטופל
@@ -342,7 +342,7 @@ function AlertCard({ alert, onMarkRead, onMarkResolved, onDelete, onClick }: Ale
               <button
                 onClick={() => onDelete(alert.id)}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-opacity hover:opacity-80"
-                style={{ background: '#FEE2E2', color: '#DC2626' }}
+                style={{ background: 'var(--ds-tint-error-2)', color: 'var(--ds-st-error)' }}
               >
                 <Trash2 className="w-3 h-3" />
                 מחק
@@ -680,11 +680,11 @@ export default function Alerts({
       {filtered.length === 0 ? (
         <div
           className="flex flex-col items-center justify-center rounded-2xl bg-white border shadow-sm"
-          style={{ borderColor: '#E2E4E9', minHeight: '220px' }}
+          style={{ borderColor: 'var(--ds-border)', minHeight: '220px' }}
         >
           <div
             className="w-14 h-14 rounded-2xl flex items-center justify-center mb-4"
-            style={{ background: '#F3F4F6' }}
+            style={{ background: 'var(--ds-tag-bg)' }}
           >
             <Bell className="w-6 h-6 text-gray-300" />
           </div>
@@ -946,20 +946,20 @@ function ApprovalModal({
         style={{ background: 'white', borderRadius: '20px', width: '100%', maxWidth: '720px', maxHeight: '92vh', overflowY: 'auto' }}
       >
         {/* Header */}
-        <div style={{ padding: '18px 22px', borderBottom: '1px solid #EEEEF2', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9CA3AF', padding: '4px' }}>
+        <div style={{ padding: '18px 22px', borderBottom: '1px solid var(--ds-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ds-muted)', padding: '4px' }}>
             <X className="w-5 h-5" />
           </button>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <h2 style={{ fontSize: '17px', fontWeight: 600, color: '#1F2937', margin: 0 }}>
+            <h2 style={{ fontSize: '17px', fontWeight: 600, color: 'var(--ds-text)', margin: 0 }}>
               {isDateGate ? 'תאריך חשוד — נדרש אישור' : 'חשבונית גדולה — נדרש אישור'}
             </h2>
-            <ShieldCheck className="w-5 h-5" style={{ color: '#C2410C' }} />
+            <ShieldCheck className="w-5 h-5" style={{ color: 'var(--ds-st-wait)' }} />
           </div>
         </div>
 
         <div style={{ padding: '16px 22px 0' }}>
-          <p style={{ fontSize: '13px', color: '#6B7280', margin: '0 0 12px', lineHeight: 1.6 }}>
+          <p style={{ fontSize: '13px', color: 'var(--ds-text-2)', margin: '0 0 12px', lineHeight: 1.6 }}>
             {isDateGate
               ? alert.description
               : <>הסכום לפני מע״מ עבר את סף האישור{p.threshold != null ? ` (${ils(p.threshold)})` : ''}.
@@ -974,8 +974,8 @@ function ApprovalModal({
               <tbody>
                 {rows.map(([k, v]) => (
                   <tr key={k}>
-                    <td style={{ padding: '7px 0', color: '#6B7280', whiteSpace: 'nowrap' }}>{k}</td>
-                    <td style={{ padding: '7px 0', fontWeight: 600, color: '#1F2125', textAlign: 'left', fontVariantNumeric: 'tabular-nums' }}>{v}</td>
+                    <td style={{ padding: '7px 0', color: 'var(--ds-text-2)', whiteSpace: 'nowrap' }}>{k}</td>
+                    <td style={{ padding: '7px 0', fontWeight: 600, color: 'var(--ds-text)', textAlign: 'left', fontVariantNumeric: 'tabular-nums' }}>{v}</td>
                   </tr>
                 ))}
               </tbody>
@@ -998,11 +998,11 @@ function ApprovalModal({
 
           <div style={{ flex: '1 1 280px', minWidth: 0 }}>
             {docUrl ? (
-              <div style={{ height: '300px', border: '1px solid #E2E4E9', borderRadius: '12px', background: '#F9FAFB', overflow: 'hidden' }}>
+              <div style={{ height: '300px', border: '1px solid var(--ds-border)', borderRadius: '12px', background: 'var(--ds-th-bg)', overflow: 'hidden' }}>
                 <DocumentBody url={docUrl} previewSrc={docUrl} />
               </div>
             ) : (
-              <div style={{ height: '300px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid #E2E4E9', borderRadius: '12px', background: '#F9FAFB', color: '#9CA3AF', fontSize: '13px', textAlign: 'center', padding: '12px' }}>
+              <div style={{ height: '300px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--ds-border)', borderRadius: '12px', background: 'var(--ds-th-bg)', color: 'var(--ds-muted)', fontSize: '13px', textAlign: 'center', padding: '12px' }}>
                 {storagePath ? 'טוען את המסמך…' : 'אין תצוגת מסמך — אפשר לפתוח ב-Drive'}
               </div>
             )}
@@ -1028,16 +1028,16 @@ function ApprovalModal({
                 style={{
                   flex: '1 1 200px', height: '46px', borderRadius: '12px', fontWeight: 700,
                   fontSize: '15px', fontFamily: 'inherit', cursor: 'pointer',
-                  background: 'white', color: '#B91C1C', border: '1.5px solid #FCA5A5',
+                  background: 'white', color: 'var(--ds-st-error)', border: '1.5px solid #FCA5A5',
                 }}
               >דחייה ומחיקה</button>
             </div>
           ) : (
             <div style={{ border: '1.5px solid #FCA5A5', background: '#FEF2F2', borderRadius: '14px', padding: '14px 16px' }}>
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', marginBottom: '10px' }}>
-                <AlertOctagon className="w-5 h-5" style={{ color: '#B91C1C', flexShrink: 0, marginTop: '1px' }} />
+                <AlertOctagon className="w-5 h-5" style={{ color: 'var(--ds-st-error)', flexShrink: 0, marginTop: '1px' }} />
                 <div>
-                  <p style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: '#B91C1C' }}>למחוק את החשבונית?</p>
+                  <p style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: 'var(--ds-st-error)' }}>למחוק את החשבונית?</p>
                   <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#7F1D1D', lineHeight: 1.6 }}>
                     השורה תימחק מהמערכת, היתרה של {String(p.supplierName ?? 'הספק')} תרד ב-{ils(p.totalAmount)},
                     והקובץ יעבור ל<b>אשפת ה-Drive</b> (משם אפשר לשחזר). גם התראות אחרות מאותו מייל ייסגרו.
@@ -1060,7 +1060,7 @@ function ApprovalModal({
                   style={{
                     flex: '1 1 120px', height: '44px', borderRadius: '12px', fontWeight: 700,
                     fontSize: '14.5px', fontFamily: 'inherit', cursor: 'pointer',
-                    background: 'white', color: '#6B7280', border: '1.5px solid #E2E4E9',
+                    background: 'white', color: 'var(--ds-text-2)', border: '1.5px solid var(--ds-border)',
                   }}
                 >ביטול</button>
               </div>
@@ -1114,18 +1114,18 @@ function CreditPickModal({
         data-testid="credit-pick-modal"
         style={{ background: 'white', borderRadius: '20px', width: '100%', maxWidth: '560px', maxHeight: '92vh', overflowY: 'auto' }}
       >
-        <div style={{ padding: '18px 22px', borderBottom: '1px solid #EEEEF2', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9CA3AF', padding: '4px' }}>
+        <div style={{ padding: '18px 22px', borderBottom: '1px solid var(--ds-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ds-muted)', padding: '4px' }}>
             <X className="w-5 h-5" />
           </button>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <h2 style={{ fontSize: '17px', fontWeight: 600, color: '#1F2937', margin: 0 }}>לאיזו חזרה שייך הזיכוי?</h2>
-            <Receipt className="w-5 h-5" style={{ color: '#C2410C' }} />
+            <h2 style={{ fontSize: '17px', fontWeight: 600, color: 'var(--ds-text)', margin: 0 }}>לאיזו חזרה שייך הזיכוי?</h2>
+            <Receipt className="w-5 h-5" style={{ color: 'var(--ds-st-wait)' }} />
           </div>
         </div>
 
         <div style={{ padding: '16px 22px 4px' }}>
-          <p style={{ fontSize: '13.5px', color: '#374151', margin: 0, lineHeight: 1.7 }}>
+          <p style={{ fontSize: '13.5px', color: 'var(--ds-text)', margin: 0, lineHeight: 1.7 }}>
             זיכוי {String(p.invoiceNumber ?? '') || 'ללא מספר'} מ-{String(p.supplierName ?? '') || 'הספק'} מתאריך {dmy(p.invoiceDate)} בסך <b>{ils(p.amount)}</b> מתאים
             ל-{candidates.length} חזרות פתוחות באותו סכום. המערכת לא בוחרת ביניהן — בחרי את החזרה שהזיכוי סוגר.
           </p>
@@ -1139,13 +1139,13 @@ function CreditPickModal({
 
         <div style={{ padding: '10px 22px 22px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
           {candidates.length === 0 && (
-            <p style={{ fontSize: '13px', color: '#9CA3AF', margin: 0 }}>אין פרטי חזרות בהתראה — אפשר לשייך מתוך מסך החזרות.</p>
+            <p style={{ fontSize: '13px', color: 'var(--ds-muted)', margin: 0 }}>אין פרטי חזרות בהתראה — אפשר לשייך מתוך מסך החזרות.</p>
           )}
           {candidates.map(c => (
-            <div key={c.id} style={{ border: '1px solid #E2E4E9', borderRadius: '14px', padding: '12px 14px', display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+            <div key={c.id} style={{ border: '1px solid var(--ds-border)', borderRadius: '14px', padding: '12px 14px', display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
               <div style={{ flex: '1 1 220px', minWidth: 0 }}>
-                <div style={{ fontSize: '14px', fontWeight: 700, color: '#1F2125' }}>{c.reason || 'חזרה'}</div>
-                <div style={{ fontSize: '12.5px', color: '#6B7280', marginTop: '2px' }}>
+                <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--ds-text)' }}>{c.reason || 'חזרה'}</div>
+                <div style={{ fontSize: '12.5px', color: 'var(--ds-text-2)', marginTop: '2px' }}>
                   {dmy(c.date)} · {ils(c.amount)}{c.createdBy ? ` · ${c.createdBy}` : ''}
                 </div>
               </div>

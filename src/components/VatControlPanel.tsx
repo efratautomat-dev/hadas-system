@@ -21,7 +21,7 @@ import {
 // marks ("טופל", "לחודש הבא") and the run history live in sessionStorage — the
 // demo has no table for them, and the live version will need one.
 
-const HAIRLINE = '#E2E4E9'
+const HAIRLINE = 'var(--ds-border)'
 const fmt = (n: number | null) =>
   n == null ? '—' : n.toLocaleString('he-IL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
@@ -48,7 +48,7 @@ function Stat({ label, value, tone }: { label: string; value: React.ReactNode; t
   return (
     <div className="bg-white rounded-2xl border p-3.5" style={{ borderColor: HAIRLINE }}>
       <div className="text-xs text-gray-500">{label}</div>
-      <div className="text-xl font-extrabold mt-0.5" style={{ color: tone ?? '#1F2937', fontVariantNumeric: 'tabular-nums' }}>{value}</div>
+      <div className="text-xl font-extrabold mt-0.5" style={{ color: tone ?? 'var(--ds-text)', fontVariantNumeric: 'tabular-nums' }}>{value}</div>
     </div>
   )
 }
@@ -179,7 +179,7 @@ export default function VatControlPanel() {
           <select
             value={per}
             onChange={e => { setPeriod(e.target.value); setResult(null) }}
-            className="rounded-xl border px-3 py-2 text-sm bg-white" style={{ borderColor: '#D1D5DB', minWidth: 170 }}
+            className="rounded-xl border px-3 py-2 text-sm bg-white" style={{ borderColor: 'var(--ds-border)', minWidth: 170 }}
           >
             {months.map(m => <option key={m} value={m}>{monthLabel(m)}</option>)}
           </select>
@@ -202,13 +202,13 @@ export default function VatControlPanel() {
               onDragOver={e => e.preventDefault()}
               onDrop={e => { e.preventDefault(); void onPick(e.dataTransfer.files?.[0]) }}
               className="w-full rounded-2xl flex flex-col items-center gap-1.5 py-7 text-sm text-gray-600"
-              style={{ border: '2px dashed #D1D5DB', background: '#FAFAFB' }}
+              style={{ border: '2px dashed var(--ds-border)', background: '#FAFAFB' }}
             >
               <span className="font-bold" style={{ color: 'var(--brand-primary)' }}>בחרי קובץ אקסל או גררי לכאן</span>
               <span className="text-xs" dir="ltr">.xlsx / .xls / .csv</span>
             </button>
           ) : (
-            <div className="flex items-center gap-3 rounded-xl p-3" style={{ background: '#F0FDF4', border: '1px solid #BBF7D0' }}>
+            <div className="flex items-center gap-3 rounded-xl p-3" style={{ background: 'var(--ds-tint-done)', border: '1px solid var(--ds-tint-done-line)' }}>
               <FileSpreadsheet className="w-6 h-6" style={{ color: STATUS.green.fg }} />
               <div className="flex-1 min-w-0">
                 <div className="font-bold text-sm truncate">{file.name}</div>
@@ -243,7 +243,7 @@ export default function VatControlPanel() {
           </div>
           <label className="flex flex-col gap-1 text-xs font-semibold text-gray-600">כתובת השולח (הרו״ח)
             <input type="email" dir="ltr" value={sender} onChange={e => setSender(e.target.value)}
-              className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: '#D1D5DB' }} />
+              className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: 'var(--ds-border)' }} />
           </label>
           <p className="text-xs text-gray-600 mt-3 leading-relaxed">
             {auto
@@ -271,12 +271,12 @@ export default function VatControlPanel() {
           </div>
           <div className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))' }}>
             {(Object.keys(FIELD_LABEL) as Field[]).map(f => (
-              <label key={f} className="rounded-xl border p-2.5 flex flex-col gap-1.5 text-xs text-gray-500" style={{ borderColor: '#EEF0F3' }}>
+              <label key={f} className="rounded-xl border p-2.5 flex flex-col gap-1.5 text-xs text-gray-500" style={{ borderColor: 'var(--ds-row-line)' }}>
                 {FIELD_LABEL[f]}
                 <select
                   value={mapping[f] ?? ''}
                   onChange={e => setMapping(m => ({ ...m, [f]: e.target.value || undefined }))}
-                  className="rounded-lg border px-2 py-1.5 text-sm text-gray-800 bg-white" style={{ borderColor: '#D1D5DB' }}
+                  className="rounded-lg border px-2 py-1.5 text-sm text-gray-800 bg-white" style={{ borderColor: 'var(--ds-border)' }}
                 >
                   <option value="">— לא בשימוש —</option>
                   {file.sheet.headers.map(h => <option key={h} value={h}>{h}</option>)}
@@ -300,7 +300,7 @@ export default function VatControlPanel() {
           {([['gaps', 'עם פערים'], ['ok', 'הכל תואם']] as const).map(([k, l]) => (
             <button key={k} type="button" onClick={() => loadSample(k, true)}
               className="rounded-lg px-2.5 py-1.5 font-bold bg-white"
-              style={{ border: `1px solid ${sample === k ? 'var(--brand-primary)' : '#D1D5DB'}`, color: sample === k ? 'var(--brand-primary)' : '#374151' }}>
+              style={{ border: `1px solid ${sample === k ? 'var(--brand-primary)' : '#D1D5DB'}`, color: sample === k ? 'var(--brand-primary)' : 'var(--ds-text)' }}>
               {l}
             </button>
           ))}
@@ -308,7 +308,7 @@ export default function VatControlPanel() {
       )}
 
       {result && (openCount === 0 ? (
-        <div className="rounded-2xl p-5 flex items-center gap-4 flex-wrap" style={{ background: '#F0FDF4', border: '1px solid #BBF7D0' }}>
+        <div className="rounded-2xl p-5 flex items-center gap-4 flex-wrap" style={{ background: 'var(--ds-tint-done)', border: '1px solid var(--ds-tint-done-line)' }}>
           <CheckCircle2 className="w-9 h-9" style={{ color: STATUS.green.fg }} />
           <div className="flex-1" style={{ minWidth: 220 }}>
             <div className="text-lg font-extrabold" style={{ color: '#14532D' }}>הכל תואם — {monthLabel(result.period)}</div>
@@ -356,7 +356,7 @@ export default function VatControlPanel() {
                 className="text-sm rounded-full px-3 py-1.5"
                 style={filter === k
                   ? { background: 'var(--brand-primary)', color: 'white', border: '1px solid var(--brand-primary)' }
-                  : { background: 'white', color: '#374151', border: '1px solid #D1D5DB' }}
+                  : { background: 'white', color: 'var(--ds-text)', border: '1px solid var(--ds-border)' }}
               >{l} · {n}</button>
             ))}
           </div>
@@ -373,24 +373,24 @@ export default function VatControlPanel() {
               {shown.map(r => (
                 <tr key={r.key} onClick={() => setOpenSup(r.key)} className="cursor-pointer hover:bg-gray-50"
                   style={{ background: openSup === r.key ? '#FDF2F4' : undefined }}>
-                  <td className="px-3 py-2.5 font-bold" style={{ borderBottom: '1px solid #EEF0F3' }}>
+                  <td className="px-3 py-2.5 font-bold" style={{ borderBottom: '1px solid var(--ds-row-line)' }}>
                     {r.name}
                     {narrow && r.hp && <div className="text-xs font-normal text-gray-500" dir="ltr" style={{ textAlign: 'right' }}>{r.hp}</div>}
                   </td>
                   {!narrow && <>
-                    <td className="px-3 py-2.5" dir="ltr" style={{ borderBottom: '1px solid #EEF0F3', textAlign: 'right' }}>{r.hp || '—'}</td>
-                    <td className="px-3 py-2.5" style={{ borderBottom: '1px solid #EEF0F3' }}>{r.docs.filter(d => d.ours != null).length}</td>
-                    <td className="px-3 py-2.5" style={{ borderBottom: '1px solid #EEF0F3' }}>{r.docs.filter(d => d.cpa != null).length}</td>
+                    <td className="px-3 py-2.5" dir="ltr" style={{ borderBottom: '1px solid var(--ds-row-line)', textAlign: 'right' }}>{r.hp || '—'}</td>
+                    <td className="px-3 py-2.5" style={{ borderBottom: '1px solid var(--ds-row-line)' }}>{r.docs.filter(d => d.ours != null).length}</td>
+                    <td className="px-3 py-2.5" style={{ borderBottom: '1px solid var(--ds-row-line)' }}>{r.docs.filter(d => d.cpa != null).length}</td>
                   </>}
-                  <td className="px-3 py-2.5 whitespace-nowrap" style={{ borderBottom: '1px solid #EEF0F3' }}>{fmt(r.vatOurs)}</td>
-                  <td className="px-3 py-2.5 whitespace-nowrap" style={{ borderBottom: '1px solid #EEF0F3' }}>{fmt(r.vatCpa)}</td>
-                  <td className="px-3 py-2.5 font-bold whitespace-nowrap" style={{ borderBottom: '1px solid #EEF0F3', color: r.diff === 0 ? STATUS.green.fg : STATUS.red.fg }}>{fmt(r.diff)}</td>
-                  <td className="px-3 py-2.5" style={{ borderBottom: '1px solid #EEF0F3' }}>
+                  <td className="px-3 py-2.5 whitespace-nowrap" style={{ borderBottom: '1px solid var(--ds-row-line)' }}>{fmt(r.vatOurs)}</td>
+                  <td className="px-3 py-2.5 whitespace-nowrap" style={{ borderBottom: '1px solid var(--ds-row-line)' }}>{fmt(r.vatCpa)}</td>
+                  <td className="px-3 py-2.5 font-bold whitespace-nowrap" style={{ borderBottom: '1px solid var(--ds-row-line)', color: r.diff === 0 ? STATUS.green.fg : STATUS.red.fg }}>{fmt(r.diff)}</td>
+                  <td className="px-3 py-2.5" style={{ borderBottom: '1px solid var(--ds-row-line)' }}>
                     {r.open > 0
                       ? <Pill {...STATUS.red}>לא תואם · {r.open}</Pill>
                       : <Pill {...STATUS.green}>{r.had ? 'טופל' : 'תואם'}</Pill>}
                   </td>
-                  {!narrow && <td className="px-3 py-2.5 text-xs font-bold whitespace-nowrap" style={{ borderBottom: '1px solid #EEF0F3', color: 'var(--brand-primary)' }}>פירוט ←</td>}
+                  {!narrow && <td className="px-3 py-2.5 text-xs font-bold whitespace-nowrap" style={{ borderBottom: '1px solid var(--ds-row-line)', color: 'var(--brand-primary)' }}>פירוט ←</td>}
                 </tr>
               ))}
               {shown.length === 0 && (
@@ -446,7 +446,7 @@ export default function VatControlPanel() {
                 {cur.hp && <div className="text-sm text-gray-600">ח.פ {cur.hp}</div>}
               </div>
               <button type="button" onClick={() => setOpenSup(null)} aria-label="סגירה"
-                className="rounded-xl border bg-white flex items-center justify-center" style={{ width: 44, height: 44, borderColor: '#D1D5DB' }}>
+                className="rounded-xl border bg-white flex items-center justify-center" style={{ width: 44, height: 44, borderColor: 'var(--ds-border)' }}>
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -493,7 +493,7 @@ export default function VatControlPanel() {
                             <td className="px-2 pt-2.5 whitespace-nowrap">{fmt(d.ours)}</td>
                             <td className="px-2 pt-2.5 whitespace-nowrap">{fmt(d.cpa)}</td>
                           </tr>
-                          <tr style={{ opacity: m ? 0.55 : 1, borderBottom: '1px solid #EEF0F3' }}>
+                          <tr style={{ opacity: m ? 0.55 : 1, borderBottom: '1px solid var(--ds-row-line)' }}>
                             <td colSpan={3} className="px-2 pt-1.5 pb-2.5">
                               <div className="flex items-center justify-between gap-2 flex-wrap"><div>{verdict}</div>{actions}</div>
                             </td>
@@ -527,7 +527,7 @@ export default function VatControlPanel() {
             <label className="flex flex-col gap-1 text-xs font-semibold text-gray-600">הערה לרו״ח (תיכנס לקובץ)
               <input type="text" value={notes[cur.key] ?? ''} placeholder="למשל: החשבונית נשלחה אליך ב-12.10"
                 onChange={e => setNotes(n => ({ ...n, [cur.key]: e.target.value }))}
-                className="rounded-xl border px-3 py-2 text-sm bg-white" style={{ borderColor: '#D1D5DB' }} />
+                className="rounded-xl border px-3 py-2 text-sm bg-white" style={{ borderColor: 'var(--ds-border)' }} />
             </label>
             <div className="flex gap-2 flex-wrap">
               <Button onClick={() => void download(cur.key)}><Download className="w-4 h-4 inline ml-1" />הורדת קובץ לרו״ח — הספק הזה</Button>
@@ -570,7 +570,7 @@ export default function VatControlPanel() {
                       ['פערים פתוחים', String(openCount)],
                     ] as const).map(([a, b], i) => (
                       <tr key={a}>
-                        <td className="border px-2.5 py-1.5" style={{ fontWeight: i === 0 ? 800 : 400, background: i === 0 ? '#F9FAFB' : undefined }} colSpan={i === 0 ? 2 : 1}>{a}</td>
+                        <td className="border px-2.5 py-1.5" style={{ fontWeight: i === 0 ? 800 : 400, background: i === 0 ? 'var(--ds-th-bg)' : undefined }} colSpan={i === 0 ? 2 : 1}>{a}</td>
                         {i > 0 && <td className="border px-2.5 py-1.5">{b}</td>}
                       </tr>
                     ))}
@@ -581,7 +581,7 @@ export default function VatControlPanel() {
                 <table style={{ borderCollapse: 'collapse', minWidth: 900 }}>
                   <thead><tr>
                     {['ספק', 'ח.פ', 'מס׳ מסמך', 'תאריך', 'סוג פער', 'מע״מ אצלנו', 'מע״מ אצל הרו״ח', 'הפרש', 'מה לעשות', 'קישור למסמך'].map(h =>
-                      <th key={h} className="border px-2.5 py-1.5 text-right" style={{ background: '#F3F4F6' }}>{h}</th>)}
+                      <th key={h} className="border px-2.5 py-1.5 text-right" style={{ background: 'var(--ds-tag-bg)' }}>{h}</th>)}
                   </tr></thead>
                   <tbody>
                     {rows.flatMap(s => s.docs.filter(d => isOpen(s.key, d)).map(d => (
@@ -595,7 +595,7 @@ export default function VatControlPanel() {
                         <td className="border px-2.5 py-1.5">{fmt(d.cpa)}</td>
                         <td className="border px-2.5 py-1.5">{fmt(Math.round(((d.ours ?? 0) - (d.cpa ?? 0)) * 100) / 100)}</td>
                         <td className="border px-2.5 py-1.5" style={{ minWidth: 180 }}>{GAP_TODO[d.kind!]}</td>
-                        <td className="border px-2.5 py-1.5" style={{ color: '#1D4ED8', textDecoration: d.link ? 'underline' : undefined }}>{d.link ? 'פתיחה' : '—'}</td>
+                        <td className="border px-2.5 py-1.5" style={{ color: 'var(--ds-st-open)', textDecoration: d.link ? 'underline' : undefined }}>{d.link ? 'פתיחה' : '—'}</td>
                       </tr>
                     )))}
                     {openCount === 0 && <tr><td colSpan={10} className="border px-2.5 py-4 text-center text-gray-400">אין פערים פתוחים</td></tr>}
@@ -606,7 +606,7 @@ export default function VatControlPanel() {
                 <table style={{ borderCollapse: 'collapse', minWidth: 620 }}>
                   <thead><tr>
                     {['ספק', 'מסמכים אצלנו', 'אצל הרו״ח', 'מע״מ אצלנו', 'מע״מ אצל הרו״ח', 'מצב'].map(h =>
-                      <th key={h} className="border px-2.5 py-1.5 text-right" style={{ background: '#F3F4F6' }}>{h}</th>)}
+                      <th key={h} className="border px-2.5 py-1.5 text-right" style={{ background: 'var(--ds-tag-bg)' }}>{h}</th>)}
                   </tr></thead>
                   <tbody>
                     {rows.map(r => (
@@ -623,12 +623,12 @@ export default function VatControlPanel() {
                 </table>
               )}
             </div>
-            <div className="flex gap-0.5 px-4" style={{ background: '#F3F4F6', borderTop: `1px solid ${HAIRLINE}` }}>
+            <div className="flex gap-0.5 px-4" style={{ background: 'var(--ds-tag-bg)', borderTop: `1px solid ${HAIRLINE}` }}>
               {([['summary', 'סיכום'], ['gaps', `פערים (${openCount})`], ['all', 'כל הספקים']] as const).map(([k, l]) => (
                 <button key={k} type="button" onClick={() => setReport(k)} className="text-sm px-3.5 py-2.5"
                   style={report === k
                     ? { background: 'white', color: STATUS.green.fg, fontWeight: 700, borderBottom: `3px solid ${STATUS.green.fg}` }
-                    : { color: '#4B5563', borderBottom: '3px solid transparent' }}>{l}</button>
+                    : { color: 'var(--ds-text-2)', borderBottom: '3px solid transparent' }}>{l}</button>
               ))}
             </div>
           </div>
@@ -636,7 +636,7 @@ export default function VatControlPanel() {
       )}
 
       {toast && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[70] rounded-xl px-4 py-3 text-sm text-white shadow-lg" style={{ background: '#1F2937' }}>{toast}</div>
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[70] rounded-xl px-4 py-3 text-sm text-white shadow-lg" style={{ background: 'var(--ds-text)' }}>{toast}</div>
       )}
     </div>
   )
