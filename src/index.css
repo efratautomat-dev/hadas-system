@@ -158,3 +158,14 @@ textarea:focus {
 ::-webkit-scrollbar-thumb {
   border-radius: 3px !important;
 }
+
+/* ── Touch targets on the shop-floor screens ─────────────────────────────────
+   On a touch screen, every button inside .touch-targets (the employee's whole
+   app, the delivery page, the camera screen) is at least 44×44 — the size a
+   finger can hit. Measured 29.11.2026: back links, close ✕, the trash icon,
+   "הצמדה", note "שמירה" were 18–38px. Mouse screens are untouched, so the
+   manager's dense desktop tables keep their layout. A switch keeps its own
+   drawn shape. */
+@media (pointer: coarse) {
+  .touch-targets button:not([role="switch"]) { min-height: 44px; min-width: 44px; }
+}

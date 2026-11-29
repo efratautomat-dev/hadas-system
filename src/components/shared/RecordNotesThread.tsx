@@ -61,7 +61,7 @@ export function RecordNotesThread(props: {
     <div className="flex flex-col gap-2" dir="rtl">
       {canAdd && (
         <div className="flex flex-col gap-2">
-          <label className="text-xs font-bold" style={{ color: '#6B6E73' }}>
+          <label className="text-[13px] font-bold" style={{ color: '#6B6E73' }}>
             {addLabel ?? 'הערה נוספת'}
             <textarea
               value={draft}
@@ -82,19 +82,19 @@ export function RecordNotesThread(props: {
             >
               {busy ? 'שומרת…' : 'הוספה'}
             </button>
-            {err && <span className="text-xs" style={{ color: '#B91C1C' }}>{err}</span>}
+            {err && <span className="text-[13px]" style={{ color: '#B91C1C' }}>{err}</span>}
           </div>
         </div>
       )}
       {thread.map(n => (
         <div key={n.id} className="rounded-lg px-3 py-2 text-sm" style={{ background: '#F8F8FA' }}>
-          <div className="text-xs" style={{ color: '#6B6E73' }}>{n.authorName} · {fmt(n.createdAt)}</div>
+          <div className="text-[13px]" style={{ color: '#6B6E73' }}>{n.authorName} · {fmt(n.createdAt)}</div>
           <div className="whitespace-pre-wrap">{n.body}</div>
         </div>
       ))}
       {legacy?.trim() && (
         <div className="rounded-lg px-3 py-2 text-sm" style={{ background: '#F8F8FA' }}>
-          <div className="text-xs" style={{ color: '#6B6E73' }}>הערה על הרשומה</div>
+          <div className="text-[13px]" style={{ color: '#6B6E73' }}>הערה על הרשומה</div>
           <div className="whitespace-pre-wrap">{legacy}</div>
         </div>
       )}

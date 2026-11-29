@@ -174,7 +174,7 @@ export default function CaptureDocument({
   }
 
   return (
-    <div style={{ maxWidth: '560px', margin: '0 auto', direction: 'rtl' }}>
+    <div className="touch-targets" style={{ maxWidth: '560px', margin: '0 auto', direction: 'rtl' }}>
       {/* Heading */}
       <div className="flex items-center gap-3 mb-6">
         <div className="w-11 h-11 rounded-2xl flex items-center justify-center" style={{ background: ACCENT_BG }}>
@@ -271,7 +271,7 @@ export default function CaptureDocument({
                 <div className="flex flex-col items-center justify-center gap-2" style={{ padding: '48px 20px', background: '#F9FAFB', minHeight: '220px' }}>
                   <FileText className="w-12 h-12" style={{ color: ACCENT }} />
                   <span style={{ fontSize: '14px', color: '#374151', fontWeight: 600, wordBreak: 'break-all', textAlign: 'center' }}>{file.name}</span>
-                  <span style={{ fontSize: '12px', color: '#9CA3AF' }}>קובץ PDF מוכן להעלאה</span>
+                  <span style={{ fontSize: '13px', color: '#9CA3AF' }}>קובץ PDF מוכן להעלאה</span>
                 </div>
               ) : (
                 <img src={previewUrl} alt="תצוגה מקדימה" style={{ width: '100%', display: 'block', maxHeight: '420px', objectFit: 'contain', background: '#0b0b0f' }} />
@@ -281,7 +281,7 @@ export default function CaptureDocument({
                 disabled={uploading}
                 className="absolute flex items-center justify-center rounded-full"
                 style={{ top: '10px', left: '10px', width: '34px', height: '34px', background: 'rgba(0,0,0,0.6)', color: 'white', border: 'none', cursor: uploading ? 'not-allowed' : 'pointer', opacity: uploading ? 0.5 : 1 }}
-                title="הסרה"
+                title="הסרה" aria-label="הסרה"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -354,12 +354,12 @@ export default function CaptureDocument({
             {/* Two things she is TOLD rather than left to discover. Neither stops
                 the attach — she picked the row, and that decision stands. */}
             {result.outcome === 'attached' && result.supplierMismatch && (
-              <p style={{ color: '#92400E', fontSize: '12.5px', marginTop: '6px', fontWeight: 700 }}>
+              <p style={{ color: '#92400E', fontSize: '13px', marginTop: '6px', fontWeight: 700 }}>
                 שימי לב: על התעודה מופיע <b>{result.supplierMismatch}</b>, ולא הספק של השורה.
               </p>
             )}
             {result.outcome === 'attached' && result.duplicateOf && (
-              <p style={{ color: '#92400E', fontSize: '12.5px', marginTop: '4px', fontWeight: 700 }}>
+              <p style={{ color: '#92400E', fontSize: '13px', marginTop: '4px', fontWeight: 700 }}>
                 שימי לב: כבר קיימת שורה אחרת עם מספר התעודה הזה אצל הספק.
               </p>
             )}

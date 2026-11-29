@@ -57,7 +57,7 @@ export default function ArrivalChoice({
           <button
             onClick={onClose}
             style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9CA3AF' }}
-            title="סגירה"
+            title="סגירה" aria-label="סגירה"
           ><X className="w-5 h-5" /></button>
         </div>
 
@@ -65,7 +65,7 @@ export default function ArrivalChoice({
           <p style={{ fontSize: '13.5px', color: '#4B5563', margin: '0 0 4px' }}>
             {lead}
           </p>
-          <p style={{ fontSize: '12.5px', color: '#9CA3AF', margin: '0 0 14px' }}>
+          <p style={{ fontSize: '13px', color: '#9CA3AF', margin: '0 0 14px' }}>
             אם זו הסחורה שהגיעה עכשיו — בחרי אותה, ולא תיפתח שורה כפולה.
           </p>
 
@@ -89,11 +89,11 @@ export default function ArrivalChoice({
                       opened, and they are answered differently — a shell has no
                       number, so without this line several candidates read as one
                       indistinguishable "ללא מספר תעודה". */}
-                  <span style={{ display: 'block', fontSize: '11.5px', color: '#9CA3AF', marginTop: '2px' }}>
+                  <span style={{ display: 'block', fontSize: '13px', color: '#9CA3AF', marginTop: '2px' }}>
                     {intakeShort(c.intake_source as IntakeSource | null | undefined)}
                   </span>
                 </span>
-                <span style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--brand-primary)' }}>
+                <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--brand-primary)' }}>
                   זו היא
                 </span>
               </button>

@@ -23,6 +23,9 @@ export default function NoteInvoiceCell({ note, m, onOpenInvoice, compact = fals
 }) {
   const [picking, setPicking] = useState(false)
   const [busy, setBusy] = useState(false)
+  // "ביטול קישור" asks first — the same rule as on the delivery page (29.11):
+  // a link is meant to be final, and this was one tap away on every card.
+  const [askUnlink, setAskUnlink] = useState(false)
   // The picker still uses the old ranking (with its reasons) to order the list.
   const locked = m.lockedInvoice(note.id)
 
@@ -89,10 +92,18 @@ export default function NoteInvoiceCell({ note, m, onOpenInvoice, compact = fals
         {st.kind === 'unique' && (
           <Button size="sm" style={T} disabled={busy} onClick={() => void run(() => m.lock(note.id, st.invoice.id))}>קשר עכשיו</Button>
         )}
-        {st.kind === 'linked' && (
-          <Button size="sm" variant="outline" style={T} disabled={busy} onClick={() => void run(() => m.unlock(note.id))}>
+        {st.kind === 'linked' && !askUnlink && (
+          <Button size="sm" variant="outline" style={T} disabled={busy} onClick={() => setAskUnlink(true)}>
             <Unlock size={13} className="inline ml-1" />ביטול קישור
           </Button>
+        )}
+        {st.kind === 'linked' && askUnlink && (
+          <>
+            <span className="text-sm self-center" style={{ color: '#4B5563' }}>לבטל את הקישור?</span>
+            <Button size="sm" variant="outline" style={{ ...T, borderColor: '#B91C1C', color: '#B91C1C' }} disabled={busy}
+              onClick={() => void run(async () => { await m.unlock(note.id); setAskUnlink(false) })}>כן, לבטל</Button>
+            <Button size="sm" variant="outline" style={T} disabled={busy} onClick={() => setAskUnlink(false)}>לא</Button>
+          </>
         )}
         <Button size="sm" variant="outline" style={T} disabled={busy} onClick={() => setPicking(true)}>
           {st.kind === 'linked' ? 'החלף חשבונית' : 'בחר חשבונית'}

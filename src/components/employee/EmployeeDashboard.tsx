@@ -179,7 +179,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
   // and a page that drops them strands her.
   if (openNote) {
     return (
-      <div className="min-h-screen" style={{ background: '#F8F8FA', direction: 'rtl' }}>
+      <div className="min-h-screen touch-targets" style={{ background: '#F8F8FA', direction: 'rtl' }}>
         <header
           className="sticky top-0 z-40 flex items-center"
           style={{ height: '60px', padding: '0 16px', background: ACCENT, color: 'white' }}
@@ -279,7 +279,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
           onClick={onLogout}
           className="flex items-center gap-2 rounded-xl font-medium transition-colors"
           style={{ height: '38px', padding: '0 14px', background: 'rgba(255,255,255,0.18)', color: '#FFFFFF', border: 'none', cursor: 'pointer', fontSize: '14px' }}
-          title="התנתקות"
+          title="התנתקות" aria-label="התנתקות"
           onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.30)')}
           onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.18)')}
         >
@@ -332,7 +332,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
             className="flex items-center gap-2 rounded-2xl font-bold"
             style={{ minHeight: '52px', padding: '0 18px', background: upcomingOpen ? ACCENT_BG : 'white', color: '#374151', border: '1.5px solid #DEDFE5', fontSize: '15px', cursor: 'pointer', fontFamily: 'inherit' }}
           >
-            <span aria-hidden style={{ fontSize: '11px', color: ACCENT, display: 'inline-block', transform: upcomingOpen ? 'rotate(-90deg)' : undefined, transition: 'transform .15s' }}>◀</span>
+            <span aria-hidden style={{ fontSize: '13px', color: ACCENT, display: 'inline-block', transform: upcomingOpen ? 'rotate(-90deg)' : undefined, transition: 'transform .15s' }}>◀</span>
             <Truck className="w-5 h-5" style={{ color: ACCENT }} />
             הזמנות מספקים קרובות · {ordersLoading ? '…' : upcomingOrders(orders).length}
           </button>

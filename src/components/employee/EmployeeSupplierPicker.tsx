@@ -63,7 +63,7 @@ export default function EmployeeSupplierPicker({ suppliers, invoices, deliveryNo
     // Derived from STAGES only — how many and at which step, never how much.
     const mine = deliveryNotes.filter(n => n.supplierId === id)
     const a = supplierAttention(mine.map(n => n.stage), pendingPairCount(mine))
-    return { color: ATTENTION_COLOR[a.level], title: a.label }
+    return { color: ATTENTION_COLOR[a.level], title: a.label, level: a.level }
   }
 
   // The owner (03.11): "לספק זה קיימות הזמנות מלקוחות" — by supplier only.
@@ -109,6 +109,16 @@ export default function EmployeeSupplierPicker({ suppliers, invoices, deliveryNo
         <div className="bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: '#EEEEF2' }}>
           <div className="border-b" style={{ padding: '12px 16px', borderColor: '#EEEEF2', background: '#FAFAFC' }}>
             <h2 className="font-bold text-gray-800" style={{ fontSize: '15px', margin: 0 }}>ספקים לפי פעילות אחרונה</h2>
+            {/* The dot's meaning, on screen. It lived only in a hover tooltip —
+                which a finger on a tablet never produces. */}
+            <div className="flex flex-wrap" style={{ gap: '6px 14px', marginTop: '6px', fontSize: '13px', color: '#4B5563' }}>
+              {([['red', 'צריך החלטה שלך'], ['amber', 'ממתין לספק'], ['green', 'אין מה לעשות']] as const).map(([lvl, text]) => (
+                <span key={lvl} className="inline-flex items-center" style={{ gap: '6px' }}>
+                  <span aria-hidden style={{ width: 10, height: 10, borderRadius: 999, background: ATTENTION_COLOR[lvl], flex: 'none' }} />
+                  {text}
+                </span>
+              ))}
+            </div>
           </div>
           {listed.length === 0 && (
             <p className="text-center text-gray-400" style={{ fontSize: '14px', padding: '24px 12px', margin: 0 }}>
@@ -131,11 +141,15 @@ export default function EmployeeSupplierPicker({ suppliers, invoices, deliveryNo
                 <span title={d.title} style={{ width: 10, height: 10, borderRadius: 999, background: d.color, flex: 'none' }} />
                 <span style={{ minWidth: 0, flex: 1 }}>
                   <span className="block font-bold text-gray-800" style={{ fontSize: '14.5px' }}>{s.name}</span>
+                  {/* What the dot says, in words, when it says anything. */}
+                  {d.level !== 'green' && (
+                    <span className="block" style={{ fontSize: '13px', color: d.color, fontWeight: 700, marginTop: 2 }}>{d.title}</span>
+                  )}
                   {/* The owner (03.11): no "last activity" line — the list's order
                       already says that. The one thing worth a line is customer
                       orders waiting at this supplier. */}
                   {waiting.has(s.id) && (
-                    <span className="inline-flex items-center gap-1 font-bold" style={{ fontSize: '12.5px', color: STATUS.orange.fg, marginTop: 2 }}>
+                    <span className="inline-flex items-center gap-1 font-bold" style={{ fontSize: '13px', color: STATUS.orange.fg, marginTop: 2 }}>
                       <Users className="w-3.5 h-3.5" />
                       קיימות הזמנות לקוחות
                     </span>

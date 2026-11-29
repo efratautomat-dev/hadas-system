@@ -132,9 +132,9 @@ function TabButton({ label, count, alerts, selected, onClick }: { label: string;
       }}
     >
       {label}
-      {count != null && <span style={{ fontSize: '12px', color: '#9CA3AF', fontWeight: 600 }}>{count}</span>}
+      {count != null && <span style={{ fontSize: '13px', color: '#9CA3AF', fontWeight: 600 }}>{count}</span>}
       {!!alerts && (
-        <span className="rounded-full" style={{ background: STATUS.red.bg, color: STATUS.red.fg, fontSize: '11px', fontWeight: 800, padding: '1px 7px' }}>{alerts}</span>
+        <span className="rounded-full" style={{ background: STATUS.red.bg, color: STATUS.red.fg, fontSize: '13px', fontWeight: 800, padding: '1px 7px' }}>{alerts}</span>
       )}
     </button>
   )
@@ -185,7 +185,7 @@ function Row({ title, sub, badge, open, onToggle, children }: {
       >
         <div style={{ minWidth: 0, flex: 1 }}>
           <div className="font-bold text-gray-800" style={{ fontSize: '14px' }}>{title}</div>
-          {sub && <div style={{ fontSize: '12.5px', color: '#6B7280', marginTop: 2 }}>{sub}</div>}
+          {sub && <div style={{ fontSize: '13px', color: '#6B7280', marginTop: 2 }}>{sub}</div>}
         </div>
         <div className="flex items-center gap-2" style={{ flex: 'none' }}>
           {badge}
@@ -200,7 +200,7 @@ function Row({ title, sub, badge, open, onToggle, children }: {
 function Notes(props: React.ComponentProps<typeof RecordNotesThread>) {
   return (
     <div>
-      <div className="text-xs font-bold" style={{ color: '#6B6E73', marginBottom: 6 }}>הערות</div>
+      <div className="text-[13px] font-bold" style={{ color: '#6B6E73', marginBottom: 6 }}>הערות</div>
       <RecordNotesThread {...props} />
     </div>
   )
@@ -463,7 +463,7 @@ export default function SupplierTabs(p: SupplierTabsProps) {
                 ].filter(Boolean).join(' · ')}
                 badge={isOnTheWay(o) && p.onArriveOrder
                   ? <LikeButton busy={arriving === o.id} onClick={() => arrive(o.id)} />
-                  : o.arrivedAt ? <span className="font-bold" style={{ fontSize: '12.5px', color: '#166534' }}>הגיעה {dayIso(o.arrivedAt)}</span> : undefined}
+                  : o.arrivedAt ? <span className="font-bold" style={{ fontSize: '13px', color: '#166534' }}>הגיעה {dayIso(o.arrivedAt)}</span> : undefined}
               >
                 <SupplierOrderBody
                   order={o}
@@ -529,7 +529,7 @@ export default function SupplierTabs(p: SupplierTabsProps) {
                 title={r.reason || 'החזרה'}
                 sub={[`חזרה · ${r.date}`, amt(show, r.amount), r.creditInvoiceId && invById.get(r.creditInvoiceId) && `זיכוי ${invById.get(r.creditInvoiceId)!.invoiceNumber || ''}`].filter(Boolean).join(' · ')}
                 // The return's state, in the words every screen uses (returnState).
-                badge={<span className="rounded-lg font-bold" style={{ ...RETURN_STATE_TONE[r.state], fontSize: '12px', padding: '4px 8px' }}>{RETURN_STATE_LABEL[r.state]}</span>}
+                badge={<span className="rounded-lg font-bold" style={{ ...RETURN_STATE_TONE[r.state], fontSize: '13px', padding: '4px 8px' }}>{RETURN_STATE_LABEL[r.state]}</span>}
               >
                 {r.detail?.trim() && (
                   <div className="rounded-xl p-3 text-sm whitespace-pre-wrap" style={{ background: '#F9FAFB', border: `1px solid ${HAIR}` }}>{r.detail}</div>
@@ -630,10 +630,10 @@ function SupplierOrderBody({ order: o, supplierId, arrived, hasGoods, riders, fo
       </div>
       {editing && (
         <div ref={formRef} className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
-          <label className="text-xs font-bold" style={{ color: '#6B6E73', gridColumn: '1 / -1' }}>מה הוזמן
+          <label className="text-[13px] font-bold" style={{ color: '#6B6E73', gridColumn: '1 / -1' }}>מה הוזמן
             <textarea rows={2} value={desc} onChange={e => setDesc(e.target.value)} style={{ ...input, resize: 'vertical' }} />
           </label>
-          <label className="text-xs font-bold" style={{ color: '#6B6E73' }}>צפי הגעה
+          <label className="text-[13px] font-bold" style={{ color: '#6B6E73' }}>צפי הגעה
             <input type="date" value={expected} onChange={e => setExpected(e.target.value)} style={input} />
           </label>
           <div className="flex items-end gap-2">
@@ -645,7 +645,7 @@ function SupplierOrderBody({ order: o, supplierId, arrived, hasGoods, riders, fo
           </div>
         </div>
       )}
-      {err && <p style={{ margin: 0, fontSize: '12.5px', color: '#DC2626' }}>{err}</p>}
+      {err && <p style={{ margin: 0, fontSize: '13px', color: '#DC2626' }}>{err}</p>}
       {!arrived && note}
       {confirmCancel && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.45)' }}

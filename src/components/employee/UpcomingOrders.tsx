@@ -55,9 +55,9 @@ export default function UpcomingOrders({ orders, onLike, onOpenSupplier, loading
         <h2 className="font-bold text-gray-800 inline-flex items-center gap-2" style={{ fontSize: '15px', margin: 0 }}>
           <Truck className="w-4 h-4" style={{ color: ACCENT }} />
           הזמנות מספקים קרובות
-          <span style={{ fontSize: '12.5px', color: '#6B7280', fontWeight: 500 }}>· {upcoming.length}</span>
+          <span style={{ fontSize: '13px', color: '#6B7280', fontWeight: 500 }}>· {upcoming.length}</span>
         </h2>
-        <span style={{ fontSize: '12px', color: '#9CA3AF' }}>הגיעה? 👍 והיא יורדת מהרשימה</span>
+        <span style={{ fontSize: '13px', color: '#9CA3AF' }}>הגיעה? 👍 והיא יורדת מהרשימה</span>
       </div>
 
       {upcoming.length === 0 && (
@@ -79,7 +79,7 @@ export default function UpcomingOrders({ orders, onLike, onOpenSupplier, loading
                   {o.supplierName}
                   <span style={{ fontWeight: 500, color: '#4B5563' }}> · {o.description || 'הזמנה'}</span>
                 </span>
-                <span className="block" style={{ fontSize: '12.5px', color: '#6B7280', marginTop: 2 }}>
+                <span className="block" style={{ fontSize: '13px', color: '#6B7280', marginTop: 2 }}>
                   {[
                     o.expectedDate ? `צפי ${o.expectedDate}` : 'בלי צפי',
                     `הוזמן ${o.date}`,
