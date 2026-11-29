@@ -32,6 +32,7 @@ const JOB_LABEL: Record<string, string> = {
   "payments-ingest": "קליטת תשלומים מהמייל",
   "backup-run":      "הגיבוי היומי",
   "matching-run":    "הרצת ההתאמות השבועית",
+  "hadas-api":       "פעולה במערכת (דרייב / ג'ימייל)",
 };
 
 async function openAlertExists(supabase: SupabaseClient, type: string, job: string): Promise<boolean> {

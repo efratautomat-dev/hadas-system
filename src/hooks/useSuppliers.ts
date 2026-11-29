@@ -154,6 +154,11 @@ export function useSuppliers() {
       if (!err && subErr) {
         console.warn('[useSuppliers] balance inputs unreadable — balances not recomputed:', subErr)
         setError(`לא ניתן לחשב יתרות ספקים — ${subErr.message}`)
+        reportRead('suppliers', `יתרות: ${subErr.message}`)
+        // On the FIRST load there is nothing "last" to keep, and returning here
+        // left every supplier picker in the app empty. The names are fine — show
+        // them; the balances are flagged by the banner as not computed.
+        setData(prev => prev.length > 0 ? prev : (rows ?? []).map(r => shapeRow(r, 0)))
         return
       }
 

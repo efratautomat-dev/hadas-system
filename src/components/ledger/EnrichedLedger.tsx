@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { signedDocUrl } from '../../lib/docUrl'
 import { Check, ChevronDown, ChevronLeft, LayoutGrid, List, Printer, RotateCcw, X } from 'lucide-react'
 import { useNarrow } from '../useNarrow'
 import type { LedgerRow } from '../../lib/supplierLedger'
@@ -20,7 +21,6 @@ import { RecordNotesThread } from '../shared/RecordNotesThread'
 import { WorkMode, WorkModeButton } from '../shared/WorkMode'
 import { DateField } from '../ui/form'
 import { DocumentBody } from '../PdfPreviewModal'
-import { supabase } from '../../lib/supabase'
 import { isoToDisplay } from '../../lib/dates'
 import { printSupplierLedger, type SupplierLedgerPrintRow } from '../../utils/pdf/supplierLedgerPdf'
 import {
@@ -690,7 +690,7 @@ function SideDocument({ row, narrow, invoices, deliveries, statements, onClose, 
     ;(async () => {
       if (src.path) {
         if (/^https?:\/\//i.test(src.path)) return done(src.path)
-        const { data } = await supabase.storage.from('documents').createSignedUrl(src.path, 3600)
+        const data = await signedDocUrl(src.path, 3600)
         if (data?.signedUrl) return done(data.signedUrl)
       }
       done(src.drive || null)

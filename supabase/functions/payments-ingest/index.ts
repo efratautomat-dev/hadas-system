@@ -661,7 +661,9 @@ async function recordFailureAndMaybePark(
 
 /** Success: the email is in (or already was). Its failure counter, if any, goes. */
 async function clearFailure(supabase: SupabaseClient, msgId: string): Promise<void> {
-  await supabase.from("ingest_failures").delete().eq("gmail_message_id", failureKey(msgId));
+  const { error } = await supabase.from("ingest_failures").delete().eq("gmail_message_id", failureKey(msgId));
+  // A stale counter would park this email early if it ever came back.
+  if (error) console.error(`[clearFailure] ${msgId}: ${error.message}`);
 }
 
 async function ingestPayments(
@@ -813,11 +815,13 @@ async function ingestPayments(
         // supplier the fuzzy matcher just missed instead of creating a
         // duplicate. ilike with the wildcards escaped == case-insensitive equals.
         const escaped = typedName.replace(/([\\%_])/g, "\\$1");
-        const { data: exactRows } = await supabase
+        const { data: exactRows, error: exactErr } = await supabase
           .from("suppliers")
           .select("id, name")
           .ilike("name", escaped)
           .limit(1);
+        // Unreadable is not "no such supplier" — that would open a duplicate card.
+        if (exactErr) throw new Error(`supplier name check failed: ${exactErr.message}`);
         const exact = exactRows?.[0] ?? null;
 
         if (exact) {

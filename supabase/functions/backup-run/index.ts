@@ -336,13 +336,15 @@ async function runWeeklyBackup(
 
   // ── 1 · already done today? ───────────────────────────────────────────────
   if (!body.force) {
-    const { data: doneToday } = await supabase
+    const { data: doneToday, error: doneErr } = await supabase
       .from("backup_runs")
       .select("id, drive_folder_link")
       .eq("kind", "backup")
       .eq("status", "ok")
       .eq("run_date", plan.date)
       .limit(1);
+    // Unreadable: run anyway (a second backup is harmless) — but say why.
+    if (doneErr) await log("warn", `could not check for today's backup — running anyway: ${doneErr.message}`);
     if (doneToday?.length) {
       await log("info", `a successful backup for ${plan.date} already exists — skipping`, {
         runId: doneToday[0].id,

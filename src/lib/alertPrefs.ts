@@ -75,6 +75,7 @@ export const ALERT_SETTING_GROUPS: AlertSettingGroup[] = [
     { types: ['payment_ingest_failed'], label: 'קליטת תשלום ממייל נכשלה', desc: 'מייל תשלום שנכשל 3 פעמים ולא ינוסה שוב — אם זה תשלום אמיתי, להזין ידנית.' },
     { types: ['backup_failed'], label: 'הגיבוי היומי נכשל', desc: 'הגיבוי הלילי לא הושלם.' },
     { types: ['job_failing', 'job_stale'], label: 'משימה אוטומטית נכשלת או הפסיקה', desc: 'קליטה מהמייל, גיבוי או התאמות שנכשלים שוב ושוב, או שהפסיקו לרוץ.' },
+    { types: ['document_file_missing'], label: 'מסמך נשמר בלי קובץ', desc: 'השורה נשמרה אבל הקובץ לא נשמר לא בדרייב ולא באחסון — המייל הוא העותק היחיד.' },
     { types: ['google_auth_failed'], label: 'החיבור לגוגל נותק', desc: 'גוגל דחתה את ההרשאה — אין קליטה מהמייל ואין שמירה בדרייב עד לחידוש.' },
     { types: ['db_size_warning'], label: 'המסד מתקרב למגבלת האחסון', desc: 'גודל המסד עבר 400MB מתוך 500MB בתוכנית החינמית.' },
   ]},

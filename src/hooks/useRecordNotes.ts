@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { reportRead } from '../lib/readHealth'
 import { readAll } from '../lib/readAll'
 import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
@@ -59,7 +60,8 @@ export function useRecordNotes(filter: { supplierId?: string | null; recordType?
       return q.order('created_at', { ascending: true }).order('id')
     }
     const { data, error: err } = await readAll(build)
-    if (err) { console.warn('[useRecordNotes] read failed:', err.message); return }
+    if (err) { console.warn('[useRecordNotes] read failed:', err.message); reportRead('record_notes', err.message); return }
+    reportRead('record_notes', null)
     setNotes(((data ?? []) as Record<string, unknown>[]).map(toNote)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt)))
   }, [supplierId, recordType, recordId])

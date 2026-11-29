@@ -511,13 +511,16 @@ function MonthlyAccountantPanel() {
   const [busy, setBusy]     = useState(false)
   const [msg, setMsg]       = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const [notActive, setNotActive] = useState(false)
+  const [loadErr, setLoadErr] = useState<string | null>(null)
 
   useEffect(() => {
     let alive = true
     void (async () => {
-      const { data } = await supabase.from('app_settings').select('key, value')
+      const { data, error } = await supabase.from('app_settings').select('key, value')
         .in('key', [MONTHLY_DAY_KEY, MONTHLY_EMAIL_KEY, MONTHLY_ACTIVE_KEY])
       if (!alive) return
+      // Unreadable is not empty: saving blanks over her real choice. Lock it.
+      if (error) { setLoadErr(error.message); return }
       const get = (k: string) => String((data ?? []).find((r: { key: string }) => r.key === k)?.value ?? '').trim()
       setDay(get(MONTHLY_DAY_KEY)); setEmail(get(MONTHLY_EMAIL_KEY))
       setSaved({ day: get(MONTHLY_DAY_KEY), email: get(MONTHLY_EMAIL_KEY) })
@@ -536,6 +539,7 @@ function MonthlyAccountantPanel() {
   }
 
   async function onSave() {
+    if (loadErr) { setMsg({ type: 'err', text: `לא ניתן לקרוא את ההגדרות השמורות (${loadErr}) — השמירה נעולה. רענני את הדף.` }); return }
     if (!valid) { setMsg({ type: 'err', text: 'יש לבחור יום ולהזין כתובת מייל תקינה' }); return }
     setBusy(true); setMsg(null)
     try {

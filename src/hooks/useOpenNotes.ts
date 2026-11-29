@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { publishWarnings } from '../lib/serverWarnings'
 import { readAll } from '../lib/readAll'
 import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
@@ -126,6 +127,7 @@ export function useOpenNotes() {
       await api.put('/note-handled', { sourceKey: n.sourceKey, recordId: n.recordId, supplierId: n.supplierId, handled: true })
     } catch (e) {
       console.error('[open-notes] handled toggle failed:', e)
+      publishWarnings(['הסימון "טופל" לא נשמר — ההערה חזרה ללוח. נסי שוב.'])
       await load()
     }
   }

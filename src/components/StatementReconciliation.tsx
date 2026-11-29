@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
+import { signedDocUrl } from '../lib/docUrl'
 import { ledgerRowProps, type OpenLedgerRow } from '../lib/ledgerOpen'
 import {
   Search as SearchIcon, X, ArrowLeftRight, ArrowRight,
@@ -22,7 +23,6 @@ import { statementDiff } from '../lib/ledgerEngine'
 import { printStatementPDF } from '../utils/pdf'
 import { openStoredFile } from '../lib/storage'
 import { isoToDisplay } from '../lib/dates'
-import { supabase } from '../lib/supabase'
 import SectionHeader from './SectionHeader'
 import { SearchableSelect } from './SearchableSelect'
 import { PdfPreviewModal, DocumentBody } from './PdfPreviewModal'
@@ -95,7 +95,7 @@ async function statementDocUrl(
   const path  = (stmt?.storage_url ?? '').trim()
   const drive = (stmt?.drive_file_link ?? '').trim()
   if (path && !/^https?:\/\//i.test(path)) {
-    const { data } = await supabase.storage.from('documents').createSignedUrl(path, 3600)
+    const data = await signedDocUrl(path, 3600)
     return data?.signedUrl ?? drive ?? null
   }
   return path || drive || null

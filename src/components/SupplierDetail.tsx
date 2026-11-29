@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react'
+import { signedDocUrl } from '../lib/docUrl'
 import { ledgerRowProps, type OpenLedgerRow } from '../lib/ledgerOpen'
 import { SupplierInfoStrip } from './shared/SupplierInfoStrip'
 import SupplierTabs, { type RecordTab } from './shared/SupplierTabs'
@@ -7,7 +8,6 @@ import { PaidCell } from './shared/PaidMark'
 import { usePaidMarks } from '../hooks/usePaidMarks'
 import { FormModal as ReturnFormModal, emptyForm as emptyReturnForm, type FormState as ReturnFormState } from './Returns'
 import { PdfPreviewModal } from './PdfPreviewModal'
-import { supabase } from '../lib/supabase'
 import { isoToDisplay } from '../lib/dates'
 import { useEmployees } from '../hooks/useEmployees'
 import { useSuppliers } from '../hooks/useSuppliers'
@@ -204,7 +204,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
   async function openDoc(driveLink?: string, storagePath?: string) {
     if (driveLink) { setDocView({ url: driveLink }); return }
     if (storagePath) {
-      const { data } = await supabase.storage.from('documents').createSignedUrl(storagePath, 3600)
+      const data = await signedDocUrl(storagePath, 3600)
       if (data?.signedUrl) setDocView({ url: storagePath, previewSrc: data.signedUrl })
     }
   }

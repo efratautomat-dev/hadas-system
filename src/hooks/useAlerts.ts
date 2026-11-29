@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { publishWarnings } from '../lib/serverWarnings'
 import { reportRead } from '../lib/readHealth'
 import { readAll } from '../lib/readAll'
 import { supabase } from '../lib/supabase'
@@ -100,6 +101,7 @@ export function useAlerts() {
   const settle = async (error: unknown, what: string): Promise<boolean> => {
     if (error) {
       console.warn(`[useAlerts] ${what} failed — rolling back:`, error)
+      publishWarnings(['השינוי בהתראה לא נשמר — היא חזרה למצבה הקודם. נסי שוב.'])
       await load()
       return false
     }

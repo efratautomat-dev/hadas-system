@@ -391,11 +391,13 @@ async function gmailSendAlertEmail(
     bodyText;
   const encoded = btoa(unescape(encodeURIComponent(raw)))
     .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+  const resp = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
     method:  "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body:    JSON.stringify({ raw: encoded }),
   });
+  // The in-app alert exists either way; the email copy failing must still be said.
+  if (!resp.ok) throw new Error(`alert email not sent: ${resp.status} ${await resp.text()}`);
 }
 
 // ─── Drive filename helpers ────────────────────────────────────────────────
@@ -1671,7 +1673,13 @@ async function insertAlertOnce(
     query = query.filter(`payload->>${key}`, "eq", String(alert.payload[key] ?? ""));
   }
   if (activeOnly) query = query.neq("status", "resolved");
-  const { data: existing } = await query.limit(1);
+  const { data: existing, error: existErr } = await query.limit(1);
+  // Unreadable is treated as "exists": a missed alert this run is retried next
+  // run; a duplicate alert every five minutes is noise she has to clear.
+  if (existErr) {
+    await log("warn", `alert check failed — not raising ${alert.type} this run: ${existErr.message}`, undefined, msgId);
+    return false;
+  }
   if (existing && existing.length > 0) {
     await log("info", `alert suppressed (already exists): ${alert.type}`, { existingId: existing[0].id }, msgId);
     return false;
@@ -1716,7 +1724,9 @@ async function markProcessed(
   sourceLabelId: string,
 ): Promise<void> {
   await gmailModifyLabels(token, msgId, [processedLabelId], [sourceLabelId, "UNREAD"]);
-  await supabase.from("ingest_failures").delete().eq("gmail_message_id", msgId);
+  const { error: clrErr } = await supabase.from("ingest_failures").delete().eq("gmail_message_id", msgId);
+  // Left in place, a stale row reads as a live problem (see the comment above).
+  if (clrErr) console.error(`[markProcessed] failure row not cleared for ${msgId}: ${clrErr.message}`);
 }
 
 async function recordFailureAndMaybePark(
@@ -2114,9 +2124,15 @@ async function handleInvoiceFile(
     // The email follows the alert's dedup: a retry of the same email re-extracts
     // this file, and must not send the owner the same message a second time.
     if (raised && managerEmail) {
-      await gmailSendAlertEmail(token, managerEmail,
-        "חשבונית — נדרשת בדיקה ידנית",
-        `נושא: ${subject}\nספק (מזוהה): ${extracted.vendor_name}\nשדות חסרים: ${extracted.missing_fields.join(", ")}\nקישור למייל: ${messageLink}`);
+      // The in-app alert is the record; the email is a courtesy copy. A failure
+      // is logged and never fails the invoice.
+      try {
+        await gmailSendAlertEmail(token, managerEmail,
+          "חשבונית — נדרשת בדיקה ידנית",
+          `נושא: ${subject}\nספק (מזוהה): ${extracted.vendor_name}\nשדות חסרים: ${extracted.missing_fields.join(", ")}\nקישור למייל: ${messageLink}`);
+      } catch (e) {
+        await log("warn", `alert email copy not sent: ${e instanceof Error ? e.message : String(e)}`, undefined, msgId);
+      }
     }
   }
 
@@ -2204,12 +2220,13 @@ async function handleInvoiceFile(
     // by an earlier attempt, and the dedup guard below skips it. Without the
     // exclusion a retry of a partly-failed email raised `invoice_duplicate`
     // against its own invoice. NULL-safe: rows with no message id still count.
-    const { data: dupInv } = await supabase
+    const { data: dupInv, error: dupInvErr } = await supabase
       .from("invoices").select("id, invoice_date, total_amount, supplier_name")
       .eq("supplier_id", supplierId)
       .eq("invoice_number", extracted.invoice_number)
       .or(`gmail_message_id.is.null,gmail_message_id.neq.${msgId}`)
       .limit(1);
+    if (dupInvErr) throw new Error(`duplicate-number check failed: ${dupInvErr.message}`);
     if (dupInv && dupInv.length > 0) {
       // ── She is holding the paper and asking ──────────────────────────────
       //
@@ -2304,23 +2321,32 @@ async function handleInvoiceFile(
   //              (both part of the path) still finds the row it filed before.
   let existingInv: { id: string } | null = null;
   if (supplierId && extracted.invoice_number) {
-    const { data } = await supabase.from("invoices").select("id")
+    const { data, error: dedupErr } = await supabase.from("invoices").select("id")
       .eq("gmail_message_id", msgId)
       .eq("invoice_number", extracted.invoice_number)
       .eq("supplier_id", supplierId)
       .limit(1);
+    // A failed dedup read is NOT "no duplicate": it filed a second row and a
+    // second Drive copy. Throw — the email is retried, nothing is filed twice.
+    if (dedupErr) throw new Error(`dedup check failed: ${dedupErr.message}`);
     existingInv = data?.[0] ?? null;
   } else if (!extracted.invoice_number) {
-    const { data } = await supabase.from("invoices").select("id")
+    const { data, error: dedupErr } = await supabase.from("invoices").select("id")
       .eq("gmail_message_id", msgId)
       .like("storage_url", `%-${contentTag}-${msgId}.%`)
       .limit(1);
+    // A failed dedup read is NOT "no duplicate": it filed a second row and a
+    // second Drive copy. Throw — the email is retried, nothing is filed twice.
+    if (dedupErr) throw new Error(`dedup check failed: ${dedupErr.message}`);
     existingInv = data?.[0] ?? null;
   } else if (storagePath) {
-    const { data } = await supabase.from("invoices").select("id")
+    const { data, error: dedupErr } = await supabase.from("invoices").select("id")
       .eq("gmail_message_id", msgId)
       .eq("storage_url", storagePath)
       .limit(1);
+    // A failed dedup read is NOT "no duplicate": it filed a second row and a
+    // second Drive copy. Throw — the email is retried, nothing is filed twice.
+    if (dedupErr) throw new Error(`dedup check failed: ${dedupErr.message}`);
     existingInv = data?.[0] ?? null;
   }
   if (existingInv) {
@@ -2537,6 +2563,20 @@ async function handleInvoiceFile(
   // that moves no balance, or one that belongs to nobody, looks exactly like a
   // finished invoice on every list. (An UNREADABLE amount has its own alert
   // above; this is a figure that was read and is 0.)
+  // Filed with NO copy of the document anywhere — Drive and Storage both
+  // failed (each is logged where it happened). The row looks complete and its
+  // "view document" opens nothing; the email is the only copy left.
+  if (!driveFileLink && !storagePath) {
+    await insertAlertOnce(supabase, log, msgId, {
+      type:    "document_file_missing",
+      title:   "מסמך נשמר בלי קובץ — לבדיקה",
+      message: `חשבונית ${extracted.invoice_number || ""} מ-${supplierDisplayName || extracted.vendor_name || "ספק לא ידוע"} נקלטה, ` +
+               `אבל הקובץ לא נשמר לא בדרייב ולא באחסון. המייל המקורי הוא העותק היחיד — כדאי לשמור אותו.`,
+      payload: { gmailMessageId: msgId, invoiceId: insertedId, subject, from, messageLink },
+    }, ["invoiceId"]);
+    result.alerts++;
+  }
+
   const zeroTotal = !amountUnreadable && money.values.total_amount != null &&
     Number(money.values.total_amount) === 0;
   if (!supplierId || zeroTotal) {
@@ -2566,22 +2606,25 @@ async function handleInvoiceFile(
       .eq("supplier_id", supplierId)
       .eq("category", finalCategory)
       .maybeSingle();
-    if (existingSc) {
-      await supabase.from("supplier_categories")
-        .update({ usage_count: (existingSc.usage_count ?? 0) + 1, last_used_at: new Date().toISOString() })
-        .eq("id", existingSc.id);
-    } else {
-      await supabase.from("supplier_categories")
-        .insert({ supplier_id: supplierId, category: finalCategory, usage_count: 1 });
-    }
+    // Bookkeeping, not the invoice: a failure is logged (it decides the next
+    // invoice's default category) and never fails the document.
+    const scRes = existingSc
+      ? await supabase.from("supplier_categories")
+          .update({ usage_count: (existingSc.usage_count ?? 0) + 1, last_used_at: new Date().toISOString() })
+          .eq("id", existingSc.id)
+      : await supabase.from("supplier_categories")
+          .insert({ supplier_id: supplierId, category: finalCategory, usage_count: 1 });
+    if (scRes.error) await log("warn", `supplier category usage not recorded: ${scRes.error.message}`, { supplierId, finalCategory }, msgId);
 
     if (!categoryNames.includes(finalCategory)) {
-      await supabase.from("categories").insert({ name: finalCategory, usage_count: 1 });
+      const { error: cErr } = await supabase.from("categories").insert({ name: finalCategory, usage_count: 1 });
+      if (cErr) await log("warn", `new category not recorded: ${cErr.message}`, { finalCategory }, msgId);
       categoryNames.push(finalCategory);
     } else {
       const { data: cat } = await supabase.from("categories").select("usage_count").eq("name", finalCategory).single();
       if (cat) {
-        await supabase.from("categories").update({ usage_count: (cat.usage_count ?? 0) + 1 }).eq("name", finalCategory);
+        const { error: cErr } = await supabase.from("categories").update({ usage_count: (cat.usage_count ?? 0) + 1 }).eq("name", finalCategory);
+        if (cErr) await log("warn", `category usage not recorded: ${cErr.message}`, { finalCategory }, msgId);
       }
     }
   }
@@ -3282,11 +3325,12 @@ async function ingestInvoices(
       // failure record, so the failed file was never retried and nothing said so.
       // Such an email goes through the full path instead; the files already filed
       // are skipped there by the per-file dedup guard in handleInvoiceFile.
-      const { data: dupRows } = await supabase
+      const { data: dupRows, error: dupRowsErr } = await supabase
         .from("invoices")
         .select("id")
         .eq("gmail_message_id", msgId)
         .limit(1);
+      if (dupRowsErr) throw new Error(`already-ingested check failed: ${dupRowsErr.message}`);
       const dup = dupRows?.[0] ?? null;
       let pendingRetry = false;
       if (dup) {
@@ -3610,9 +3654,11 @@ async function ingestInvoices(
   return result;
   } finally {
     // Release only our own lease (reset to epoch) so the next run starts at once.
-    await supabase.from("ingest_lock")
+    const { error: relErr } = await supabase.from("ingest_lock")
       .update({ locked_at: new Date(0).toISOString() })
       .eq("id", 1).eq("holder", runId);
+    // Not fatal (the lease expires by itself), but the next run waits for it.
+    if (relErr) await log("warn", `ingest lock not released — next run waits for the lease to expire: ${relErr.message}`, {});
   }
 }
 
@@ -4311,16 +4357,20 @@ async function reparseDeliveryNotes(
       if (!Number(row.vat_amount) && money.values.vat_amount != null)
         patch.vat_amount = money.values.vat_amount;
 
+      // Checked BEFORE counting it as filled: an unwritten patch was reported
+      // as "filled" and the row kept its holes.
+      const { error: patchErr } = await supabase.from("delivery_notes").update(patch).eq("id", id);
+      if (patchErr) throw new Error(`patch not written: ${patchErr.message}`);
       // More than the stamp = something was actually learned.
       if (Object.keys(patch).length > 1) filled++;
-      await supabase.from("delivery_notes").update(patch).eq("id", id);
     } catch (e) {
       failed++;
       await log("warn", `reparse failed for delivery_note ${id}: ${e instanceof Error ? e.message : e}`,
         { deliveryNoteId: id, storagePath: path });
       // The stamp goes on ANYWAY. This is rule 3, and it is the whole difference
       // between "one attempt" and "one attempt per run, forever".
-      await supabase.from("delivery_notes").update({ reparsed_at: stamp }).eq("id", id);
+      const { error: stampErr } = await supabase.from("delivery_notes").update({ reparsed_at: stamp }).eq("id", id);
+      if (stampErr) await log("warn", `reparse stamp not written — row will be tried again: ${stampErr.message}`, { deliveryNoteId: id });
     }
   }
 
@@ -4494,14 +4544,20 @@ async function handleNonInvoice(
     const contentTag = await fileFingerprint(ctx.doc.bytes);
     let existingDN: { id: string } | null = null;
     if (supplierId && extracted.note_number) {
-      const { data } = await supabase.from("delivery_notes").select("id")
+      const { data, error: dedupErr } = await supabase.from("delivery_notes").select("id")
         .eq("gmail_message_id", msgId).eq("note_number", extracted.note_number)
         .eq("supplier_id", supplierId).limit(1);
+      // A failed dedup read is NOT "no duplicate": it filed a second row and a
+      // second Drive copy. Throw — the email is retried, nothing is filed twice.
+      if (dedupErr) throw new Error(`dedup check failed: ${dedupErr.message}`);
       existingDN = data?.[0] ?? null;
     } else if (!extracted.note_number) {
-      const { data } = await supabase.from("delivery_notes").select("id")
+      const { data, error: dedupErr } = await supabase.from("delivery_notes").select("id")
         .eq("gmail_message_id", msgId)
         .like("storage_url", `%-${contentTag}-${msgId}.%`).limit(1);
+      // A failed dedup read is NOT "no duplicate": it filed a second row and a
+      // second Drive copy. Throw — the email is retried, nothing is filed twice.
+      if (dedupErr) throw new Error(`dedup check failed: ${dedupErr.message}`);
       existingDN = data?.[0] ?? null;
     }
     if (existingDN) {
@@ -4769,6 +4825,17 @@ async function handleNonInvoice(
           dateSuspect: dnJudged.suspect, messageLink: ctx.messageLink,
         },
       }, ["noteNumber"]);
+    }
+    // No stored copy at all (delivery notes are not filed to Drive): the row's
+    // "view document" opens nothing, and the email is the only copy.
+    if (!storagePath) {
+      await insertAlertOnce(supabase, log, msgId, {
+        type:    "document_file_missing",
+        title:   "מסמך נשמר בלי קובץ — לבדיקה",
+        message: `תעודת משלוח ${extracted.note_number || ""} מ-${extracted.vendor_name || "ספק לא ידוע"} נקלטה, ` +
+                 `אבל הקובץ לא נשמר באחסון. המייל המקורי הוא העותק היחיד.`,
+        payload: { gmailMessageId: msgId, deliveryNoteId: insertedDN?.id ? String(insertedDN.id) : undefined, messageLink: ctx.messageLink },
+      }, ["deliveryNoteId"]);
     }
     await log("info", "delivery_note ingested",
       { supplierId, noteNumber: extracted.note_number, filename: ctx.doc.filename }, msgId);

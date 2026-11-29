@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { publishWarnings } from '../lib/serverWarnings'
+import { reportRead } from '../lib/readHealth'
 import { readAll } from '../lib/readAll'
 import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
@@ -117,6 +119,7 @@ export function useSupplierNotes(supplierId: string | null) {
         .order('created_at', { ascending: false })   // newest first
       if (stale(supplierId)) return
       if (err) throw err
+      reportRead('supplier_notes', null)
       setOwn((rows ?? []).map(r => ({
         id:          String(r.id),
         supplierId:  r.supplier_id ?? '',
@@ -130,6 +133,7 @@ export function useSupplierNotes(supplierId: string | null) {
     } catch (e) {
       if (stale(supplierId)) return
       setError(e instanceof Error ? e.message : String(e))
+      reportRead('supplier_notes', e instanceof Error ? e.message : String(e))
       setOwn([])
     } finally {
       if (!stale(supplierId)) setLoading(false)
@@ -222,6 +226,7 @@ export function useSupplierNotes(supplierId: string | null) {
       await api.put('/note-handled', { sourceKey, recordId, supplierId, handled: next })
     } catch (e) {
       console.error('[supplier-notes] handled toggle failed:', e)
+      publishWarnings(['הסימון "טופל" לא נשמר — ההערה חזרה למצבה הקודם. נסי שוב.'])
       await loadHandled()   // put the screen back to what the server actually holds
     }
   }

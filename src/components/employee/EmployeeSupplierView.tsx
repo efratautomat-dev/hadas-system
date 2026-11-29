@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { signedDocUrl } from '../../lib/docUrl'
 import { FileText, Truck, List, X } from 'lucide-react'
 import { SupplierInfoStrip } from '../shared/SupplierInfoStrip'
 import { useInvoices } from '../../hooks/useInvoices'
@@ -10,7 +11,6 @@ import { useOrders } from '../../hooks/useOrders'
 import { SearchableSelect } from '../SearchableSelect'
 import { PdfPreviewModal } from '../PdfPreviewModal'
 import { useFlash } from '../ui/Flash'
-import { supabase } from '../../lib/supabase'
 import {
   FormModal as ReturnFormModal,
   emptyForm,
@@ -223,7 +223,7 @@ export default function EmployeeSupplierView({ supplier, tab, onTab, openKey, or
   async function openDoc(driveLink?: string, storagePath?: string) {
     if (driveLink) { setDocView({ url: driveLink }); return }
     if (storagePath) {
-      const { data } = await supabase.storage.from('documents').createSignedUrl(storagePath, 3600)
+      const data = await signedDocUrl(storagePath, 3600)
       if (data?.signedUrl) setDocView({ url: storagePath, previewSrc: data.signedUrl })
     }
   }

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { reportRead } from '../lib/readHealth'
 import { supabase } from '../lib/supabase'
 import { MATCHING_START_KEY } from '../lib/matching'
 
@@ -12,7 +13,9 @@ export function useMatchingStart() {
   const [startDate, setStartDate] = useState<string | null>(null)
 
   const load = useCallback(async () => {
-    const { data } = await supabase.from('app_settings').select('value').eq('key', MATCHING_START_KEY).maybeSingle()
+    const { data, error } = await supabase.from('app_settings').select('value').eq('key', MATCHING_START_KEY).maybeSingle()
+    // Unreadable is not "no start date": keep what was shown, and say so.
+    if (error) { reportRead('matching', error.message); return }
     const v = String((data as { value?: string } | null)?.value ?? '').trim()
     setStartDate(/^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null)
   }, [])

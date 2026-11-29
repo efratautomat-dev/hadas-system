@@ -1,8 +1,8 @@
 import { useState, useLayoutEffect } from 'react'
+import { signedDocUrl } from '../lib/docUrl'
 import { FileX, Mail, X } from 'lucide-react'
 import { openEmail, emailOpenNote, type EmailOpen } from '../lib/native'
 import { DocumentBody } from './PdfPreviewModal'
-import { supabase } from '../lib/supabase'
 
 // ── Re-classify popup ───────────────────────────────────────────────────────
 // Shows the source document alongside a document-type picker so the owner can
@@ -41,7 +41,7 @@ export function ReclassifyModal({
   useLayoutEffect(() => {
     if (docUrl || !storagePath) return
     let alive = true
-    supabase.storage.from('documents').createSignedUrl(storagePath, 120).then(({ data }) => {
+    signedDocUrl(storagePath, 120).then((data) => {
       if (alive && data?.signedUrl) setDocUrl(data.signedUrl)
     })
     return () => { alive = false }

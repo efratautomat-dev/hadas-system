@@ -1,4 +1,5 @@
 import { useState, useLayoutEffect, useRef } from 'react'
+import { signedDocUrl } from '../lib/docUrl'
 import { useShowMore } from '../hooks/useShowMore'
 import { listSurface } from './ui/tableStyles'
 import {
@@ -147,6 +148,8 @@ const ALERT_TYPE_CONFIG: Record<string, AlertTypeConf> = {
   job_failing:                 b('משימה אוטומטית נכשלת',     AlertOctagon,    'urgent'),
   job_stale:                   b('משימה אוטומטית הפסיקה',    AlertOctagon,    'urgent'),
   google_auth_failed:          b('החיבור לגוגל נותק',        AlertOctagon,    'urgent'),
+  // Filed with no copy of the document anywhere (Drive and Storage both failed).
+  document_file_missing:       b('מסמך בלי קובץ',            FileX,           'action'),
   invoice_low_confidence:      b('וודאות נמוכה',            AlertTriangle, 'check'),
   document_misclassified:      b('מסמך לא חשבונית',         FileX,         'check'),
   backup_table_unlisted:       b('טבלה חדשה אינה מגובה',    TableProperties, 'check'),
@@ -507,7 +510,8 @@ export function resolveAlertDestination(
     t === 'statement_no_file'      || t === 'delivery_note_no_file'       ||
     t === 'return_no_file'         || t === 'delivery_note_ingest_failed' ||
     t === 'statement_ingest_failed'|| t === 'return_ingest_failed' ||
-    t === 'receipt_skipped'        || t === 'payment_ingest_failed'
+    t === 'receipt_skipped'        || t === 'payment_ingest_failed' ||
+    t === 'document_file_missing'
   ) {
     openSourceEmail()
     return
@@ -921,7 +925,7 @@ function ApprovalModal({
   useLayoutEffect(() => {
     if (!storagePath) return
     let alive = true
-    supabase.storage.from('documents').createSignedUrl(storagePath, 120).then(({ data }) => {
+    signedDocUrl(storagePath, 120).then((data) => {
       if (alive && data?.signedUrl) setDocUrl(data.signedUrl)
     })
     return () => { alive = false }

@@ -20,6 +20,8 @@ export const READ_LABEL: Record<string, string> = {
   invoices: 'חשבוניות', payments: 'תשלומים', suppliers: 'ספקים', delivery_notes: 'תעודות משלוח',
   orders: 'הזמנות', alerts: 'התראות', ledger_resets: 'איפוסי כרטסת', invoice_payments: 'שיוך תשלומים לחשבוניות',
   delivery_links: 'קישורי תעודה-חשבונית', statement_checks: 'בדיקות כרטסת', returns: 'חזרות', statements: 'כרטסות',
+  matching: 'הגדרות ההתאמות', tasks: 'משימות', wishes: 'בקשות', employees: 'עובדים', record_notes: 'שרשורי הערות',
+  supplier_notes: 'הערות ספק',
 }
 
 export function reportRead(name: string, error: string | null | undefined): void {

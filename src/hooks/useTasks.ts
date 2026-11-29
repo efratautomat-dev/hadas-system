@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
+import { publishWarnings } from '../lib/serverWarnings'
+import { reportRead } from '../lib/readHealth'
 import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
 import { subscribe } from '../lib/dataBus'
@@ -57,7 +59,7 @@ export function useTasks() {
       })))
     } catch (e) {
       console.warn('[tasks] unavailable:', e)
-      setTasks([])
+      reportRead('tasks', e instanceof Error ? e.message : String(e))
     } finally {
       setLoading(false)
     }
@@ -76,12 +78,12 @@ export function useTasks() {
   /** Optimistic — a checkbox that waits for a round trip reads as broken. */
   const setDone = async (id: string, done: boolean) => {
     setTasks(prev => prev.map(t => t.id === id ? { ...t, done } : t))
-    try { await api.put(`/tasks/${id}`, { done }) } catch (e) { console.error('[tasks] toggle failed:', e); await load() }
+    try { await api.put(`/tasks/${id}`, { done }) } catch (e) { console.error('[tasks] toggle failed:', e); publishWarnings(['המשימה לא עודכנה — נסי שוב.']); await load() }
   }
 
   const remove = async (id: string) => {
     setTasks(prev => prev.filter(t => t.id !== id))
-    try { await api.delete(`/tasks/${id}`) } catch (e) { console.error('[tasks] delete failed:', e); await load() }
+    try { await api.delete(`/tasks/${id}`) } catch (e) { console.error('[tasks] delete failed:', e); publishWarnings(['המשימה לא נמחקה — נסי שוב.']); await load() }
   }
 
   return { tasks, loading, add, setDone, remove }

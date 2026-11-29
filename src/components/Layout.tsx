@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import ServerWarnings from './ui/ServerWarnings'
 import DataHealthBanner from './ui/DataHealthBanner'
 import { ledgerRowOpens, type OpenLedgerRow } from '../lib/ledgerOpen'
 import { useNotesTargetValue } from '../lib/notesTargetContext'
@@ -759,6 +760,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
           )}
           <DataHealthBanner />
           {renderPage()}
+          <ServerWarnings />
         </main>
       </div>
     </div>

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { reportRead } from '../lib/readHealth'
 import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
 import { subscribe } from '../lib/dataBus'
@@ -36,7 +37,7 @@ export function useWishes() {
       })))
     } catch (e) {
       console.warn('[wishes] unavailable:', e)
-      setWishes([])
+      reportRead('wishes', e instanceof Error ? e.message : String(e))
     }
   }, [])
 

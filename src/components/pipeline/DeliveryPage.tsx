@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { signedDocUrl } from '../../lib/docUrl'
 import {
   ChevronRight, ChevronDown, Link2, Unlink, UserCog, Scissors, FileText,
   Truck, Eye, ExternalLink, PackageCheck, StickyNote, Pencil,
@@ -315,7 +316,7 @@ export default function DeliveryPage({
   // A Storage path is not a URL — ingested notes carry only a path, signed here on
   // demand. Drive links open directly.
   const openStored = async (path: string) => {
-    const { data } = await supabase.storage.from('documents').createSignedUrl(path, 3600)
+    const data = await signedDocUrl(path, 3600)
     if (data?.signedUrl) setDocView({ url: path, previewSrc: data.signedUrl })
   }
 

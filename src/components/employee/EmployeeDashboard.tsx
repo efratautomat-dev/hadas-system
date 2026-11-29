@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import ServerWarnings from '../ui/ServerWarnings'
 import DataHealthBanner from '../ui/DataHealthBanner'
 import UpdateBanner from '../UpdateBanner'
 import { Camera, X, LogOut, Truck, ChevronRight, Plus, Search } from 'lucide-react'
@@ -308,6 +309,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
         }}
       >
         <DataHealthBanner />
+        <ServerWarnings />
         {/* Hidden outright rather than shrunk: a board with no width is not a
             smaller board, it is a column of clipped text. */}
         {/* ── On a tablet the board sits ON TOP of the screen, so it opens SHUT ──

@@ -1,4 +1,5 @@
 import { DEMO_MODE } from './demo'
+import { publishWarnings, warningsOf } from './serverWarnings'
 import { applyDemoWrite, demoCapture } from './demoWrites'
 import { persistDemoTables } from './demoPersist'
 import { supabase } from './supabase'
@@ -47,6 +48,8 @@ async function call(method: string, path: string, body?: unknown): Promise<unkno
   // made on one screen is true on all of them — the difference between a system
   // with one source of truth and several screens that each remember something.
   if (method !== 'GET') notify(resourcesFor(path))
+  // "Saved, but…" — every route's partial-success words reach the screen.
+  publishWarnings(warningsOf(data))
   return data
 }
 
