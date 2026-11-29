@@ -1,3 +1,4 @@
+import { clearReadCache } from './sharedFetch'
 // ── One source of truth, in practice ─────────────────────────────────────────
 //
 // Every screen calls its own `useDeliveryNotes()` / `useOrders()` / `useInvoices()`,
@@ -65,6 +66,9 @@ export function subscribe(resources: Resource[], fn: Listener): () => void {
 }
 
 export function notify(resources: Resource[]): void {
+  // Before anyone reloads: a notify means something changed, so no shared read
+  // from before it may answer the reloads it triggers (see sharedFetch).
+  clearReadCache()
   // De-duplicated: one hook listening to two changed resources reloads once, not
   // twice. Two reads of the same table in one tick is a flicker and a wasted trip.
   const called = new Set<Listener>()

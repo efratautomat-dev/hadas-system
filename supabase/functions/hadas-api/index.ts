@@ -3760,6 +3760,57 @@ async function fetchAll(
 }
 
 /**
+ * GET /suppliers/balances — every supplier's balance, computed HERE (29.11.2026).
+ *
+ * The suppliers list used to compute them in the browser from a read of every
+ * invoice and every payment. Two costs: the whole of both tables crossed the
+ * network on every load and every refresh, and PostgREST answers at most 1000
+ * rows — past that, every balance on the list was built from an arbitrary
+ * subset, and nothing said so.
+ *
+ * Same rule, not a new one: buildLedger from _shared/ledgerEngine.ts — the
+ * byte-locked twin of the one the browser runs — with the same inputs and the
+ * same mapping useSuppliers used (payment_date → date, resets, opening balance,
+ * payment arrangement). A fifth copy of the balance rule is what
+ * spec/06-RULES.md §9 is about; this is the existing one, run in another place.
+ *
+ * Manager-only: NOT in employeeMayAccess. An employee's list keeps its own,
+ * masked, path.
+ */
+async function supplierBalances(supabase: SupabaseClient): Promise<Response> {
+  const [suppliers, invoices, payments, resets] = await Promise.all([
+    fetchAll(supabase, "suppliers", "id, opening_balance, payment_arrangement", ["id"]),
+    fetchAll(supabase, "invoices",
+      "id, supplier_id, total_amount, invoice_date, is_duplicate, has_error, awaiting_approval, ledger_approved_at", ["id"]),
+    fetchAll(supabase, "payments", "id, supplier_id, amount, payment_date, status, receipt_settled_at", ["id"]),
+    fetchAll(supabase, "ledger_resets", "id, supplier_id, reset_on, reason", ["id"]),
+  ]);
+  const invBy = new Map<string, DbRow[]>();
+  const invCount: Record<string, number> = {};
+  for (const r of invoices) {
+    const sid = r.supplier_id as string | null;
+    if (!sid) continue;
+    invCount[sid] = (invCount[sid] ?? 0) + 1;
+    (invBy.get(sid) ?? invBy.set(sid, []).get(sid)!).push(r);
+  }
+  const payBy = new Map<string, DbRow[]>();
+  for (const r of payments) {
+    const sid = r.supplier_id as string | null;
+    if (sid) (payBy.get(sid) ?? payBy.set(sid, []).get(sid)!).push({ ...r, date: r.payment_date });
+  }
+  const balances: Record<string, number> = {};
+  for (const s of suppliers) {
+    const id = String(s.id);
+    // deno-lint-ignore no-explicit-any
+    balances[id] = buildLedger(id, (invBy.get(id) ?? []) as any, (payBy.get(id) ?? []) as any,
+      Number(s.opening_balance ?? 0),
+      { paymentArrangement: !!s.payment_arrangement, resets: resets as unknown as ResetLike[] },
+    ).closingBalance;
+  }
+  return json({ balances, invoiceCounts: invCount, computedAt: new Date().toISOString() });
+}
+
+/**
  * POST /matching/run — one run of the matching job. Manager-only; the weekly cron
  * calls it with the machine key (supabase/SCHEDULE-MATCHING-RUN.sql).
  *
@@ -4177,6 +4228,7 @@ Deno.serve(async (req: Request) => {
       if (req.method === "POST") return await createSupplier(req, supabase);
     }
     if (path === "/suppliers/merge" && req.method === "POST") return await mergeSuppliers(req, supabase);
+    if (path === "/suppliers/balances" && req.method === "GET") return await supplierBalances(supabase);
     // Exclude "merge" so PUT/DELETE /suppliers/merge never treat it as an id (mirrors
     // the /categories/merge guard below).
     const supplierMatch = path.match(/^\/suppliers\/([^/]+)$/);

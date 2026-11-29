@@ -1940,6 +1940,12 @@ async function loadExcludedSenders(supabase: SupabaseClient, log: Logger): Promi
     .split(/[\n,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
 }
 
+/** "YYYY-MM-DD…" → the date; anything else → null. */
+function isoDateOrNull(raw: string | null | undefined): string | null {
+  const v = String(raw ?? "").trim().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
+}
+
 function isExcludedSender(fromHeader: string, excluded: string[]): boolean {
   const addr = extractEmailAddress(fromHeader);
   if (!addr || excluded.length === 0) return false;
@@ -1989,7 +1995,12 @@ type InvoiceFileOutcome = "created" | "skipped" | "alerted" | "error";
  * open, and nothing is filed.
  */
 interface InvoiceAlreadyOnFile {
-  existing: { invoiceId: string; invoiceNumber: string; supplierName: string };
+  existing: {
+    invoiceId: string; invoiceNumber: string; supplierName: string;
+    invoiceDate?: string;
+    /** Stripped before the reply when the caller is an employee (callerIsEmployee). */
+    amount?: number | null;
+  };
 }
 
 // Runs the full invoice pipeline for ONE file: extract → supplier → category →
@@ -2155,7 +2166,7 @@ async function handleInvoiceFile(
     // exclusion a retry of a partly-failed email raised `invoice_duplicate`
     // against its own invoice. NULL-safe: rows with no message id still count.
     const { data: dupInv } = await supabase
-      .from("invoices").select("id")
+      .from("invoices").select("id, invoice_date, total_amount, supplier_name")
       .eq("supplier_id", supplierId)
       .eq("invoice_number", extracted.invoice_number)
       .or(`gmail_message_id.is.null,gmail_message_id.neq.${msgId}`)
@@ -2176,7 +2187,10 @@ async function handleInvoiceFile(
       // ReferenceError (TDZ) on every camera capture of an invoice already on file.
             invoiceId:     String(dupInv[0].id),
             invoiceNumber: extracted.invoice_number ?? "",
-            supplierName:  matched?.name || extracted.vendor_name || "",
+            // The row on file, not the photo: this is what she will see on opening it.
+            supplierName:  String(dupInv[0].supplier_name ?? "") || matched?.name || extracted.vendor_name || "",
+            invoiceDate:   String(dupInv[0].invoice_date ?? ""),
+            amount:        dupInv[0].total_amount != null ? Number(dupInv[0].total_amount) : null,
           },
         };
       }
@@ -4382,6 +4396,31 @@ async function handleNonInvoice(
     // alerting + labeling and losing the document. (No clean "not a delivery
     // note" verdict exists here; the doc was already routed by subject/content.)
     const extracted = await extractDeliveryNote(ctx.doc);
+
+    // ── A dateless "delivery note" from the mailbox: is it one at all? ──
+    // Until 29.11 a note with no date could not be saved (NOT NULL), and that
+    // failure was quietly doing a second job: marketing mail the classifier had
+    // routed here — "חדש בג'מסלי!!! NBR105" with NBR105.pdf, a product sheet —
+    // died at the insert instead of becoming a delivery. Now that a dateless note
+    // IS saved (with the arrival day and an alert), that job is done on purpose:
+    // the same ad check the invoice path has always run (quickInvoiceCheck),
+    // here only for a note with no date, and BEFORE resolveSupplier, which can
+    // open a supplier card. Never on a photo — a person chose to file that.
+    // An explicit "this is marketing" drops it; an unsure answer keeps it.
+    if (!ctx.captureMode && !isoDateOrNull(extracted.date) && !(await quickInvoiceCheck(ctx.doc))) {
+      await log("info", "dateless delivery_note dropped — ad/marketing check said not a business document",
+        { filename: ctx.doc.filename, vendor: extracted.vendor_name, noteNumber: extracted.note_number }, msgId);
+      await insertAlertOnce(supabase, log, msgId, {
+        type:    "invoice_no_valid_attachment",
+        title:   "מייל ללא מסמך מזוהה",
+        message: `הקובץ ${ctx.doc.filename} במייל "${ctx.subject}" זוהה כחומר שיווקי ולא נשמר כתעודת משלוח. ` +
+                 `אם זו בכל זאת תעודה — אפשר להעלות אותה ידנית.`,
+        payload: { gmailMessageId: msgId, subject: ctx.subject, from: ctx.from, messageLink: ctx.messageLink,
+                   filename: ctx.doc.filename, droppedAs: "marketing" },
+      });
+      return true;
+    }
+
     // ח.פ FIRST, name as the fallback — `resolveSupplier` has always supported that
     // order (spec/06-RULES.md §2b); what was missing was the number itself, because
     // the delivery-note prompt never asked for it, so every note linked by NAME alone.
@@ -5112,7 +5151,27 @@ async function handleHandwrittenSheet(
   }
 }
 
-async function handleCapture(supabase: SupabaseClient, body: CaptureRequest): Promise<Response> {
+/**
+ * Is the caller an employee? Only to decide whether an amount may go back in a
+ * capture reply: employees never see invoice figures (invoices_v masks them),
+ * and this function runs on the service key, past the mask. Fails CLOSED —
+ * anything unreadable counts as an employee.
+ */
+async function callerIsEmployee(req: Request, supabase: SupabaseClient): Promise<boolean> {
+  if (req.headers.get("x-hadas-key")) return false;
+  const auth = req.headers.get("authorization") ?? "";
+  if (!auth.startsWith("Bearer ")) return true;
+  try {
+    const { data: { user } } = await supabase.auth.getUser(auth.slice(7));
+    if (!user?.email) return true;
+    const { data } = await supabase.from("allowed_users").select("role").eq("email", user.email).maybeSingle();
+    return !data || data.role === "employee";
+  } catch {
+    return true;
+  }
+}
+
+async function handleCapture(supabase: SupabaseClient, body: CaptureRequest, employee = true): Promise<Response> {
   const log = makeLogger(supabase);
 
   // ── Validate ──
@@ -5193,6 +5252,7 @@ async function handleCapture(supabase: SupabaseClient, body: CaptureRequest): Pr
       if (typeof outcome === "object" && outcome.existing) {
         return json({
           ok: true, outcome: "exists", docType, captureId, ...outcome.existing,
+          amount: employee ? undefined : outcome.existing.amount,
         });
       }
       await log("info", "capture invoice complete", { outcome, isCreditNote }, captureId);
@@ -5275,7 +5335,7 @@ Deno.serve(async (req: Request) => {
   // (the cron tick / manual trigger) falls through to the Gmail pull below.
   if (body && typeof body === "object" && (body as { source?: string }).source === "camera") {
     try {
-      return await handleCapture(supabase, body as CaptureRequest);
+      return await handleCapture(supabase, body as CaptureRequest, await callerIsEmployee(req, supabase));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       try { await makeLogger(supabase)("error", `capture handler aborted: ${msg}`); } catch { /* self-guards */ }

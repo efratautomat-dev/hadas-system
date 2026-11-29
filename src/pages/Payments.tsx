@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
+import { useShowMore } from '../hooks/useShowMore'
 import { saveOrShareFile } from '../lib/native'
 import { Plus, Search, Pencil, X, RotateCcw, CreditCard, LayoutList, Table2, Download, Trash2, Wallet, CalendarDays, Clock, AlertTriangle } from 'lucide-react'
 import { SearchableSelect } from '../components/SearchableSelect'
@@ -498,6 +499,10 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
       if (!db) return -1
       return db.localeCompare(da)
     }), [payments, fltSupplier, fltType, fltMonth, fltStatus])
+
+  // "הצג עוד 100": rendering is paged; totals and counts above still see every row.
+  const pager = useShowMore(`${fltSupplier}|${fltType}|${fltMonth}|${fltStatus}`)
+  const pageRows = pager.apply(filtered)
 
   const { futurePayments, futureTotal, activeTotal, monthOptions } = useMemo(() => {
     const future = payments
@@ -1297,8 +1302,8 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                       <span className="text-center" style={tableHeadCell}>פעולות</span>
                     </div>
 
-                    {/* Data rows */}
-                    {filtered.map((p, index) => {
+                    {/* Data rows — the first SHOW_STEP, then "הצג עוד" */}
+                    {pageRows.visible.map((p, index) => {
                       const isCancelled = p.status === 'cancelled'
                       const isBad = highlightedBadIds.has(p.id)
                       const valueDays = p.valueDate ? daysFromToday(p.valueDate) : null
@@ -1402,6 +1407,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                         </div>
                       )
                     })}
+                    {pageRows.more}
 
                     {/* Summary row */}
                     <div
@@ -1426,9 +1432,10 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
               )
             })() : (
             <div className="space-y-2.5">
-              {filtered.map((p) => (
+              {pageRows.visible.map((p) => (
                 <PaymentRow key={p.id} p={p} />
               ))}
+              {pageRows.more}
             </div>
           )}
         </>

@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../lib/supabase'
+import { readAll } from '../lib/readAll'
 import { api } from '../lib/api'
 import { mockInvoices, type Invoice } from '../data/mockData'
 import { isoToDisplay } from '../lib/dates'
@@ -13,11 +14,13 @@ export function useInvoices() {
 
   const load = useCallback(async () => {
     try {
-      const { data: rows, error: err } = await supabase
+      // Every row (readAll): a plain select stops at 1000 without a word.
+      const { data: rows, error: err } = await readAll(() => supabase
         .from('invoices_v')   // role-aware view: cost columns NULL for employees (DB-enforced)
         .select('*')
         .order('invoice_date', { ascending: false, nullsFirst: false })
         .order('received_at', { ascending: false, nullsFirst: false })
+        .order('id'))
       if (!err && rows && rows.length > 0) {
         setData(rows.map(r => ({
           // Spread raw DB row first so any extra N8N fields are preserved

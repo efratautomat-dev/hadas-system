@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { DEMO_MODE } from './demo'
 import { createDemoClient } from './demoClient'
+import { sharedFetch } from './sharedFetch'
 
 function createRealClient(): SupabaseClient {
   const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string
@@ -12,6 +13,8 @@ function createRealClient(): SupabaseClient {
       persistSession: true,
       autoRefreshToken: true,
     },
+    // Identical reads from several hooks share one request (see sharedFetch).
+    global: { fetch: sharedFetch },
   })
 }
 

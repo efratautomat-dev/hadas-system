@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../lib/supabase'
+import { readAll } from '../lib/readAll'
 import { api } from '../lib/api'
 import { subscribe } from '../lib/dataBus'
 
@@ -51,7 +52,8 @@ export function usePayments() {
         { data: rows,     error: err },
         { data: suppRows },
       ] = await Promise.all([
-        supabase.from('payments').select('*').order('value_date', { ascending: true, nullsFirst: false }),
+        // Every row (readAll): a plain select stops at 1000 without a word.
+        readAll(() => supabase.from('payments').select('*').order('value_date', { ascending: true, nullsFirst: false }).order('id')),
         supabase.from('suppliers_v').select('id, name'),
       ])
 

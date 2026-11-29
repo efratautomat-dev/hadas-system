@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react'
+import { useShowMore } from '../hooks/useShowMore'
 import { FileText, Search, ChevronRight, ChevronDown, ExternalLink, Eye, Save, AlertTriangle, X, Trash2, Wallet, CheckCircle, Copy, RotateCcw, FolderOpen, StickyNote, Pencil } from 'lucide-react'
 import { type Invoice, type PipelineStage } from '../data/mockData'
 import { useInvoices } from '../hooks/useInvoices'
@@ -1580,6 +1581,9 @@ function InvoicesScreen({
     onDuplicateResolved?.(resolutionInfo(saved))
   }
 
+  // "הצג עוד 100" — before the early return below, as every hook must be.
+  const pager = useShowMore(`${search}|${filter}|${payFilter ?? ''}`)
+
   if (selected) {
     // BOTH sides of the link are read: the mirror column `invoice_id` and the
     // many-to-many table that is the actual truth. Reading only the mirror is what
@@ -1651,6 +1655,8 @@ function InvoicesScreen({
     // In the duplicates view the two halves of a pair sit next to each other.
     .sort((a, b) => filter !== 'כפילויות' ? 0
       : `${a.supplierId}|${a.invoiceNumber}`.localeCompare(`${b.supplierId}|${b.invoiceNumber}`))
+
+  const pageRows = pager.apply(filtered)
 
   // Mirrors the Returns table: multiple flexible columns so extra width is
   // shared between them, never absorbed by a single column. That kills the
@@ -1893,8 +1899,8 @@ function InvoicesScreen({
               {showPayCol && <span style={tableHeadCell}>תשלום</span>}
             </div>
 
-            {/* Data rows */}
-            {filtered.map((inv, index) => {
+            {/* Data rows — the first SHOW_STEP, then "הצג עוד" */}
+            {pageRows.visible.map((inv, index) => {
               const lowConf   = isLowConfidence(inv)
               const flags = [
                 inv.isDuplicate      && { label: 'כפילות',       bg: '#FEF3C7', color: '#92400E' },
@@ -2037,6 +2043,7 @@ function InvoicesScreen({
                 </div>
               )
             })}
+            {pageRows.more}
           </div>
         )}
       </div>

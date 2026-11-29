@@ -4,6 +4,12 @@ import { captureDocument, CaptureError, type CaptureDocType, type CaptureResult 
 import { ErrorNotice } from './ui/ErrorNotice'
 import { isNative, takePhoto } from '../lib/native'
 
+/** "2026-11-20" → "20/11/2026" (Israeli, day first). Anything else as it came. */
+const isoToDisplayDate = (iso: string) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso)
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : iso
+}
+
 interface Props {
   capturedBy?: string
   /**
@@ -317,6 +323,11 @@ export default function CaptureDocument({
             <p style={{ color: '#03543F', fontSize: '15px', fontWeight: 600 }}>
               {result.outcome === 'attached'
                 ? 'התעודה נצמדה לשורה'
+                // The answer she photographed the same invoice thirteen times
+                // waiting for (a bug swallowed it until 25.11). Said plainly,
+                // with the row on file named, so she does not try again.
+                : result.outcome === 'exists' && result.invoiceId
+                ? 'החשבונית כבר במערכת ✓'
                 : result.outcome === 'exists' || result.outcome === 'skipped'
                 ? 'המסמך כבר קיים במערכת'
                 : 'המסמך נקלט בהצלחה'}
@@ -325,7 +336,12 @@ export default function CaptureDocument({
               {result.outcome === 'attached'
                 ? `${result.noteNumber ? `תעודה ${result.noteNumber} · ` : ''}הפריטים והמסמך נכנסו לשורה הקיימת.`
                 : result.outcome === 'exists' && result.invoiceId
-                ? `חשבונית ${result.invoiceNumber || ''} כבר קיימת במערכת — לא נוצרה שורה שנייה.`.replace('  ', ' ')
+                ? [
+                    result.supplierName,
+                    result.invoiceNumber ? `חשבונית ${result.invoiceNumber}` : '',
+                    result.invoiceDate ? isoToDisplayDate(result.invoiceDate) : '',
+                    result.amount != null ? `₪${result.amount.toLocaleString('he-IL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '',
+                  ].filter(Boolean).join(' · ') + ' — אין צורך לצלם שוב.'
                 : result.outcome === 'exists'
                 ? `תעודה ${result.noteNumber || ''} כבר נקלטה מהמייל — לא נוצרה שורה שנייה.`.replace('  ', ' ')
                 : result.outcome === 'alerted'

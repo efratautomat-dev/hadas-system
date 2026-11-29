@@ -1,4 +1,5 @@
 import { useState, useLayoutEffect, useRef } from 'react'
+import { useShowMore } from '../hooks/useShowMore'
 import {
   Truck, Copy, Scale, Check, Eye, Trash2, Bell, UserPlus,
   HelpCircle, FileX, Paperclip, Unlink, AlertTriangle, Clock,
@@ -592,6 +593,7 @@ export default function Alerts({
 }: AlertsProps) {
   const [typeFilter,   setTypeFilter]   = useState<TypeFilter>('all')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
+  const pager = useShowMore(`${typeFilter}|${statusFilter}`)
   // document_misclassified opens an in-page re-classify popup (not a page nav).
   const [reclassifyAlert, setReclassifyAlert] = useState<Alert | null>(null)
   const [approvalAlertRaw, setApprovalAlert]  = useState<Alert | null>(null)
@@ -631,6 +633,8 @@ export default function Alerts({
     if (statusFilter !== 'all' && a.status !== statusFilter) return false
     return true
   })
+  // "הצג עוד 100": the counters above still count every alert.
+  const pageRows = pager.apply(filtered)
 
   // Denominator for the "showing X of Y" line — the count in the current status scope.
   const visibleTotal = active.filter(a => statusFilter === 'all' || a.status === statusFilter).length
@@ -692,7 +696,7 @@ export default function Alerts({
           <p className="text-xs text-gray-400 text-right font-medium">
             מציג {filtered.length} מתוך {visibleTotal} התראות
           </p>
-          {filtered.map(alert => (
+          {pageRows.visible.map(alert => (
             <AlertCard
               key={alert.id}
               alert={alert}
@@ -728,6 +732,7 @@ export default function Alerts({
               }}
             />
           ))}
+          {pageRows.more}
         </div>
       )}
 

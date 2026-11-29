@@ -5,6 +5,29 @@ import { mockSuppliers } from '../data/mockData'
 import { buildLedger } from '../lib/supplierLedger'
 import type { ResetLike } from '../lib/ledgerEngine'
 import { subscribe } from '../lib/dataBus'
+import { DEMO_MODE } from '../lib/demo'
+
+/** GET /suppliers/balances — see hadas-api supplierBalances. */
+interface ServerBalances { balances: Record<string, number>; invoiceCounts: Record<string, number> }
+
+// Set once the server has said no (an employee's 403) or is unreachable: from
+// then on this session computes locally and stops asking. A manager's session
+// never sets it unless the endpoint actually fails.
+let serverBalancesOff = DEMO_MODE
+
+async function fetchServerBalances(): Promise<ServerBalances | null> {
+  if (serverBalancesOff) return null
+  try {
+    const r = await api.get('/suppliers/balances') as Partial<ServerBalances>
+    if (r && typeof r.balances === 'object' && r.balances) {
+      return { balances: r.balances, invoiceCounts: r.invoiceCounts ?? {} }
+    }
+  } catch (e) {
+    console.warn('[useSuppliers] server balances unavailable — computing locally:', e)
+  }
+  serverBalancesOff = true
+  return null
+}
 
 export type SupplierRow = typeof mockSuppliers[number]
 
@@ -57,6 +80,27 @@ export interface MergeResult {
   moved: Record<string, number>
 }
 
+/** One supplier row as the screens read it, whichever path computed its balance. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function shapeRow(r: Record<string, any>, balance: number): SupplierRow {
+  return {
+    ...r,
+    hp:             r.hp      ?? '',
+    contact:        r.contact ?? '',
+    paymentArrangement: r.payment_arrangement ?? false,
+    partialReturn:  r.partial_return ?? false,
+    // Active/inactive: derived from the `active` column. Until that column
+    // exists (r.active === undefined) everyone defaults to active ('פעיל');
+    // only an explicit active=false marks a supplier inactive ('לא פעיל').
+    status:         r.active === false ? 'לא פעיל' : 'פעיל',
+    paymentTerms:   '',
+    lastOrderDate:  '',
+    openingBalance: Number(r.opening_balance ?? 0),
+    openingBalanceDate: '',
+    balance,
+  } as unknown as SupplierRow
+}
+
 export function useSuppliers() {
   const [data, setData]       = useState<SupplierRow[]>([])
   const [loading, setLoading] = useState(true)
@@ -67,6 +111,21 @@ export function useSuppliers() {
 
   const load = useCallback(async () => {
     try {
+      // Balances from the SERVER when it will answer (a manager, outside the
+      // demo): two small reads instead of every invoice and every payment, and
+      // no 1000-row cap quietly cutting the inputs short. Otherwise the local
+      // path below, unchanged.
+      const [{ data: serverRows, error: serverErr }, server] = await Promise.all([
+        supabase.from('suppliers_v').select('*'),
+        fetchServerBalances(),
+      ])
+      if (server && !serverErr && serverRows && serverRows.length > 0) {
+        setInvoiceCounts(server.invoiceCounts)
+        setData(serverRows.map(r => shapeRow(r, server.balances[r.id as string] ?? 0)) as SupplierRow[])
+        setError(null)
+        return
+      }
+
       const [
         { data: rows,        error: err },
         { data: invoiceRows, error: invErr },
@@ -138,22 +197,7 @@ export function useSuppliers() {
             r.id, invById[r.id] ?? [], payById[r.id] ?? [], openingBalance,
             { paymentArrangement, resets },
           ).closingBalance
-          return {
-            ...r,
-            hp:             r.hp      ?? '',
-            contact:        r.contact ?? '',
-            paymentArrangement,
-            partialReturn:  r.partial_return ?? false,
-            // Active/inactive: derived from the `active` column. Until that column
-            // exists (r.active === undefined) everyone defaults to active ('פעיל');
-            // only an explicit active=false marks a supplier inactive ('לא פעיל').
-            status:         r.active === false ? 'לא פעיל' : 'פעיל',
-            paymentTerms:   '',
-            lastOrderDate:  '',
-            openingBalance,
-            openingBalanceDate: '',
-            balance:        currentBalance,
-          }
+          return shapeRow(r, currentBalance)
         }) as SupplierRow[])
         setError(null)
       } else {

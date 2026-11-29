@@ -3,6 +3,7 @@ import { applyDemoWrite, demoCapture } from './demoWrites'
 import { persistDemoTables } from './demoPersist'
 import { supabase } from './supabase'
 import { notify, resourcesFor } from './dataBus'
+import { sharedFetch } from './sharedFetch'
 
 const BASE = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/hadas-api`
 
@@ -32,7 +33,8 @@ async function call(method: string, path: string, body?: unknown): Promise<unkno
   const { data: { session } } = await supabase.auth.getSession()
   const token = session?.access_token
   if (!token) throw new Error('לא מחוברת — יש להתחבר מחדש כדי לבצע את הפעולה')
-  const res = await fetch(`${BASE}${path}`, {
+  // GETs share one request with identical GETs (sharedFetch); writes clear it.
+  const res = await sharedFetch(`${BASE}${path}`, {
     method,
     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -80,6 +82,10 @@ export interface CaptureResult {
   invoiceId?:      string
   invoiceNumber?:  string
   supplierName?:   string
+  /** `exists` on an invoice: the row on file's date and total. The total is
+   *  omitted by the server when the caller is an employee. */
+  invoiceDate?:    string
+  amount?:         number | null
   /** `attached` only: another row of this supplier already carries this number. */
   duplicateOf?:    string
   /** `attached` only: the document names a different supplier than the row. */
