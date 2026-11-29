@@ -122,7 +122,7 @@ function BucketBook({ orders, onOpen, onSetStatus, onCancel, onUncancel, onUpdat
 
   return (
     <div className={embedded ? '' : 'bg-white border rounded-2xl overflow-hidden'} style={embedded ? undefined : { borderColor: 'var(--ds-border)' }} dir="rtl">
-      <div className="flex gap-2 flex-wrap" style={{ padding: embedded ? '14px 20px' : '10px 14px', borderBottom: `1px solid ${embedded ? 'var(--ds-row-line)' : '#EEEEF2'}` }}>
+      <div className="flex gap-2 flex-wrap" style={{ padding: embedded ? '14px 20px' : '10px 14px', borderBottom: `1px solid ${embedded ? 'var(--ds-row-line)' : 'var(--ds-border)'}` }}>
         {chips.map(([k, label]) => {
           const n = all.filter(o => bucketOf(o) === k).length
           const on = bucket === k
@@ -134,7 +134,7 @@ function BucketBook({ orders, onOpen, onSetStatus, onCancel, onUncancel, onUpdat
               className="rounded-full font-bold"
               style={{
                 minHeight: BTN_H, padding: '0 16px', fontSize: '13.5px', cursor: 'pointer', fontFamily: 'inherit',
-                border: `1px solid ${on ? (embedded ? 'var(--ds-action)' : 'var(--brand-primary)') : (embedded ? 'var(--ds-border)' : '#E2E4E9')}`,
+                border: `1px solid ${on ? (embedded ? 'var(--ds-action)' : 'var(--brand-primary)') : (embedded ? 'var(--ds-border)' : 'var(--ds-border)')}`,
                 background: on ? (embedded ? 'var(--ds-action)' : 'var(--brand-primary)') : 'white',
                 color: on ? 'white' : (embedded ? 'var(--ds-text-2)' : 'var(--ds-text-2)'),
               }}
@@ -217,7 +217,7 @@ function BucketRow({ order: o, open, onToggle, hideSupplier, onOpen, onSetStatus
   }
 
   return (
-    <div style={{ borderBottom: `1px solid ${embedded ? 'var(--ds-row-line)' : '#F1F2F4'}`, background: open ? (embedded ? 'var(--ds-th-bg)' : 'var(--ds-th-bg)') : 'white' }}>
+    <div style={{ borderBottom: `1px solid ${embedded ? 'var(--ds-row-line)' : 'var(--ds-row-line)'}`, background: open ? (embedded ? 'var(--ds-th-bg)' : 'var(--ds-th-bg)') : 'white' }}>
       <div
         role="button"
         tabIndex={0}

@@ -27,8 +27,8 @@ export const NOTE_TAG_LABEL: Record<NoteTag, string> = {
 
 export const NOTE_TAG_STYLE: Record<NoteTag, { bg: string; fg: string }> = {
   suppliers:  { bg: 'var(--brand-active-bg)', fg: 'var(--brand-primary)' },
-  payments:   { bg: '#DBEAFE', fg: '#1E40AF' },
-  statements: { bg: '#FEF3C7', fg: '#92400E' },
+  payments:   { bg: 'var(--ds-tint-open-2)', fg: 'var(--ds-st-open)' },
+  statements: { bg: 'var(--ds-tint-wait-2)', fg: 'var(--ds-st-wait)' },
 }
 
 /**

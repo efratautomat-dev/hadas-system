@@ -119,7 +119,7 @@ export function ReclassifyModal({
                   padding: '8px 14px', borderRadius: '10px', fontSize: '14px', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit',
                   background: choice === dt ? 'var(--brand-primary-dark)' : 'white',
                   color:      choice === dt ? 'white'   : 'var(--ds-text-2)',
-                  border: `1.5px solid ${choice === dt ? 'var(--brand-primary-dark)' : '#E2E4E9'}`,
+                  border: `1.5px solid ${choice === dt ? 'var(--brand-primary-dark)' : 'var(--ds-border)'}`,
                 }}
               >
                 {dt}

@@ -78,14 +78,14 @@ export default function SupplierPicker({
             onClick={async () => { setBusy(true); try { await onPick(picked) } finally { setBusy(false) } }}
             className="font-semibold inline-flex items-center gap-1.5 text-white"
             style={{
-              background: changed ? 'var(--brand-primary)' : '#D6D7DD', border: 'none',
+              background: changed ? 'var(--brand-primary)' : 'var(--ds-border)', border: 'none',
               padding: '9px 18px', fontSize: '13px',
               cursor: !changed ? 'not-allowed' : busy ? 'wait' : 'pointer',
             }}
           ><Check className="w-4 h-4" />{busy ? 'משנה…' : 'שינוי'}</button>
           <button
             onClick={onClose}
-            style={{ background: 'transparent', border: '1px solid var(--ds-border)', color: '#6B6E73', padding: '9px 16px', fontSize: '13px', cursor: 'pointer' }}
+            style={{ background: 'transparent', border: '1px solid var(--ds-border)', color: 'var(--ds-th-text)', padding: '9px 16px', fontSize: '13px', cursor: 'pointer' }}
           >ביטול</button>
         </div>
       </div>

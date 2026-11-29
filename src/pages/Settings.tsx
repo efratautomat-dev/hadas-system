@@ -64,7 +64,7 @@ const TABS: { id: Tab; label: string; Icon: React.ComponentType<{ className?: st
 
 // Day-first only: an Israeli date is never month-first (CLAUDE.md), so the option is not offered.
 const DATE_FORMATS = ['DD/MM/YYYY', 'YYYY-MM-DD', 'DD.MM.YYYY']
-const COLOR_PRESETS = ['#E8645A', 'var(--brand-primary-dark)', '#E8A020', '#22C55E', '#3B82F6', '#8B5CF6', '#EC4899', '#14B8A6']
+const COLOR_PRESETS = ['var(--ds-action)', 'var(--brand-primary-dark)', 'var(--ds-st-wait-dot)', 'var(--ds-st-done-dot)', 'var(--ds-st-open-dot)', 'var(--ds-cat-violet)', 'var(--ds-cat-pink)', 'var(--ds-cat-teal)']
 
 function SaveToast({ visible }: { visible: boolean }) {
   return (
@@ -79,7 +79,7 @@ function SaveToast({ visible }: { visible: boolean }) {
     >
       <div
         className="flex items-center gap-2 px-5 py-3 rounded-2xl text-white font-bold shadow-lg"
-        style={{ background: '#22C55E', fontSize: '15px' }}
+        style={{ background: 'var(--ds-st-done-dot)', fontSize: '15px' }}
       >
         נשמר ✓
       </div>
@@ -267,7 +267,7 @@ function Toggle({ value, onChange, label, sub }: { value: boolean; onChange: (v:
         style={{
           width: '48px',
           height: '26px',
-          background: value ? 'var(--ds-action)' : '#D1D5DB',
+          background: value ? 'var(--ds-action)' : 'var(--ds-border)',
         }}
       >
         <span
@@ -660,7 +660,7 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
 
   const [prefs, setPrefs] = useState<PreferencesState>({
     dateFormat: 'DD/MM/YYYY',
-    primaryColor: '#E8645A',
+    primaryColor: 'var(--ds-action)',
   })
 
   // ── Employees state ──────────────────────────────────────────────────────────
@@ -956,7 +956,7 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
               <label
                 className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-bold border transition-all cursor-pointer"
                 style={{ borderColor: 'var(--ds-action)', color: 'var(--ds-action)' }}
-                onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = '#FFF0EF' }}
+                onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = 'var(--ds-cat-rose-bg)' }}
                 onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = 'transparent' }}
               >
                 <input type="file" accept="image/*" className="hidden" onChange={handleLogoUpload} />
@@ -1376,7 +1376,7 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
                   className="flex items-center justify-between p-3.5 rounded-xl border transition-colors"
                   style={{
                     borderColor: deletingEmpId === emp.id ? 'var(--ds-tint-error-line)' : 'var(--ds-border)',
-                    background: deletingEmpId === emp.id ? '#FFF5F5' : 'white',
+                    background: deletingEmpId === emp.id ? 'var(--ds-tint-error)' : 'white',
                   }}
                 >
                   {/* Info (right side in RTL) */}
@@ -1425,8 +1425,8 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
                           className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors"
                           style={{ background: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)' }}
                           title="עריכה"
-                          onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = '#E5E7EB' }}
-                          onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = '#F3F4F6' }}
+                          onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = 'var(--ds-border)' }}
+                          onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = 'var(--ds-tag-bg)' }}
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
@@ -1435,8 +1435,8 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
                           className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors"
                           style={{ background: 'var(--ds-tint-error-2)', color: 'var(--ds-st-error)' }}
                           title="מחק"
-                          onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = '#FECACA' }}
-                          onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = '#FEE2E2' }}
+                          onMouseEnter={e => { (e.currentTarget as HTMLElement).style.background = 'var(--ds-tint-error-line)' }}
+                          onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = 'var(--ds-tint-error-2)' }}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>

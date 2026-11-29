@@ -194,8 +194,8 @@ export default function GoodsIntake({
         {/* Said once, under the header, so it is seen whichever door is open. */}
         {err && (
           <p style={{
-            margin: 0, padding: '9px 20px', background: 'var(--ds-active-bg)', color: '#B23B3B',
-            fontSize: '13px', borderBottom: '1px solid #F6D9D6',
+            margin: 0, padding: '9px 20px', background: 'var(--ds-active-bg)', color: 'var(--ds-st-error)',
+            fontSize: '13px', borderBottom: '1px solid var(--ds-tint-error-2)',
           }}>{err}</p>
         )}
 
@@ -385,7 +385,7 @@ export default function GoodsIntake({
                 onClick={save}
                 className="font-semibold inline-flex items-center gap-1.5 text-white"
                 style={{
-                  background: ready ? 'var(--brand-primary)' : '#D6D7DD', border: 'none',
+                  background: ready ? 'var(--brand-primary)' : 'var(--ds-border)', border: 'none',
                   padding: '9px 18px', fontSize: '13px',
                   cursor: !ready ? 'not-allowed' : busy ? 'wait' : 'pointer',
                 }}

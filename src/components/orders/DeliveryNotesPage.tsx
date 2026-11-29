@@ -1,3 +1,4 @@
+import { tableInSurface, listSurface } from '../ui/tableStyles'
 import { useEffect, useMemo, useState } from 'react'
 import { useOrders } from '../../hooks/useOrders'
 import { intakeShort } from '../../lib/intakeSource'
@@ -81,9 +82,9 @@ export default function DeliveryNotesPage({ initialNoteId = null, onOpenInvoice,
   ]
   const tiles: { key: Filter; label: string; value: string; sub: string; tone: string }[] = [
     { key: 'all', label: 'סה״כ תעודות', value: String(all.length),
-      sub: fresh ? `${fresh} קושרו לאחרונה — מסומנות בנקודה` : 'החדשות למעלה', tone: '#374151' },
+      sub: fresh ? `${fresh} קושרו לאחרונה — מסומנות בנקודה` : 'החדשות למעלה', tone: 'var(--ds-tag-text)' },
     { key: 'open', label: 'פתוחות, עוד אין חשבונית', value: String(openNotes.length),
-      sub: oldestAge != null ? `הוותיקה מחכה ${oldestAge} ימים` : 'אין פתוחות', tone: '#C2410C' },
+      sub: oldestAge != null ? `הוותיקה מחכה ${oldestAge} ימים` : 'אין פתוחות', tone: 'var(--ds-st-wait)' },
   ]
 
   // One note open = its PAGE, not a dialog over the list (IN-10, 28.11): the
@@ -117,12 +118,14 @@ export default function DeliveryNotesPage({ initialNoteId = null, onOpenInvoice,
           </button>
         ))}
       </div>
-      <div className="flex items-center gap-2 flex-wrap justify-between">
+      {/* v2 (29.11.2026): filters, search and the list in ONE white surface. */}
+      <div style={listSurface}>
+      <div className="flex items-center gap-2 flex-wrap justify-between" style={{ padding: '14px 20px' }}>
         <div className="flex gap-1.5 flex-wrap">
           {chips.map(([k, l, n]) => (
             <button key={k} type="button" onClick={() => setFilter(k)} className="text-sm rounded-full px-3 py-1.5"
               style={filter === k
-                ? { background: 'var(--brand-primary)', color: 'white', border: '1px solid var(--brand-primary)', minHeight: 44 }
+                ? { background: 'var(--ds-action)', color: 'white', border: '1px solid var(--ds-action)', minHeight: 44 }
                 : { background: 'white', color: 'var(--ds-text)', border: '1px solid var(--ds-border)', minHeight: 44 }}>
               {l} · {n}
             </button>
@@ -133,7 +136,7 @@ export default function DeliveryNotesPage({ initialNoteId = null, onOpenInvoice,
       </div>
 
       {narrow ? (
-        <div className="space-y-2.5">
+        <div className="space-y-2.5" style={{ padding: '0 20px 16px' }}>
           {shown.map(n => {
             const o = orderOf(n.id)
             return (
@@ -162,40 +165,41 @@ export default function DeliveryNotesPage({ initialNoteId = null, onOpenInvoice,
           {shown.length === 0 && <div className="bg-white rounded-2xl border px-3 py-8 text-center text-gray-400" style={{ borderColor: HAIRLINE }}>אין תעודות בסינון הזה</div>}
         </div>
       ) : (
-      <div className="bg-white rounded-2xl border overflow-x-auto" style={{ borderColor: HAIRLINE }}>
-        <table className="w-full text-sm" style={{ borderCollapse: 'collapse', minWidth: 900 }}>
+      <div style={tableInSurface}>
+        <table className="ds-table" style={{ minWidth: 900 }}>
           <thead>
-            <tr className="text-xs text-gray-500 text-right">
+            <tr>
               {['ספק', 'תעודה', 'תאריך', 'איך נקלט', 'הזמנה', 'חשבונית קשורה', 'הערות'].map(h =>
-                <th key={h} className="font-semibold px-3 py-2.5 whitespace-nowrap" style={{ borderBottom: `1px solid ${HAIRLINE}` }}>{h}</th>)}
+                <th key={h}>{h}</th>)}
             </tr>
           </thead>
           <tbody>
             {shown.map(n => {
               const o = orderOf(n.id)
               return (
-                <tr key={n.id} className="cursor-pointer hover:bg-gray-50 align-top" onClick={() => setOpenId(n.id)}>
-                  <td className="px-3 py-3 font-bold" style={{ borderBottom: '1px solid var(--ds-row-line)' }}>{seen.isNew(n.id) && <NewDot />}{n.supplierName}</td>
-                  <td className="px-3 py-3" style={{ borderBottom: '1px solid var(--ds-row-line)' }}>
+                <tr key={n.id} className="is-link" onClick={() => setOpenId(n.id)}>
+                  <td className="font-bold">{seen.isNew(n.id) && <NewDot />}{n.supplierName}</td>
+                  <td>
                     <span className="font-bold underline" style={{ color: 'var(--brand-primary)' }}>{n.noteNumber || 'ללא מספר'}</span>
                   </td>
-                  <td className="px-3 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid var(--ds-row-line)' }}>{n.date}</td>
-                  <td className="px-3 py-3 whitespace-nowrap" style={{ borderBottom: '1px solid var(--ds-row-line)' }}>{intakeShort(n.intakeSource)}</td>
-                  <td className="px-3 py-3" style={{ borderBottom: '1px solid var(--ds-row-line)' }}>{o ? (o.description || o.date) : <span className="text-gray-400">בלי הזמנה</span>}</td>
-                  <td className="px-3 py-3" style={{ borderBottom: '1px solid var(--ds-row-line)', minWidth: 260 }}>
+                  <td className="whitespace-nowrap">{n.date}</td>
+                  <td className="whitespace-nowrap">{intakeShort(n.intakeSource)}</td>
+                  <td>{o ? (o.description || o.date) : <span className="text-gray-400">בלי הזמנה</span>}</td>
+                  <td style={{ minWidth: 260 }}>
                     <NoteInvoiceCell note={n} m={m} onOpenInvoice={onOpenInvoice} compact />
                   </td>
-                  <td className="px-3 py-3 text-gray-600" style={{ borderBottom: '1px solid var(--ds-row-line)', maxWidth: 220 }}>{n.notes || '—'}</td>
+                  <td className="text-gray-600" style={{ maxWidth: 220 }}>{n.notes || '—'}</td>
                 </tr>
               )
             })}
             {shown.length === 0 && (
-              <tr><td colSpan={7} className="px-3 py-8 text-center text-gray-400">אין תעודות בסינון הזה</td></tr>
+              <tr><td colSpan={7} className="text-center ds-muted" style={{ padding: '32px 12px' }}>אין תעודות בסינון הזה</td></tr>
             )}
           </tbody>
         </table>
       </div>
       )}
+      </div>
 
     </div>
   )

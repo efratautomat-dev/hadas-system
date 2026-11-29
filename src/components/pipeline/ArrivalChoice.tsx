@@ -120,7 +120,7 @@ export default function ArrivalChoice({
           ><Plus className="w-4 h-4" />לא, זו סחורה אחרת</button>
           <button
             onClick={onClose}
-            style={{ background: 'transparent', border: '1px solid var(--ds-border)', color: '#6B6E73', padding: '9px 16px', fontSize: '13px', cursor: 'pointer' }}
+            style={{ background: 'transparent', border: '1px solid var(--ds-border)', color: 'var(--ds-th-text)', padding: '9px 16px', fontSize: '13px', cursor: 'pointer' }}
           >ביטול</button>
         </div>
       </div>

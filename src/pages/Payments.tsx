@@ -7,7 +7,7 @@ import { SummaryCards } from '../components/ui/SummaryCards'
 import { FilterTabs } from '../components/ui/FilterTabs'
 import { useSuppliers } from '../hooks/useSuppliers'
 import { usePayments as usePaymentsData, type TwinPayment } from '../hooks/usePayments'
-import { tableWrap, tableHeadRow, tableHeadCell, tableRow } from '../components/ui/tableStyles'
+import { tableHeadRow, tableHeadCell, tableRow, tableInSurface, listSurface } from '../components/ui/tableStyles'
 import { Button } from '../components/ui/Button'
 import { loadBizboxTemplate } from '../lib/bizboxTemplate'
 import { writeRowsIntoTemplate } from '../lib/bizboxWrite'
@@ -174,15 +174,15 @@ const TYPE_EMOJI: Record<string, string> = {
 }
 
 const TYPE_COLORS: Record<string, { bg: string; color: string; accent: string }> = {
-  "צ'ק":                    { bg: 'var(--ds-tint-wait-2)', color: 'var(--ds-st-wait)', accent: '#D97706' },
-  'עמלה':                   { bg: '#FDF2F8', color: '#9D174D', accent: '#BE185D' },
-  'סליקה':                  { bg: '#EEF2FF', color: '#3730A3', accent: '#4338CA' },
-  'מזומן':                  { bg: 'var(--ds-tint-done)', color: 'var(--ds-st-done)', accent: '#16A34A' },
-  'כרטיס אשראי':            { bg: '#F5F3FF', color: '#7C3AED', accent: '#7C3AED' },
-  'הרשאה לחיוב חשבון':      { bg: '#FFF7ED', color: 'var(--ds-st-wait)', accent: '#EA580C' },
-  'העברה בנקאית':           { bg: 'var(--ds-tint-open)', color: 'var(--ds-st-open)', accent: '#1D4ED8' },
-  'הלוואה':                 { bg: '#FFF1F2', color: '#9F1239', accent: '#E11D48' },
-  'אחר':                    { bg: 'var(--ds-th-bg)', color: 'var(--ds-text)', accent: '#6B7280' },
+  "צ'ק":                    { bg: 'var(--ds-tint-wait-2)', color: 'var(--ds-st-wait)', accent: 'var(--ds-st-wait-dot)' },
+  'עמלה':                   { bg: 'var(--ds-cat-pink-bg)', color: 'var(--ds-cat-pink)', accent: 'var(--ds-cat-pink)' },
+  'סליקה':                  { bg: 'var(--ds-cat-indigo-bg)', color: 'var(--ds-cat-indigo)', accent: 'var(--ds-cat-indigo)' },
+  'מזומן':                  { bg: 'var(--ds-tint-done)', color: 'var(--ds-st-done)', accent: 'var(--ds-st-done-dot)' },
+  'כרטיס אשראי':            { bg: 'var(--ds-cat-violet-bg)', color: 'var(--ds-cat-violet)', accent: 'var(--ds-cat-violet)' },
+  'הרשאה לחיוב חשבון':      { bg: 'var(--ds-cat-orange-bg)', color: 'var(--ds-st-wait)', accent: 'var(--ds-st-wait-dot)' },
+  'העברה בנקאית':           { bg: 'var(--ds-tint-open)', color: 'var(--ds-st-open)', accent: 'var(--ds-st-open)' },
+  'הלוואה':                 { bg: 'var(--ds-cat-rose-bg)', color: 'var(--ds-cat-rose)', accent: 'var(--ds-cat-rose)' },
+  'אחר':                    { bg: 'var(--ds-th-bg)', color: 'var(--ds-text)', accent: 'var(--ds-th-text)' },
 }
 
 const EMPTY_FORM: FormState = {
@@ -197,10 +197,10 @@ const EMPTY_FORM: FormState = {
 
 // ─── sub-components ───────────────────────────────────────────────────────────
 
-const UNKNOWN_TYPE = { bg: 'var(--ds-th-bg)', color: 'var(--ds-text)', accent: '#6B7280' }
+const UNKNOWN_TYPE = { bg: 'var(--ds-th-bg)', color: 'var(--ds-text)', accent: 'var(--ds-th-text)' }
 
 function TypeBadge({ type }: { type: string }) {
-  const c = TYPE_COLORS[type] ?? { bg: 'var(--ds-th-bg)', color: 'var(--ds-text)', accent: '#6B7280' }
+  const c = TYPE_COLORS[type] ?? { bg: 'var(--ds-th-bg)', color: 'var(--ds-text)', accent: 'var(--ds-th-text)' }
   return (
     <span
       className="inline-flex items-center gap-1 rounded-lg font-bold"
@@ -739,9 +739,9 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
       <div
         className="bg-white rounded-2xl shadow-sm border transition-all cursor-pointer"
         style={{
-          borderColor: isBad ? '#DC2626' : 'var(--ds-border)',
-          borderRight: `4px solid ${isBad ? '#DC2626' : tc.accent}`,
-          background: isBad ? '#FFF5F5' : 'white',
+          borderColor: isBad ? 'var(--ds-st-error-dot)' : 'var(--ds-border)',
+          borderRight: `4px solid ${isBad ? 'var(--ds-st-error-dot)' : tc.accent}`,
+          background: isBad ? 'var(--ds-tint-error)' : 'white',
           opacity: isCancelled ? 0.55 : 1,
         }}
         onClick={() => openEdit(p.id)}
@@ -923,6 +923,11 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
           you press rather than a view you are in. FilterTabs is the same row the
           goods, invoice, supplier and alert screens use — text with a rule under
           it that thickens on the one in use. */}
+      {/* v2 (29.11.2026): the tabs and everything under them — the add form, the
+          filters, the list — are ONE white surface. The cards inside it keep
+          their order and words and lose their own frames (.ds-flatten). */}
+      <div style={listSurface} className="ds-flatten">
+      <div style={{ padding: '4px 20px 0' }}>
       <FilterTabs
         tabs={[
           { key: 'all',    label: 'כל התשלומים' },
@@ -931,6 +936,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
         value={activeTab}
         onChange={setActiveTab}
       />
+      </div>
 
       {/* ── TAB: ALL ─────────────────────────────────────────────────────── */}
       {activeTab === 'all' && (
@@ -942,7 +948,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
           >
             <div
               className="flex items-center justify-between px-5 py-3 border-b"
-              style={{ borderColor: '#F5EEEE', background: 'var(--ds-th-bg)', direction: 'rtl' }}
+              style={{ borderColor: 'var(--ds-active-bg)', background: 'var(--ds-th-bg)', direction: 'rtl' }}
             >
               {/* RIGHT (RTL start): title cluster */}
               <div className="flex items-center gap-2 font-bold text-gray-700">
@@ -995,7 +1001,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                       onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))}
                       required
                       onFocus={(e) => (e.target.style.borderColor = 'var(--brand-primary-dark)')}
-                      onBlur={(e) => (e.target.style.borderColor = '#E2E4E9')}
+                      onBlur={(e) => (e.target.style.borderColor = 'var(--ds-border)')}
                     />
                   </div>
 
@@ -1015,7 +1021,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                       }
                       required
                       onFocus={(e) => (e.target.style.borderColor = 'var(--brand-primary-dark)')}
-                      onBlur={(e) => (e.target.style.borderColor = '#E2E4E9')}
+                      onBlur={(e) => (e.target.style.borderColor = 'var(--ds-border)')}
                     >
                       <option value="">— בחר סוג —</option>
                       {BIZBOX_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
@@ -1033,7 +1039,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                       onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
                       required
                       onFocus={(e) => (e.target.style.borderColor = 'var(--brand-primary-dark)')}
-                      onBlur={(e) => (e.target.style.borderColor = '#E2E4E9')}
+                      onBlur={(e) => (e.target.style.borderColor = 'var(--ds-border)')}
                     />
                   </div>
 
@@ -1047,7 +1053,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                       value={form.ref}
                       onChange={(e) => setForm((f) => ({ ...f, ref: e.target.value }))}
                       onFocus={(e) => (e.target.style.borderColor = 'var(--brand-primary-dark)')}
-                      onBlur={(e) => (e.target.style.borderColor = '#E2E4E9')}
+                      onBlur={(e) => (e.target.style.borderColor = 'var(--ds-border)')}
                     />
                   </div>
 
@@ -1060,7 +1066,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                       value={form.valueDate}
                       onChange={(e) => setForm((f) => ({ ...f, valueDate: e.target.value }))}
                       onFocus={(e) => (e.target.style.borderColor = 'var(--brand-primary-dark)')}
-                      onBlur={(e) => (e.target.style.borderColor = '#E2E4E9')}
+                      onBlur={(e) => (e.target.style.borderColor = 'var(--ds-border)')}
                     />
                   </div>
 
@@ -1074,7 +1080,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                       value={form.notes}
                       onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
                       onFocus={(e) => (e.target.style.borderColor = 'var(--brand-primary-dark)')}
-                      onBlur={(e) => (e.target.style.borderColor = '#E2E4E9')}
+                      onBlur={(e) => (e.target.style.borderColor = 'var(--ds-border)')}
                     />
                   </div>
                 </div>
@@ -1103,7 +1109,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
           >
             <div
               className="flex items-center justify-end px-5 py-3 border-b gap-2 font-bold text-gray-700"
-              style={{ borderColor: '#F5EEEE', background: 'var(--ds-th-bg)' }}
+              style={{ borderColor: 'var(--ds-active-bg)', background: 'var(--ds-th-bg)' }}
             >
               סינון
               <Search className="w-4 h-4 text-gray-400" />
@@ -1142,7 +1148,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                   value={fltType}
                   onChange={(e) => setFltType(e.target.value)}
                   onFocus={(e) => (e.target.style.borderColor = 'var(--brand-primary-dark)')}
-                  onBlur={(e) => (e.target.style.borderColor = '#E2E4E9')}
+                  onBlur={(e) => (e.target.style.borderColor = 'var(--ds-border)')}
                 >
                   <option value="">הכל</option>
                   {BIZBOX_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
@@ -1157,7 +1163,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                   value={fltMonth}
                   onChange={(e) => setFltMonth(e.target.value)}
                   onFocus={(e) => (e.target.style.borderColor = 'var(--brand-primary-dark)')}
-                  onBlur={(e) => (e.target.style.borderColor = '#E2E4E9')}
+                  onBlur={(e) => (e.target.style.borderColor = 'var(--ds-border)')}
                 >
                   <option value="">כל החודשים</option>
                   {monthOptions.map((m) => {
@@ -1183,7 +1189,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                   value={fltStatus}
                   onChange={(e) => setFltStatus(e.target.value)}
                   onFocus={(e) => (e.target.style.borderColor = 'var(--brand-primary-dark)')}
-                  onBlur={(e) => (e.target.style.borderColor = '#E2E4E9')}
+                  onBlur={(e) => (e.target.style.borderColor = 'var(--ds-border)')}
                 >
                   <option value="">הכל</option>
                   <option value="active">בלי מבוטלים</option>
@@ -1209,7 +1215,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                     setFltMonth('')
                     setFltStatus('')
                   }}
-                  onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#F8F9FA')}
+                  onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-th-bg)')}
                   onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'white')}
                 >
                   נקה סינון
@@ -1219,7 +1225,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
           </div>
 
           {/* View toggle + count */}
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between" style={{ padding: '12px 20px' }}>
             <div
               style={{
                 display: 'flex', gap: '3px', background: 'var(--ds-tag-bg)',
@@ -1267,7 +1273,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
               className="bg-white rounded-2xl shadow-sm border flex flex-col items-center justify-center py-16"
               style={{ borderColor: 'var(--ds-border)' }}
             >
-              <CreditCard className="w-12 h-12 mb-3" style={{ color: '#E2E4E9' }} />
+              <CreditCard className="w-12 h-12 mb-3" style={{ color: 'var(--ds-border)' }} />
               <p className="text-gray-400" style={{ fontSize: '16px' }}>
                 לא נמצאו תשלומים
               </p>
@@ -1280,7 +1286,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
               const activeTotal = filtered.filter(p => p.status !== 'cancelled').reduce((s, p) => s + (Number(p.amount) || 0), 0)
               const activeCount = filtered.filter(p => p.status !== 'cancelled').length
               return (
-                <div className="bg-white rounded-2xl shadow-sm border overflow-hidden" style={tableWrap}>
+                <div className="overflow-hidden" style={tableInSurface}>
                   <div style={{ overflowX: 'auto' }}>
                     {/* Column headers */}
                     <div
@@ -1325,18 +1331,18 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                             opacity: isCancelled ? 0.6 : 1,
                             ...(isBad ? {
                               borderTop: index === 0 ? undefined : '1px solid var(--ds-tint-error-line)',
-                              background: '#FFF5F5',
-                              outline: '2px solid #DC2626',
+                              background: 'var(--ds-tint-error)',
+                              outline: '2px solid var(--ds-st-error-dot)',
                               outlineOffset: '-2px',
                             } : {}),
                           }}
-                          onMouseEnter={e => ((e.currentTarget as HTMLElement).style.background = isBad ? '#FEE2E2' : '#F8F9FA')}
-                          onMouseLeave={e => ((e.currentTarget as HTMLElement).style.background = isBad ? '#FFF5F5' : 'transparent')}
+                          onMouseEnter={e => ((e.currentTarget as HTMLElement).style.background = isBad ? 'var(--ds-tint-error-2)' : 'var(--ds-th-bg)')}
+                          onMouseLeave={e => ((e.currentTarget as HTMLElement).style.background = isBad ? 'var(--ds-tint-error)' : 'transparent')}
                           onClick={() => openEdit(p.id)}
                         >
                           {/* Order/creation date (payment_date) — the table is sorted by this. */}
                           <span style={{ whiteSpace: 'nowrap', fontSize: isTablet ? '14px' : '13px', color: 'var(--ds-text)' }}>
-                            {p.date ? fmtDate(p.date) : <span style={{ color: '#D1D5DB' }}>—</span>}
+                            {p.date ? fmtDate(p.date) : <span style={{ color: 'var(--ds-border)' }}>—</span>}
                           </span>
                           {/* Value date (when money leaves the account). Falls back to the
                               payment date so the column is always populated; the urgency
@@ -1352,7 +1358,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                                 )}
                               </span>
                             ) : (
-                              <span style={{ color: '#D1D5DB' }}>—</span>
+                              <span style={{ color: 'var(--ds-border)' }}>—</span>
                             )}
                           </span>
                           <span style={{ fontSize: isTablet ? '14px' : '13px', fontWeight: 700, color: 'var(--ds-text)' }}>{p.supplier}</span>
@@ -1362,7 +1368,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                           <span><TypeBadge type={p.type} /></span>
                           {!isMobile && (
                             <span style={{ fontSize: '12px', color: 'var(--ds-text-2)' }}>
-                              {p.ref || <span style={{ color: '#D1D5DB' }}>—</span>}
+                              {p.ref || <span style={{ color: 'var(--ds-border)' }}>—</span>}
                             </span>
                           )}
                           {linkCell(p.id, true)}
@@ -1377,8 +1383,8 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                               style={{ background: 'var(--ds-active-bg)', border: 'none', borderRadius: '8px', width: '32px', height: '32px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--ds-muted)' }}
                               onClick={() => openEdit(p.id)}
                               title="עריכה"
-                              onMouseEnter={e => ((e.currentTarget as HTMLElement).style.color = '#E8645A')}
-                              onMouseLeave={e => ((e.currentTarget as HTMLElement).style.color = '#9CA3AF')}
+                              onMouseEnter={e => ((e.currentTarget as HTMLElement).style.color = 'var(--ds-action)')}
+                              onMouseLeave={e => ((e.currentTarget as HTMLElement).style.color = 'var(--ds-muted)')}
                             >
                               <Pencil className="w-3.5 h-3.5" />
                             </button>
@@ -1387,8 +1393,8 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                                 style={{ background: 'var(--ds-tint-done)', border: 'none', borderRadius: '8px', width: '32px', height: '32px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--ds-muted)' }}
                                 onClick={() => handleRestore(p.id)}
                                 title="שחזור"
-                                onMouseEnter={e => ((e.currentTarget as HTMLElement).style.color = '#16A34A')}
-                                onMouseLeave={e => ((e.currentTarget as HTMLElement).style.color = '#9CA3AF')}
+                                onMouseEnter={e => ((e.currentTarget as HTMLElement).style.color = 'var(--ds-st-done-dot)')}
+                                onMouseLeave={e => ((e.currentTarget as HTMLElement).style.color = 'var(--ds-muted)')}
                               >
                                 <RotateCcw className="w-3.5 h-3.5" />
                               </button>
@@ -1397,8 +1403,8 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                                 style={{ background: 'var(--ds-tint-error)', border: 'none', borderRadius: '8px', width: '32px', height: '32px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--ds-muted)' }}
                                 onClick={() => setConfirmId(p.id)}
                                 title="ביטול"
-                                onMouseEnter={e => ((e.currentTarget as HTMLElement).style.color = '#DC2626')}
-                                onMouseLeave={e => ((e.currentTarget as HTMLElement).style.color = '#9CA3AF')}
+                                onMouseEnter={e => ((e.currentTarget as HTMLElement).style.color = 'var(--ds-st-error-dot)')}
+                                onMouseLeave={e => ((e.currentTarget as HTMLElement).style.color = 'var(--ds-muted)')}
                               >
                                 <X className="w-3.5 h-3.5" />
                               </button>
@@ -1414,7 +1420,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                       className="grid items-center"
                       style={{
                         gridTemplateColumns: pCOL, minWidth: pMIN,
-                        borderTop: '2px solid var(--ds-border)', background: '#F8F9FA',
+                        borderTop: '2px solid var(--ds-border)', background: 'var(--ds-th-bg)',
                         padding: isTablet ? '13px 16px' : '11px 16px',
                         textAlign: 'right',
                       }}
@@ -1431,7 +1437,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                 </div>
               )
             })() : (
-            <div className="space-y-2.5">
+            <div className="space-y-2.5" style={{ padding: '0 20px 16px' }}>
               {pageRows.visible.map((p) => (
                 <PaymentRow key={p.id} p={p} />
               ))}
@@ -1538,6 +1544,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
           </div>
         </div>
       )}
+      </div>
 
       {/* ── Edit Modal ───────────────────────────────────────────────────── */}
       {editId !== null && editForm && (
@@ -1560,7 +1567,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                 className="rounded-xl flex items-center justify-center text-gray-400 transition-colors"
                 style={{ background: 'var(--ds-tag-bg)', width: '40px', height: '40px' }}
                 onClick={leaveEdit}
-                onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.color = '#1F2937')}
+                onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.color = 'var(--ds-text)')}
                 onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.color = '')}
               >
                 <X className="w-5 h-5" />
@@ -1595,7 +1602,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                     onChange={(e) => setEditForm((f) => f && { ...f, amount: e.target.value })}
                     required
                     onFocus={(e) => (e.target.style.borderColor = 'var(--brand-primary-dark)')}
-                    onBlur={(e) => (e.target.style.borderColor = '#E2E4E9')}
+                    onBlur={(e) => (e.target.style.borderColor = 'var(--ds-border)')}
                   />
                 </div>
                 <div>
@@ -1609,7 +1616,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                       )
                     }
                     onFocus={(e) => (e.target.style.borderColor = 'var(--brand-primary-dark)')}
-                    onBlur={(e) => (e.target.style.borderColor = '#E2E4E9')}
+                    onBlur={(e) => (e.target.style.borderColor = 'var(--ds-border)')}
                   >
                     {BIZBOX_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
                   </select>
@@ -1622,7 +1629,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                     onChange={(e) => setEditForm((f) => f && { ...f, date: e.target.value })}
                     required
                     onFocus={(e) => (e.target.style.borderColor = 'var(--brand-primary-dark)')}
-                    onBlur={(e) => (e.target.style.borderColor = '#E2E4E9')}
+                    onBlur={(e) => (e.target.style.borderColor = 'var(--ds-border)')}
                   />
                 </div>
                 <div>
@@ -1633,7 +1640,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                     value={editForm.ref}
                     onChange={(e) => setEditForm((f) => f && { ...f, ref: e.target.value })}
                     onFocus={(e) => (e.target.style.borderColor = 'var(--brand-primary-dark)')}
-                    onBlur={(e) => (e.target.style.borderColor = '#E2E4E9')}
+                    onBlur={(e) => (e.target.style.borderColor = 'var(--ds-border)')}
                   />
                 </div>
                 <div>
@@ -1643,7 +1650,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                     value={editForm.valueDate}
                     onChange={(e) => setEditForm((f) => f && { ...f, valueDate: e.target.value })}
                     onFocus={(e) => (e.target.style.borderColor = 'var(--brand-primary-dark)')}
-                    onBlur={(e) => (e.target.style.borderColor = '#E2E4E9')}
+                    onBlur={(e) => (e.target.style.borderColor = 'var(--ds-border)')}
                   />
                 </div>
                 <div style={{ gridColumn: '1 / -1' }}>
@@ -1654,7 +1661,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                     value={editForm.notes}
                     onChange={(e) => setEditForm((f) => f && { ...f, notes: e.target.value })}
                     onFocus={(e) => (e.target.style.borderColor = 'var(--brand-primary-dark)')}
-                    onBlur={(e) => (e.target.style.borderColor = '#E2E4E9')}
+                    onBlur={(e) => (e.target.style.borderColor = 'var(--ds-border)')}
                   />
                 </div>
               </div>
@@ -1728,7 +1735,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
                   key={issue.payment.id}
                   style={{
                     padding: '12px 20px',
-                    borderBottom: i < bizboxIssues.length - 1 ? '1px solid #FEE2E2' : undefined,
+                    borderBottom: i < bizboxIssues.length - 1 ? '1px solid var(--ds-tint-error-2)' : undefined,
                     display: 'flex', alignItems: 'flex-start', gap: '12px',
                   }}
                 >
@@ -1773,7 +1780,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
             {/* Actions */}
             <div
               style={{
-                padding: '14px 20px', borderTop: '1px solid #F0E8E7',
+                padding: '14px 20px', borderTop: '1px solid var(--ds-active-bg)',
                 display: 'flex', gap: '10px', direction: 'rtl', flexWrap: 'wrap',
               }}
             >
@@ -1823,7 +1830,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
             {/* Header */}
             <div
               style={{
-                background: 'linear-gradient(135deg, #1D4ED8, #2563EB)',
+                background: 'linear-gradient(135deg, var(--ds-st-open), var(--ds-st-open-dot))',
                 padding: '18px 20px',
                 display: 'flex', alignItems: 'center', justifyContent: 'space-between',
               }}
@@ -2034,7 +2041,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
         >
           <div className="bg-white shadow-2xl w-full" style={{ maxWidth: '480px', direction: 'rtl' }}>
             <div className="flex items-center gap-2 px-5 py-3 border-b" style={{ borderColor: 'var(--ds-border)' }}>
-              <AlertTriangle className="w-4 h-4" style={{ color: '#D97706' }} />
+              <AlertTriangle className="w-4 h-4" style={{ color: 'var(--ds-st-wait-dot)' }} />
               <span className="font-bold text-gray-800" style={{ fontSize: '15px' }}>
                 קיים תשלום זהה במערכת
               </span>
@@ -2079,7 +2086,7 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
               <button
                 type="button"
                 onClick={() => setTwin(null)}
-                style={{ background: 'white', border: '1px solid var(--ds-border)', color: '#6B6E73', padding: '9px 16px', fontSize: '13px', cursor: 'pointer', fontFamily: 'inherit' }}
+                style={{ background: 'white', border: '1px solid var(--ds-border)', color: 'var(--ds-th-text)', padding: '9px 16px', fontSize: '13px', cursor: 'pointer', fontFamily: 'inherit' }}
               >ביטול</button>
             </div>
           </div>
@@ -2098,10 +2105,10 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
             style={{
               background:
                 t.type === 'success'
-                  ? '#16A34A'
+                  ? 'var(--ds-st-done-dot)'
                   : t.type === 'warning'
-                  ? '#D97706'
-                  : '#DC2626',
+                  ? 'var(--ds-st-wait-dot)'
+                  : 'var(--ds-st-error-dot)',
               fontSize: '14px',
               animation: 'fadeInUp 0.25s ease',
             }}

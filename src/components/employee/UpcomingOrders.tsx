@@ -119,7 +119,7 @@ export function LikeButton({ busy, onClick }: { busy?: boolean; onClick: () => v
       className="inline-flex items-center justify-center gap-1.5 rounded-xl font-bold"
       style={{
         minHeight: 44, minWidth: 44, padding: '0 12px', flex: 'none', fontFamily: 'inherit', fontSize: '13px',
-        border: '1.5px solid #CFE8D6', background: '#F0FAF3', color: '#2E7D4F',
+        border: '1.5px solid var(--ds-tint-done-2)', background: 'var(--ds-tint-done)', color: 'var(--ds-st-done)',
         cursor: busy ? 'default' : 'pointer', opacity: busy ? 0.6 : 1,
       }}
     >

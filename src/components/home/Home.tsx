@@ -49,11 +49,11 @@ const MAX_SUPPLIERS = 5
 const MAX_NOTES = 5
 
 const TONE: Record<ChipTone, { bg: string; fg: string; border: string }> = {
-  red:    { ...STATUS.red,    border: '#F8C9C9' },
-  amber:  { ...STATUS.orange, border: '#F6CFA8' },
-  yellow: { ...STATUS.yellow, border: '#EFE1A0' },
-  blue:   { ...STATUS.blue,   border: '#BFD5F5' },
-  gray:   { ...STATUS.gray,   border: '#E3E4E7' },
+  red:    { ...STATUS.red,    border: 'var(--ds-tint-error-line)' },
+  amber:  { ...STATUS.orange, border: 'var(--ds-cat-orange-line)' },
+  yellow: { ...STATUS.yellow, border: 'var(--ds-tint-wait-2)' },
+  blue:   { ...STATUS.blue,   border: 'var(--ds-tint-open-line)' },
+  gray:   { ...STATUS.gray,   border: 'var(--ds-border)' },
 }
 
 const ils = (n: number) => '₪' + Math.round(Math.abs(n)).toLocaleString('he-IL')
@@ -105,9 +105,9 @@ function Block({ title, count, children, tone }: {
   return (
     <section
       className="bg-white rounded-2xl overflow-hidden"
-      style={{ border: `1px solid ${tone === 'alarm' ? '#F6CFCF' : BORDER}`, boxShadow: SHADOW }}
+      style={{ border: `1px solid ${tone === 'alarm' ? 'var(--ds-cat-rose-line)' : BORDER}`, boxShadow: SHADOW }}
     >
-      <header className="flex items-center gap-2 px-4 py-3" style={{ borderBottom: '1px solid #F1F1F4' }}>
+      <header className="flex items-center gap-2 px-4 py-3" style={{ borderBottom: '1px solid var(--ds-row-line)' }}>
         <h3 className="text-sm font-extrabold" style={{ color: 'var(--ds-text)' }}>{title}</h3>
         {count && <span className="text-xs font-bold mr-auto" style={{ color: 'var(--ds-muted)' }}>{count}</span>}
       </header>
@@ -134,7 +134,7 @@ function Chip({ tone, children, onClick, title }: {
 }
 
 const rowHover = {
-  onMouseEnter: (e: React.MouseEvent) => ((e.currentTarget as HTMLElement).style.background = '#FBF7F8'),
+  onMouseEnter: (e: React.MouseEvent) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-th-bg)'),
   onMouseLeave: (e: React.MouseEvent) => ((e.currentTarget as HTMLElement).style.background = 'transparent'),
 }
 
@@ -415,7 +415,7 @@ export default function Home(props: HomeProps) {
                       {state === 'arrived' ? 'הגיעה לחנות' : 'טרם הגיעה'}
                     </span>
                   </div>
-                  <div className="text-[13px]" style={{ color: '#3F4147' }}>{o.supplierName} · {o.description}</div>
+                  <div className="text-[13px]" style={{ color: 'var(--ds-tag-text)' }}>{o.supplierName} · {o.description}</div>
                   <div className="text-[11.5px] text-gray-400">
                     {state === 'arrived'
                       ? <>הגיעה {shortDate(o.arrivedAt)} · <b style={{ color: STATUS.orange.fg }}>{days === 0 ? 'היום, עוד לא נמסרה הודעה' : `${days} ימים בלי שנמסרה הודעה`}</b></>
@@ -447,22 +447,22 @@ function NoteItem({ note, tasked, onOpen, onOpenSupplier, onHandled, onToTask }:
         {onToTask && <button type="button" onClick={onToTask} disabled={tasked}
           title={tasked ? 'כבר ברשימת המשימות' : 'להכניס לרשימת המשימות שלי'}
           className={`${pill} mr-auto`}
-          style={{ border: '1px solid var(--ds-border)', color: tasked ? '#C4C4CC' : 'var(--ds-muted)', cursor: tasked ? 'default' : 'pointer' }}
+          style={{ border: '1px solid var(--ds-border)', color: tasked ? 'var(--ds-muted)' : 'var(--ds-muted)', cursor: tasked ? 'default' : 'pointer' }}
           onMouseEnter={e => { if (!tasked) { e.currentTarget.style.borderColor = 'var(--brand-primary)'; e.currentTarget.style.color = 'var(--brand-primary)' } }}
-          onMouseLeave={e => { e.currentTarget.style.borderColor = '#E8E6EA'; e.currentTarget.style.color = tasked ? '#C4C4CC' : '#9CA3AF' }}
+          onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--ds-border)'; e.currentTarget.style.color = tasked ? 'var(--ds-muted)' : 'var(--ds-muted)' }}
         >
           {tasked ? '✓ משימה' : '→ משימה'}
         </button>}
         <button type="button" onClick={onHandled} title="סימון שטופל — מוריד את ההערה מהלוח ומהפאנל"
           className={pill}
           style={{ border: '1px solid var(--ds-border)', color: 'var(--ds-muted)' }}
-          onMouseEnter={e => { e.currentTarget.style.borderColor = '#86EFAC'; e.currentTarget.style.color = STATUS.green.fg; e.currentTarget.style.background = STATUS.green.bg }}
-          onMouseLeave={e => { e.currentTarget.style.borderColor = '#E8E6EA'; e.currentTarget.style.color = '#9CA3AF'; e.currentTarget.style.background = 'transparent' }}
+          onMouseEnter={e => { e.currentTarget.style.borderColor = 'var(--ds-tint-done-line)'; e.currentTarget.style.color = STATUS.green.fg; e.currentTarget.style.background = STATUS.green.bg }}
+          onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--ds-border)'; e.currentTarget.style.color = 'var(--ds-muted)'; e.currentTarget.style.background = 'transparent' }}
         >
           <Check className="w-3 h-3" /> טופל
         </button>
       </div>
-      <button type="button" onClick={onOpen} className="text-right text-[13px] leading-relaxed hover:underline" style={{ color: '#3F4147' }}>
+      <button type="button" onClick={onOpen} className="text-right text-[13px] leading-relaxed hover:underline" style={{ color: 'var(--ds-tag-text)' }}>
         {note.body}
       </button>
       <div className="flex items-center gap-2 text-[11.5px] text-gray-400">
@@ -527,7 +527,7 @@ function TasksBlock({ tasks, onAdd, onToggle, onRemove, onNavigate }: {
             onKeyDown={e => { if (e.key === 'Enter') void save(); if (e.key === 'Escape') { setDraft(''); setAdding(false) } }}
             placeholder="מה צריך לעשות?"
             className="flex-1 min-w-0 text-[13px] rounded-lg px-2.5 py-1.5 outline-none"
-            style={{ border: '1px solid #E4E5EA' }} />
+            style={{ border: '1px solid var(--ds-border)' }} />
           <button type="button" onClick={() => void save()}
             className="text-xs font-bold text-white rounded-lg px-3" style={{ background: 'var(--brand-primary)' }}>הוספה</button>
         </div>

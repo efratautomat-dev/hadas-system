@@ -44,17 +44,17 @@ import {
 //   · "מצב עבודה" shows the same ledger over the whole screen
 
 const KIND_STYLE: Record<TimelineKind, { bg: string; fg: string }> = {
-  opening:        { bg: 'var(--ds-tag-bg)', fg: '#6B7280' },
-  reset:          { bg: '#FFF1F3', fg: 'var(--brand-primary)' },
-  invoice:        { bg: '#E8F0FA', fg: '#1D4E89' },
-  credit:         { bg: '#FDF2F4', fg: '#8C1733' },
-  payment:        { bg: 'var(--ds-tint-done-2)', fg: '#166534' },
-  delivery:       { bg: '#FDF1D8', fg: '#7A4B00' },
-  return:         { bg: '#FDEEEC', fg: '#9B2C2C' },
-  order:          { bg: '#EDE9FE', fg: '#5B21B6' },
-  customer_order: { bg: '#EDE9FE', fg: '#5B21B6' },
-  statement:      { bg: 'var(--ds-tint-wait-2)', fg: '#92400E' },
-  note:           { bg: 'var(--ds-tag-bg)', fg: '#4B5563' },
+  opening:        { bg: 'var(--ds-tag-bg)', fg: 'var(--ds-th-text)' },
+  reset:          { bg: 'var(--ds-cat-rose-bg)', fg: 'var(--brand-primary)' },
+  invoice:        { bg: 'var(--ds-tint-open)', fg: 'var(--ds-st-open)' },
+  credit:         { bg: 'var(--ds-tint-error)', fg: 'var(--ds-action)' },
+  payment:        { bg: 'var(--ds-tint-done-2)', fg: 'var(--ds-st-done)' },
+  delivery:       { bg: 'var(--ds-tint-wait)', fg: 'var(--ds-st-wait)' },
+  return:         { bg: 'var(--ds-cat-rose-bg)', fg: 'var(--ds-st-error)' },
+  order:          { bg: 'var(--ds-cat-indigo-bg)', fg: 'var(--ds-cat-violet)' },
+  customer_order: { bg: 'var(--ds-cat-indigo-bg)', fg: 'var(--ds-cat-violet)' },
+  statement:      { bg: 'var(--ds-tint-wait-2)', fg: 'var(--ds-st-wait)' },
+  note:           { bg: 'var(--ds-tag-bg)', fg: 'var(--ds-text-2)' },
 }
 
 type LedgerView = 'table' | 'cards'
@@ -276,7 +276,7 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
         style={{ width: '44px', height: '44px', border: 'none', background: 'transparent', cursor: 'pointer' }}
       >
         <span className="flex items-center justify-center rounded-md"
-          style={{ width: '24px', height: '24px', border: `2px solid ${isMarked ? '#16A34A' : 'var(--ds-border)'}`, background: isMarked ? '#16A34A' : 'white' }}>
+          style={{ width: '24px', height: '24px', border: `2px solid ${isMarked ? 'var(--ds-st-done-dot)' : 'var(--ds-border)'}`, background: isMarked ? 'var(--ds-st-done-dot)' : 'white' }}>
           {isMarked && <Check className="w-4 h-4" style={{ color: 'white' }} />}
         </span>
       </button>
@@ -285,22 +285,22 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
 
   const debitCell = (r: Row): ReactNode => {
     const m = r.money
-    if (m) return m.excluded && m.movement > 0 ? <s style={{ color: '#B7B9C0' }}>{formatILS(m.movement)}</s> : m.debit > 0 ? formatILS(m.debit) : '—'
+    if (m) return m.excluded && m.movement > 0 ? <s style={{ color: 'var(--ds-muted)' }}>{formatILS(m.movement)}</s> : m.debit > 0 ? formatILS(m.debit) : '—'
     return r.infoAmount ? <span className="text-gray-400" title="לא נספר ביתרה">{formatILS(r.infoAmount)}</span> : ''
   }
   const creditCell = (r: Row): ReactNode => (r.money ? (r.money.credit > 0 ? formatILS(r.money.credit) : '—') : '')
 
   const rowTags = (r: Row) => (
     <>
-      {r.money?.pendingApproval && <Tag bg="#FFEDD5" fg="#9A3412">ממתינה לאישור</Tag>}
-      {r.money?.excluded && <Tag bg="#FEE2E2" fg="#B91C1C">כפילות/שגיאה — לא נספרת</Tag>}
-      {r.money?.settledByReceipt && <Tag bg="#DCFCE7" fg="#166534">נסגר בקבלה — לא נספר</Tag>}
+      {r.money?.pendingApproval && <Tag bg="var(--ds-tint-wait)" fg="var(--ds-cat-orange)">ממתינה לאישור</Tag>}
+      {r.money?.excluded && <Tag bg="var(--ds-tint-error-2)" fg="var(--ds-st-error)">כפילות/שגיאה — לא נספרת</Tag>}
+      {r.money?.settledByReceipt && <Tag bg="var(--ds-tint-done-2)" fg="var(--ds-st-done)">נסגר בקבלה — לא נספר</Tag>}
     </>
   )
 
   const resetBanner = (r: Row, style: CSSProperties) => (
     <div key={r.key} className="flex items-center gap-3"
-      style={{ padding: '9px 16px', borderBottom: '1px solid var(--ds-border)', borderTop: '1px dashed var(--brand-primary)', background: '#FFF8F9', ...style }}>
+      style={{ padding: '9px 16px', borderBottom: '1px solid var(--ds-border)', borderTop: '1px dashed var(--brand-primary)', background: 'var(--ds-th-bg)', ...style }}>
       <RotateCcw size={13} style={{ color: 'var(--brand-primary)', flexShrink: 0 }} />
       <span style={{ fontSize: '12px', color: 'var(--brand-primary)', fontWeight: 700, whiteSpace: 'nowrap' }}>
         {dmy(r.executedAt)} · הכרטסת אופסה
@@ -418,7 +418,7 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
                 </div>
               </div>
               {isOpen && (
-                <div style={{ padding: '8px 14px 14px', background: '#FBF7F8', borderTop: '1px solid #F0E6E9' }}>
+                <div style={{ padding: '8px 14px 14px', background: 'var(--ds-th-bg)', borderTop: '1px solid var(--ds-active-bg)' }}>
                   {details(r)}
                 </div>
               )}
@@ -471,7 +471,7 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
               className="inline-flex items-center gap-1.5"
               style={{
                 minHeight: '44px', padding: '0 14px', fontSize: '13.5px', fontWeight: 700, fontFamily: 'inherit', cursor: 'pointer',
-                border: 'none', background: view === k ? '#1F2125' : 'white', color: view === k ? 'white' : 'var(--ds-text-2)',
+                border: 'none', background: view === k ? 'var(--ds-text)' : 'white', color: view === k ? 'white' : 'var(--ds-text-2)',
               }}
             ><Icon className="w-4 h-4" />{label}</button>
           ))}
@@ -500,7 +500,7 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
           type="button" onClick={() => setFilters(new Set())} aria-pressed={filters.size === 0}
           className="rounded-full font-bold"
           style={{ minHeight: '40px', padding: '0 14px', fontSize: '13px', border: '1px solid', cursor: 'pointer', fontFamily: 'inherit',
-            ...(filters.size === 0 ? { background: '#1F2125', color: 'white', borderColor: '#1F2125' } : { background: 'white', color: 'var(--ds-text-2)', borderColor: 'var(--ds-border)' }) }}
+            ...(filters.size === 0 ? { background: 'var(--ds-text)', color: 'white', borderColor: 'var(--ds-text)' } : { background: 'white', color: 'var(--ds-text-2)', borderColor: 'var(--ds-border)' }) }}
         >הכל</button>
         {TIMELINE_FILTERS.map(f => {
           const on = filters.has(f.key)
@@ -566,7 +566,7 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
                 style={{
                   gridTemplateColumns: cols, minWidth, minHeight: '56px', padding: '6px 12px', columnGap: '8px',
                   borderBottom: isOpen ? 'none' : '1px solid var(--ds-border)', cursor: 'pointer',
-                  background: isOpen ? '#FBF7F8' : m ? 'white' : 'var(--ds-th-bg)',
+                  background: isOpen ? 'var(--ds-th-bg)' : m ? 'white' : 'var(--ds-th-bg)',
                 }}
               >
                 {/* ✓ — נבדק ומתאים */}
@@ -607,7 +607,7 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
               </div>
 
               {isOpen && (
-                <div style={{ minWidth, padding: '4px 20px 16px', background: '#FBF7F8', borderBottom: '1px solid var(--ds-border)' }}>
+                <div style={{ minWidth, padding: '4px 20px 16px', background: 'var(--ds-th-bg)', borderBottom: '1px solid var(--ds-border)' }}>
                   {details(r)}
                 </div>
               )}

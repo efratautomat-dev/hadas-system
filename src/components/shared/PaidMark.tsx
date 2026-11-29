@@ -33,7 +33,7 @@ export function PaidCell({ invoice, marks, compact = false }: { invoice: Invoice
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const state = marks.stateOf(invoice)
-  if (state.kind === 'credit') return <span style={{ fontSize: '12px', color: '#D1D5DB' }}>—</span>
+  if (state.kind === 'credit') return <span style={{ fontSize: '12px', color: 'var(--ds-border)' }}>—</span>
   const mark = (
     <button type="button" style={linkBtn} onClick={e => { e.stopPropagation(); setOpen(true) }}>
       סמני שולם
@@ -44,7 +44,7 @@ export function PaidCell({ invoice, marks, compact = false }: { invoice: Invoice
       {state.kind === 'pre_tracking' && (
         <>
           <span title="החשבונית מתוארכת לפני תאריך תחילת המעקב — לא נבדקה מול תשלומים"
-            style={{ ...chip, background: PRE_TRACKING_BG, color: 'white', boxShadow: '0 0 0 2px #DDD6FE' }}>
+            style={{ ...chip, background: PRE_TRACKING_BG, color: 'white', boxShadow: '0 0 0 2px var(--ds-cat-violet-line)' }}>
             לפני תחילת המעקב
           </span>
           {mark}
@@ -175,7 +175,7 @@ function PickRow({ selected, onClick, title, sub, tag }: { selected: boolean; on
   return (
     <button type="button" onClick={onClick} className="w-full flex items-center gap-3 text-right"
       style={{ padding: '10px 14px', minHeight: 52, borderTop: '1px solid var(--ds-row-line)', background: selected ? 'var(--brand-active-bg)' : 'white', border: 'none', borderBottom: '1px solid var(--ds-row-line)', cursor: 'pointer', fontFamily: 'inherit' }}>
-      <span style={{ width: 20, height: 20, borderRadius: 10, border: `2px solid ${selected ? 'var(--brand-primary)' : '#D1D5DB'}`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+      <span style={{ width: 20, height: 20, borderRadius: 10, border: `2px solid ${selected ? 'var(--brand-primary)' : 'var(--ds-border)'}`, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
         {selected && <Check className="w-3 h-3" style={{ color: 'var(--brand-primary)' }} />}
       </span>
       <span style={{ flex: 1, minWidth: 0 }}>
@@ -275,7 +275,7 @@ export function LinkPaymentDialog({ payment, invoices, marks, onClose }: {
                 r.state.kind === 'pre_tracking' ? 'לפני תחילת המעקב' : '',
               ].filter(Boolean).join(' · ')
               if (r.linkedHere) return (
-                <div key={r.inv.id} className="flex items-center gap-3" style={{ padding: '10px 14px', minHeight: 52, borderBottom: '1px solid var(--ds-row-line)', background: '#F0FDF4' }}>
+                <div key={r.inv.id} className="flex items-center gap-3" style={{ padding: '10px 14px', minHeight: 52, borderBottom: '1px solid var(--ds-row-line)', background: 'var(--ds-tint-done)' }}>
                   <Check className="w-4 h-4" style={{ color: STATUS.green.fg, flex: 'none' }} />
                   <span style={{ flex: 1, minWidth: 0 }}>
                     <span style={{ display: 'block', fontSize: '14px', fontWeight: 700, color: 'var(--ds-text)' }}>חשבונית {r.inv.invoiceNumber || '—'} · {fmtILS(r.inv.amount)}</span>
@@ -330,7 +330,7 @@ export function PaymentInvoicesCell({ payment, invoices, marks, compact = false 
   payment: Payment | undefined; invoices: Invoice[]; marks: PaidMarks; compact?: boolean
 }) {
   const [open, setOpen] = useState(false)
-  if (!payment || payment.status === 'cancelled') return <span style={{ fontSize: '12px', color: '#D1D5DB' }}>—</span>
+  if (!payment || payment.status === 'cancelled') return <span style={{ fontSize: '12px', color: 'var(--ds-border)' }}>—</span>
   const pid = String(payment.id)
   const mine = marks.links.filter(l => l.payment_id === pid)
   const numbers = mine.map(l => invoices.find(i => i.id === l.invoice_id)?.invoiceNumber || '—')

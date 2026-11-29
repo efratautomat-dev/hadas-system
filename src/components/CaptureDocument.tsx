@@ -243,7 +243,7 @@ export default function CaptureDocument({
               <button
                 onClick={() => (isNative() ? void onTakePhoto() : inputRef.current?.click())}
                 className="w-full flex flex-col items-center justify-center rounded-2xl border-2 border-dashed transition-all"
-                style={{ borderColor: '#E5D5DA', background: 'var(--ds-surface)', padding: '40px 20px', color: ACCENT, cursor: 'pointer' }}
+                style={{ borderColor: 'var(--ds-tint-error-2)', background: 'var(--ds-surface)', padding: '40px 20px', color: ACCENT, cursor: 'pointer' }}
               >
                 <Camera className="w-9 h-9 mb-2" />
                 <span style={{ fontSize: '15px', fontWeight: 600 }}>
@@ -274,7 +274,7 @@ export default function CaptureDocument({
                   <span style={{ fontSize: '13px', color: 'var(--ds-muted)' }}>קובץ PDF מוכן להעלאה</span>
                 </div>
               ) : (
-                <img src={previewUrl} alt="תצוגה מקדימה" style={{ width: '100%', display: 'block', maxHeight: '420px', objectFit: 'contain', background: '#0b0b0f' }} />
+                <img src={previewUrl} alt="תצוגה מקדימה" style={{ width: '100%', display: 'block', maxHeight: '420px', objectFit: 'contain', background: 'var(--ds-text)' }} />
               )}
               <button
                 onClick={reset}
@@ -298,7 +298,7 @@ export default function CaptureDocument({
           className="w-full flex items-center justify-center gap-2 rounded-2xl transition-all"
           style={{
             padding: '15px',
-            background: uploading ? '#E59AAA' : ACCENT,
+            background: uploading ? 'var(--ds-btn2-border)' : ACCENT,
             color: 'white',
             border: 'none',
             fontSize: '16px',
@@ -318,9 +318,9 @@ export default function CaptureDocument({
       {/* Result */}
       {result && result.ok && (
         <div className="flex items-start gap-3 rounded-2xl mt-4" style={{ background: 'var(--ds-tint-done)', padding: '16px' }}>
-          <CheckCircle2 className="w-6 h-6 flex-shrink-0" style={{ color: '#0E9F6E' }} />
+          <CheckCircle2 className="w-6 h-6 flex-shrink-0" style={{ color: 'var(--ds-st-done-dot)' }} />
           <div>
-            <p style={{ color: '#03543F', fontSize: '15px', fontWeight: 600 }}>
+            <p style={{ color: 'var(--ds-st-done)', fontSize: '15px', fontWeight: 600 }}>
               {result.outcome === 'attached'
                 ? 'התעודה נצמדה לשורה'
                 // The answer she photographed the same invoice thirteen times
@@ -332,7 +332,7 @@ export default function CaptureDocument({
                 ? 'המסמך כבר קיים במערכת'
                 : 'המסמך נקלט בהצלחה'}
             </p>
-            <p style={{ color: '#057A55', fontSize: '13px', marginTop: '2px' }}>
+            <p style={{ color: 'var(--ds-st-done)', fontSize: '13px', marginTop: '2px' }}>
               {result.outcome === 'attached'
                 ? `${result.noteNumber ? `תעודה ${result.noteNumber} · ` : ''}הפריטים והמסמך נכנסו לשורה הקיימת.`
                 : result.outcome === 'exists' && result.invoiceId
@@ -371,7 +371,7 @@ export default function CaptureDocument({
                 <button
                   onClick={() => onOpenInvoice(result.invoiceId!)}
                   className="rounded-xl"
-                  style={{ background: ACCENT, color: '#FFFFFF', border: `1px solid ${ACCENT}`, padding: '8px 16px', fontSize: '14px', fontWeight: 700, cursor: 'pointer' }}
+                  style={{ background: ACCENT, color: 'var(--ds-surface)', border: `1px solid ${ACCENT}`, padding: '8px 16px', fontSize: '14px', fontWeight: 700, cursor: 'pointer' }}
                 >
                   קחי אותי לחשבונית
                 </button>
@@ -380,7 +380,7 @@ export default function CaptureDocument({
                 <button
                   onClick={() => onOpenDelivery(result.deliveryNoteId!)}
                   className="rounded-xl"
-                  style={{ background: ACCENT, color: '#FFFFFF', border: `1px solid ${ACCENT}`, padding: '8px 16px', fontSize: '14px', fontWeight: 700, cursor: 'pointer' }}
+                  style={{ background: ACCENT, color: 'var(--ds-surface)', border: `1px solid ${ACCENT}`, padding: '8px 16px', fontSize: '14px', fontWeight: 700, cursor: 'pointer' }}
                 >
                   פתחי את דף הסחורה
                 </button>
@@ -389,7 +389,7 @@ export default function CaptureDocument({
                 <button
                   onClick={onAttached}
                   className="rounded-xl"
-                  style={{ background: ACCENT, color: '#FFFFFF', border: `1px solid ${ACCENT}`, padding: '8px 16px', fontSize: '14px', fontWeight: 700, cursor: 'pointer' }}
+                  style={{ background: ACCENT, color: 'var(--ds-surface)', border: `1px solid ${ACCENT}`, padding: '8px 16px', fontSize: '14px', fontWeight: 700, cursor: 'pointer' }}
                 >
                   חזרה לשורה
                 </button>

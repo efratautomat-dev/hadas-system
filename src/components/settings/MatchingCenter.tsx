@@ -50,17 +50,17 @@ const REASON_LABEL: Record<OpenReasonKind, string> = {
 // Tone per reason: a decision of hers (amber), waiting for a document (grey), fine (green).
 const REASON_TONE: Record<OpenReasonKind, { bg: string; fg: string }> = {
   will_close: STATUS.green,
-  no_amount: { bg: 'var(--ds-tag-bg)', fg: '#4B5563' },
-  zero: { bg: 'var(--ds-tag-bg)', fg: '#4B5563' },
-  combined: { bg: 'var(--ds-tint-wait-2)', fg: '#92400E' },
-  partial: { bg: 'var(--ds-tint-wait-2)', fg: '#92400E' },
-  far: { bg: 'var(--ds-tint-wait-2)', fg: '#92400E' },
-  several: { bg: 'var(--ds-tint-wait-2)', fg: '#92400E' },
-  rival: { bg: 'var(--ds-tint-wait-2)', fg: '#92400E' },
-  rejected: { bg: '#EDE9FE', fg: '#5B21B6' },
-  no_supplier: { bg: 'var(--ds-tint-error-2)', fg: '#991B1B' },
-  bad_date: { bg: 'var(--ds-tint-error-2)', fg: '#991B1B' },
-  recurring: { bg: 'var(--ds-tint-wait-2)', fg: '#92400E' },
+  no_amount: { bg: 'var(--ds-tag-bg)', fg: 'var(--ds-text-2)' },
+  zero: { bg: 'var(--ds-tag-bg)', fg: 'var(--ds-text-2)' },
+  combined: { bg: 'var(--ds-tint-wait-2)', fg: 'var(--ds-st-wait)' },
+  partial: { bg: 'var(--ds-tint-wait-2)', fg: 'var(--ds-st-wait)' },
+  far: { bg: 'var(--ds-tint-wait-2)', fg: 'var(--ds-st-wait)' },
+  several: { bg: 'var(--ds-tint-wait-2)', fg: 'var(--ds-st-wait)' },
+  rival: { bg: 'var(--ds-tint-wait-2)', fg: 'var(--ds-st-wait)' },
+  rejected: { bg: 'var(--ds-cat-indigo-bg)', fg: 'var(--ds-cat-violet)' },
+  no_supplier: { bg: 'var(--ds-tint-error-2)', fg: 'var(--ds-st-error)' },
+  bad_date: { bg: 'var(--ds-tint-error-2)', fg: 'var(--ds-st-error)' },
+  recurring: { bg: 'var(--ds-tint-wait-2)', fg: 'var(--ds-st-wait)' },
 }
 
 /** The next Sunday 06:00 — today if the job has not run yet today. */
@@ -196,7 +196,7 @@ export default function MatchingCenter({ onNavigate, initialTab, onTabChange }: 
           <button type="button" role="switch" aria-checked={job.autoOn} aria-label="סגירה אוטומטית של תשלומים"
             onClick={() => { setToggleErr(''); job.saveAutoOn(!job.autoOn).catch(e => setToggleErr(e instanceof Error ? e.message : 'השמירה נכשלה')) }}
             className="relative flex-shrink-0 rounded-full"
-            style={{ width: 52, height: 30, background: job.autoOn ? 'var(--brand-primary)' : '#D1D5DB', border: 'none', cursor: 'pointer', margin: '7px 0' }}>
+            style={{ width: 52, height: 30, background: job.autoOn ? 'var(--brand-primary)' : 'var(--ds-border)', border: 'none', cursor: 'pointer', margin: '7px 0' }}>
             <span className="absolute rounded-full bg-white shadow" style={{ width: 22, height: 22, top: 4, right: job.autoOn ? 4 : 26, transition: 'right .15s' }} />
           </button>
           <div className="flex-1" style={{ minWidth: 180 }}>

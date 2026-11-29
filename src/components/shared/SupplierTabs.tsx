@@ -177,7 +177,7 @@ function Row({ title, sub, badge, open, onToggle, children }: {
   children: React.ReactNode
 }) {
   return (
-    <div style={{ borderBottom: `1px solid ${HAIR}`, background: open ? '#FCFCFD' : 'white' }}>
+    <div style={{ borderBottom: `1px solid ${HAIR}`, background: open ? 'var(--ds-th-bg)' : 'white' }}>
       <div
         role="button"
         tabIndex={0}
@@ -349,7 +349,7 @@ export default function SupplierTabs(p: SupplierTabsProps) {
           className="w-full flex items-center gap-2 rounded-xl text-right font-bold"
           style={{
             minHeight: MIN, padding: '8px 14px', fontFamily: 'inherit', fontSize: '13.5px', cursor: 'pointer',
-            background: STATUS.orange.bg, color: STATUS.orange.fg, border: `1px solid ${STATUS.orange.fg}33`,
+            background: STATUS.orange.bg, color: STATUS.orange.fg, border: '1px solid var(--ds-tint-wait-line)',
           }}
         >
           <Users className="w-4 h-4" style={{ flex: 'none' }} />

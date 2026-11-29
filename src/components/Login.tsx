@@ -101,7 +101,7 @@ export default function Login({ unauthorizedError = false }: Props) {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: '#F4F5F7',
+        backgroundColor: 'var(--ds-tag-bg)',
         direction: 'rtl',
       }}
     >
@@ -122,7 +122,7 @@ export default function Login({ unauthorizedError = false }: Props) {
               width: '56px',
               height: '56px',
               borderRadius: '16px',
-              background: 'linear-gradient(135deg, var(--brand-primary-dark), #E8645A)',
+              background: 'linear-gradient(135deg, var(--brand-primary-dark), var(--ds-action))',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -238,7 +238,7 @@ export default function Login({ unauthorizedError = false }: Props) {
                 transition: 'border-color 0.15s',
               }}
               onFocus={e => (e.currentTarget.style.borderColor = 'var(--brand-primary-dark)')}
-              onBlur={e => (e.currentTarget.style.borderColor = '#E2E4E9')}
+              onBlur={e => (e.currentTarget.style.borderColor = 'var(--ds-border)')}
             />
 
             {/* The password is the PRIMARY way in, not a developer shortcut. The
@@ -269,7 +269,7 @@ export default function Login({ unauthorizedError = false }: Props) {
                 transition: 'border-color 0.15s',
               }}
               onFocus={e => (e.currentTarget.style.borderColor = 'var(--brand-primary-dark)')}
-              onBlur={e => (e.currentTarget.style.borderColor = '#E2E4E9')}
+              onBlur={e => (e.currentTarget.style.borderColor = 'var(--ds-border)')}
             />
 
             {error && (
@@ -288,8 +288,8 @@ export default function Login({ unauthorizedError = false }: Props) {
                 border: 'none',
                 background:
                   busy !== null || !email.trim() || !password
-                    ? '#D1D5DB'
-                    : 'linear-gradient(135deg, var(--brand-primary-dark), #E8645A)',
+                    ? 'var(--ds-border)'
+                    : 'linear-gradient(135deg, var(--brand-primary-dark), var(--ds-action))',
                 color: 'white',
                 fontSize: '15px',
                 fontWeight: 700,
@@ -315,8 +315,8 @@ export default function Login({ unauthorizedError = false }: Props) {
                 padding: '12px',
                 borderRadius: '12px',
                 background: 'white',
-                border: `1.5px solid ${busy !== null || !email.trim() ? '#E2E4E9' : 'var(--brand-primary-dark)'}`,
-                color: busy !== null || !email.trim() ? '#B4B8C0' : 'var(--brand-primary-dark)',
+                border: `1.5px solid ${busy !== null || !email.trim() ? 'var(--ds-border)' : 'var(--brand-primary-dark)'}`,
+                color: busy !== null || !email.trim() ? 'var(--ds-muted)' : 'var(--brand-primary-dark)',
                 fontSize: '14px',
                 fontWeight: 700,
                 minHeight: '44px',

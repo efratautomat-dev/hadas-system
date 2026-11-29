@@ -39,7 +39,7 @@ export default function ParkedDocuments() {
   return (
     <div
       className="bg-white border"
-      style={{ borderColor: '#FCA5A5', borderInlineStartWidth: '3px', borderInlineStartColor: '#DC2626', marginBottom: '20px' }}
+      style={{ borderColor: 'var(--ds-tint-error-line)', borderInlineStartWidth: '3px', borderInlineStartColor: 'var(--ds-st-error-dot)', marginBottom: '20px' }}
     >
       <div className="flex items-center gap-3 flex-wrap" style={{ padding: '14px 18px' }}>
         <MailWarning className="w-5 h-5" style={{ color: 'var(--ds-st-error)', flex: 'none' }} />
@@ -55,7 +55,7 @@ export default function ParkedDocuments() {
           disabled={busy}
           onClick={() => run('requeue')}
           className="font-semibold inline-flex items-center gap-1.5 text-white"
-          style={{ background: '#DC2626', border: 'none', padding: '8px 15px', fontSize: '13px', cursor: busy ? 'wait' : 'pointer' }}
+          style={{ background: 'var(--ds-st-error-dot)', border: 'none', padding: '8px 15px', fontSize: '13px', cursor: busy ? 'wait' : 'pointer' }}
         ><RefreshCw className="w-4 h-4" />{busy ? 'מנסה…' : 'נסי שוב'}</button>
       </div>
 
@@ -78,9 +78,9 @@ export default function ParkedDocuments() {
       </button>
 
       {open && (
-        <div style={{ borderTop: '1px solid #FEE2E2' }}>
+        <div style={{ borderTop: '1px solid var(--ds-tint-error-2)' }}>
           {data.map(d => (
-            <div key={d.gmailMessageId} style={{ padding: '10px 18px', borderBottom: '1px solid #FEF2F2', fontSize: '12.5px' }}>
+            <div key={d.gmailMessageId} style={{ padding: '10px 18px', borderBottom: '1px solid var(--ds-tint-error)', fontSize: '12.5px' }}>
               <div style={{ color: 'var(--ds-text-2)' }}>
                 {new Date(d.lastAttemptAt).toLocaleString('he-IL')} · {d.attempts} ניסיונות
               </div>
@@ -93,7 +93,7 @@ export default function ParkedDocuments() {
             <button
               disabled={busy}
               onClick={() => run('sweep')}
-              style={{ background: 'white', color: 'var(--ds-st-error)', border: '1px solid #DC2626', padding: '7px 13px', fontSize: '12.5px', fontWeight: 700, cursor: busy ? 'wait' : 'pointer' }}
+              style={{ background: 'white', color: 'var(--ds-st-error)', border: '1px solid var(--ds-st-error-dot)', padding: '7px 13px', fontSize: '12.5px', fontWeight: 700, cursor: busy ? 'wait' : 'pointer' }}
             >סריקה רחבה — 120 יום</button>
             {/* Two different holes, not one with a bigger number: requeue finds
                 emails wearing the FAILED label; sweep finds those left unlabeled

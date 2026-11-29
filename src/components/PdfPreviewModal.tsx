@@ -188,8 +188,8 @@ export function PdfPreviewModal({ url, previewSrc, onClose }: PdfPreviewModalPro
               onClick={onClose}
               className="rounded-lg flex items-center justify-center transition-colors"
               style={{ background: 'var(--ds-tag-bg)', width: '36px', height: '36px', color: 'var(--ds-text-2)' }}
-              onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#E5E7EB')}
-              onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = '#F3F4F6')}
+              onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-border)')}
+              onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-tag-bg)')}
               title="סגור"
             >
               <X className="w-5 h-5" />
@@ -198,7 +198,7 @@ export function PdfPreviewModal({ url, previewSrc, onClose }: PdfPreviewModalPro
               {...externalLinkProps(url)}
               className="flex items-center gap-1.5 rounded-lg font-semibold transition-colors"
               style={{ background: 'var(--brand-active-bg)', color: 'var(--brand-primary)', padding: '8px 14px', fontSize: '13px' }}
-              onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#FAE6E9')}
+              onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-tint-error-2)')}
               onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--brand-active-bg)')}
             >
               <ExternalLink className="w-3.5 h-3.5" />

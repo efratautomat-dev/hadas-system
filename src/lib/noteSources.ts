@@ -168,7 +168,7 @@ export const NOTE_SOURCES: NoteSource[] = [
     key:   'card',
     noteColumn: 'notes',
     label: 'כרטיס ספק',
-    style: { bg: '#F3F4F6', fg: '#4B5563' },
+    style: { bg: 'var(--ds-tag-bg)', fg: 'var(--ds-text-2)' },
     // suppliers_v, NOT suppliers. `20260708000000_employee_financial_column_mask`
     // REVOKEs select on the base tables from anon/authenticated and grants only
     // the role-aware views; a client reading `suppliers` gets a permission error.
@@ -190,7 +190,7 @@ export const NOTE_SOURCES: NoteSource[] = [
     key:   'payments',
     noteColumn: 'notes',
     label: 'תשלומים',
-    style: { bg: '#DBEAFE', fg: '#1E40AF' },
+    style: { bg: 'var(--ds-tint-open-2)', fg: 'var(--ds-st-open)' },
     table: 'payments',
     supplierColumn: 'supplier_id',
     columns: 'id, supplier_id, notes, amount, payment_date',
@@ -203,7 +203,7 @@ export const NOTE_SOURCES: NoteSource[] = [
     key:   'returns',
     noteColumn: 'detail',
     label: 'חזרות',
-    style: { bg: '#FDEEEC', fg: '#9B2C2C' },
+    style: { bg: 'var(--ds-cat-rose-bg)', fg: 'var(--ds-st-error)' },
     table: 'returns',
     supplierColumn: 'supplier_id',
     columns: 'id, supplier_id, reason, detail, amount, date',
@@ -223,7 +223,7 @@ export const NOTE_SOURCES: NoteSource[] = [
     key:   'invoices',
     noteColumn: 'notes',
     label: 'חשבוניות',
-    style: { bg: '#E0E7FF', fg: '#3730A3' },
+    style: { bg: 'var(--ds-cat-indigo-bg)', fg: 'var(--ds-cat-indigo)' },
     // invoices_v for the same reason as suppliers_v above.
     table: 'invoices_v',
     supplierColumn: 'supplier_id',
@@ -241,7 +241,7 @@ export const NOTE_SOURCES: NoteSource[] = [
     key:   'statements',
     noteColumn: 'resolution_notes',
     label: 'כרטסות',
-    style: { bg: '#FEF3C7', fg: '#92400E' },
+    style: { bg: 'var(--ds-tint-wait-2)', fg: 'var(--ds-st-wait)' },
     table: 'vendor_statements',
     supplierColumn: 'supplier_id',
     columns: 'id, supplier_id, resolution_notes, diff, month, resolved_at, uploaded_at',
@@ -260,7 +260,7 @@ export const NOTE_SOURCES: NoteSource[] = [
     key:   'deliveries',
     noteColumn: 'notes',
     label: 'סחורה',
-    style: { bg: '#DCFCE7', fg: '#166534' },
+    style: { bg: 'var(--ds-tint-done-2)', fg: 'var(--ds-st-done)' },
     // delivery_notes_v, NOT delivery_notes — the base table's SELECT is revoked
     // from anon/authenticated, and a source pointed at it fails SILENTLY.
     table: 'delivery_notes_v',
@@ -281,7 +281,7 @@ export const NOTE_SOURCES: NoteSource[] = [
     key:   'thread',
     noteColumn: 'body',
     label: 'שרשור',
-    style: { bg: '#F3E8FF', fg: '#6B21A8' },
+    style: { bg: 'var(--ds-cat-violet-bg)', fg: 'var(--ds-cat-violet)' },
     table: 'record_notes',
     supplierColumn: 'supplier_id',
     columns: 'id, supplier_id, record_type, record_id, body, author_name, author_email, created_at',

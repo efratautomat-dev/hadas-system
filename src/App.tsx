@@ -62,7 +62,7 @@ function LoadingScreen() {
         justifyContent: 'center',
         gap: '18px',
         padding: '24px',
-        backgroundColor: '#F4F5F7',
+        backgroundColor: 'var(--ds-tag-bg)',
         direction: 'rtl',
         textAlign: 'center',
       }}
@@ -106,7 +106,7 @@ function AuthErrorScreen({ message, onRetry, onSignOut }: { message: string; onR
     <div
       style={{
         minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center',
-        justifyContent: 'center', gap: '14px', padding: '24px', backgroundColor: '#F4F5F7',
+        justifyContent: 'center', gap: '14px', padding: '24px', backgroundColor: 'var(--ds-tag-bg)',
         direction: 'rtl', textAlign: 'center', fontFamily: 'system-ui, Arial, sans-serif',
       }}
     >

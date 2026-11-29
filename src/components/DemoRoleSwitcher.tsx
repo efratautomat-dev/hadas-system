@@ -39,7 +39,7 @@ export default function DemoRoleSwitcher() {
         style={{
           position: 'fixed', left: '16px', bottom: '64px', zIndex: 9999,
           padding: '7px 12px', borderRadius: '999px',
-          border: `1px solid ${confirmReset ? '#FCA5A5' : 'var(--ds-border)'}`,
+          border: `1px solid ${confirmReset ? 'var(--ds-tint-error-line)' : 'var(--ds-border)'}`,
           background: confirmReset ? 'var(--ds-tint-error)' : 'white',
           color: confirmReset ? 'var(--ds-st-error)' : 'var(--ds-text-2)',
           boxShadow: '0 2px 12px rgba(0,0,0,0.10)', fontSize: '12px',

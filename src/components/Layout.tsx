@@ -631,7 +631,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
               className="flex items-center gap-2 rounded-xl text-gray-400 border transition-all"
               style={{ borderColor: 'var(--ds-border)', minHeight: '44px', minWidth: '44px', padding: '0 12px', fontSize: '14px', background: 'white', cursor: 'pointer' }}
               onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.borderColor = 'var(--brand-primary)')}
-              onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.borderColor = '#EEEEF2')}
+              onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.borderColor = 'var(--ds-border)')}
             >
               {!isMobile && <span>חיפוש...</span>}
               <Search className="w-4 h-4 flex-shrink-0" />
@@ -667,7 +667,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
               className="relative rounded-xl flex items-center justify-center transition-colors flex-shrink-0"
               style={{ background: 'var(--brand-active-bg)', color: 'var(--ds-muted)', width: '36px', height: '36px' }}
               onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.color = 'var(--brand-primary)')}
-              onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.color = '#9CA3AF')}
+              onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.color = 'var(--ds-muted)')}
             >
               <Bell className="w-5 h-5" />
               {newAlertsCount > 0 && (
@@ -679,7 +679,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
                     minWidth: '16px',
                     height: '16px',
                     borderRadius: '8px',
-                    background: '#DC2626',
+                    background: 'var(--ds-st-error-dot)',
                     fontSize: '10px',
                     padding: '0 3px',
                   }}

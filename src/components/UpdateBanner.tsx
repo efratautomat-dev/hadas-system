@@ -36,7 +36,7 @@ export default function UpdateBanner() {
         gap: '12px',
         flexWrap: 'wrap',
         padding: '10px 16px',
-        background: 'linear-gradient(135deg, var(--brand-primary-dark), #E8645A)',
+        background: 'linear-gradient(135deg, var(--brand-primary-dark), var(--ds-action))',
         color: 'white',
         fontSize: '14px',
         direction: 'rtl',

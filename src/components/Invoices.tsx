@@ -14,7 +14,7 @@ import { Button } from './ui/Button'
 import { CopyButton } from './ui/CopyButton'
 import { supabase } from '../lib/supabase'
 import { externalLinkProps } from '../lib/native'
-import { tableWrap, tableHeadRow, tableHeadCell, tableRow, TABLE_HOVER } from './ui/tableStyles'
+import { tableHeadRow, tableHeadCell, tableRow, TABLE_HOVER, tableInSurface, listSurface, listSurfaceHead } from './ui/tableStyles'
 import { SummaryCards } from './ui/SummaryCards'
 import { STATUS } from '../theme/status'
 import { isCreditInvoice, applyCreditSign, convertInvoice } from '../lib/creditNote'
@@ -217,7 +217,7 @@ function TCheckbox({ label, checked, onChange }: { label: string; checked: boole
       <span style={{ fontSize: '14px', color: 'var(--ds-text)' }}>{label}</span>
       <div style={{
         width: '22px', height: '22px', borderRadius: '6px', flexShrink: 0,
-        border: checked ? '2px solid var(--brand-primary)' : '2px solid #D1C4C4',
+        border: checked ? '2px solid var(--brand-primary)' : '2px solid var(--ds-btn2-border)',
         background: checked ? 'var(--brand-primary)' : 'white',
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         transition: 'all 0.15s',
@@ -772,7 +772,7 @@ function InvoiceDetailScreen({
                 {/* It used to be dropped by the API and never saved. It saves now, and
                     the server re-files the Drive copy — say so before she presses save. */}
                 {form.isPartialReturn !== (invoice.isPartialReturn ?? false) && (
-                  <p style={{ margin: '6px 0 0', fontSize: '12px', color: '#065F46', lineHeight: 1.5 }}>
+                  <p style={{ margin: '6px 0 0', fontSize: '12px', color: 'var(--ds-st-done)', lineHeight: 1.5 }}>
                     {form.isPartialReturn
                       ? 'בשמירה הקובץ יעבור בדרייב לתיקיית "החזר חלקי" של החודש'
                       : 'בשמירה הקובץ יחזור בדרייב לתיקיית החודש'}
@@ -795,7 +795,7 @@ function InvoiceDetailScreen({
               of those and the gross recomputes. Deliberately NOT tightened with the
               rest of the form — it is the figure the whole screen is about. */}
           <div style={{
-            background: 'var(--ds-th-bg)', border: '1.5px solid #F0D4DA', borderRadius: '12px',
+            background: 'var(--ds-th-bg)', border: '1.5px solid var(--ds-tint-error-2)', borderRadius: '12px',
             padding: '14px 18px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px',
           }}>
             <input
@@ -805,7 +805,7 @@ function InvoiceDetailScreen({
               onChange={e => set('amount')(e.target.value)}
               style={{
                 fontSize: '24px', fontWeight: 600, color: 'var(--brand-primary)',
-                background: 'white', border: '1.5px solid #F0D4DA', borderRadius: '10px',
+                background: 'white', border: '1.5px solid var(--ds-tint-error-2)', borderRadius: '10px',
                 padding: '6px 12px', width: '190px', fontFamily: 'inherit', direction: 'ltr',
                 textAlign: 'right',
               }}
@@ -1181,14 +1181,14 @@ function InvoiceDetailScreen({
             </p>
 
             <div style={{
-              background: 'var(--ds-th-bg)', border: '1.5px solid #F0D4DA', borderRadius: '12px',
+              background: 'var(--ds-th-bg)', border: '1.5px solid var(--ds-tint-error-2)', borderRadius: '12px',
               padding: '14px 18px', marginBottom: '18px',
               display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px',
             }}>
               <span style={{ fontSize: '18px', fontWeight: 600, color: 'var(--ds-muted)', textDecoration: 'line-through' }}>
                 {formatILS(total)}
               </span>
-              <ChevronRight size={18} color="#9CA3AF" />
+              <ChevronRight size={18} color="var(--ds-muted)" />
               <span style={{ fontSize: '22px', fontWeight: 700, color: 'var(--brand-primary)' }}>
                 {formatILS(isCredit ? Math.abs(total) : -Math.abs(total))}
               </span>
@@ -1235,7 +1235,7 @@ function DupCompareButton({ onClick }: { onClick: (e: React.MouseEvent) => void 
       title="קיימת חשבונית נוספת עם אותו מספר לספק זה — פתיחת ההשוואה"
       style={{
         display: 'inline-flex', alignItems: 'center', gap: '4px', flexShrink: 0,
-        background: 'var(--ds-tint-wait)', border: '1px solid #FCD34D', color: '#92400E', borderRadius: '8px',
+        background: 'var(--ds-tint-wait)', border: '1px solid var(--ds-tint-wait-line)', color: 'var(--ds-st-wait)', borderRadius: '8px',
         padding: '2px 8px', minHeight: 28, fontSize: '12px', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit',
       }}
     >
@@ -1299,7 +1299,7 @@ function InvoicesWithMatching(props: InvoicesProps) {
 }
 
 const isoDay = (iso: string) => (/^\d{4}-\d{2}-\d{2}/.test(iso) ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : iso)
-const PRE_TRACKING_STRIPE = 'repeating-linear-gradient(135deg, #F5F3FF 0 10px, #FFFFFF 10px 20px)'
+const PRE_TRACKING_STRIPE = 'repeating-linear-gradient(135deg, var(--ds-cat-violet-bg) 0 10px, var(--ds-surface) 10px 20px)'
 
 function InvoicesScreen({
   initialFilter = 'all', initialPayFilter = null, controlledSelectedId, initialDuplicateInvoiceId,
@@ -1723,7 +1723,7 @@ function InvoicesScreen({
           <div className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))' }}>
             {([
               { key: 'unpaid' as const, label: `לא סומנו כשולמו (מאז ${isoDay(startDate)})`, value: String(unpaidList.length), sub: formatILS(unpaidTotal), tone: STATUS.orange.fg },
-              { key: 'unmatched' as const, label: 'תשלומים שעוד לא סומנו', value: String(decisions.length), sub: decisions.length ? 'הצעות לסימון — למטה' : 'כל התשלומים סומנו', tone: '#A16207' },
+              { key: 'unmatched' as const, label: 'תשלומים שעוד לא סומנו', value: String(decisions.length), sub: decisions.length ? 'הצעות לסימון — למטה' : 'כל התשלומים סומנו', tone: 'var(--ds-st-wait)' },
               { key: 'pre' as const, label: 'לפני תחילת המעקב', value: String(preCount), sub: 'לא נבדקו מול תשלומים', tone: PRE_TRACKING_BG },
             ]).map(t => (
               <button
@@ -1747,9 +1747,9 @@ function InvoicesScreen({
           )}
 
           {decisions.length > 0 && (
-            <div className="bg-white rounded-2xl border" style={{ borderColor: '#FCD34D', padding: '14px 16px' }}>
+            <div className="bg-white rounded-2xl border" style={{ borderColor: 'var(--ds-tint-wait-line)', padding: '14px 16px' }}>
               <div className="flex items-center gap-2" style={{ marginBottom: '8px' }}>
-                <AlertTriangle className="w-5 h-5" style={{ color: '#D97706' }} />
+                <AlertTriangle className="w-5 h-5" style={{ color: 'var(--ds-st-wait-dot)' }} />
                 <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: 'var(--ds-st-wait)' }}>תשלומים לסימון</h3>
                 <span style={{ fontSize: '12px', color: 'var(--ds-text-2)' }}>
                   {decisions.length} תשלומים מאז {isoDay(startDate)} שעוד לא סומנו על חשבונית. המערכת לא משייכת לבד — רק מציעה
@@ -1802,6 +1802,10 @@ function InvoicesScreen({
         { label: 'כפילויות',          value: String(dupCount),                       Icon: Copy,        tone: 'orange' },
       ]} />
 
+      {/* v2: the tabs, the search, the notices about the list and the list itself
+          sit in ONE white surface (29.11.2026). Same order, same words. */}
+      <div style={listSurface}>
+      <div style={listSurfaceHead}>
       {/* Filters + Search — side by side only where both actually fit. Below that
           they shared a row, the tab strip broke apart and the search box shrank to
           a slot nobody could read. A tablet is squarely in "below that". */}
@@ -1851,7 +1855,7 @@ function InvoicesScreen({
           {/* RIGHT (first in RTL): icon + warning text */}
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
-              style={{ background: 'var(--ds-tint-wait-2)', color: '#D97706' }}>
+              style={{ background: 'var(--ds-tint-wait-2)', color: 'var(--ds-st-wait-dot)' }}>
               <AlertTriangle className="w-5 h-5" />
             </div>
             <div className="text-right">
@@ -1864,7 +1868,7 @@ function InvoicesScreen({
           {/* LEFT (last in RTL): action button */}
           <button
             className="px-4 py-2 rounded-xl text-sm font-bold text-white flex-shrink-0"
-            style={{ background: '#D97706' }}
+            style={{ background: 'var(--ds-st-wait-dot)' }}
           >
             לבדיקה ←
           </button>
@@ -1877,8 +1881,9 @@ function InvoicesScreen({
         </p>
       )}
 
+      </div>
       {/* List — same shape as the Returns table */}
-      <div style={{ ...tableWrap }}>
+      <div style={tableInSurface}>
         {filtered.length === 0 ? (
           <div className="py-16 text-center text-gray-400">
             <FileText className="w-10 h-10 mx-auto mb-3 opacity-30" />
@@ -2047,6 +2052,7 @@ function InvoicesScreen({
           </div>
         )}
       </div>
+      </div>
 
       {/* "בחירת חשבוניות…" — one payment across one or more open invoices of its
           supplier (demo). Several picks = several rows in invoice_payments. */}
@@ -2114,7 +2120,7 @@ function InvoicesScreen({
               </button>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <h2 style={{ fontSize: '17px', fontWeight: 600, color: 'var(--ds-text)', margin: 0 }}>השוואת חשבוניות כפולות</h2>
-                <AlertTriangle className="w-5 h-5" style={{ color: '#D97706' }} />
+                <AlertTriangle className="w-5 h-5" style={{ color: 'var(--ds-st-wait-dot)' }} />
               </div>
             </div>
 
@@ -2172,7 +2178,7 @@ function InvoicesScreen({
                     }}
                   >
                     <span style={{ fontSize: '12px', color: 'var(--ds-text-2)', textAlign: 'right' }}>{label}</span>
-                    <span style={{ fontSize: '13px', fontWeight: 700, color: diff ? '#D97706' : 'var(--ds-text)', textAlign: 'center' }}>{a || '—'}</span>
+                    <span style={{ fontSize: '13px', fontWeight: 700, color: diff ? 'var(--ds-st-wait-dot)' : 'var(--ds-text)', textAlign: 'center' }}>{a || '—'}</span>
                     <span style={{ fontSize: '13px', fontWeight: 600, color: diff ? 'var(--ds-muted)' : 'var(--ds-text)', textAlign: 'center' }}>{b || '—'}</span>
                   </div>
                 )

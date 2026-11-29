@@ -1,5 +1,6 @@
 import { useState, useLayoutEffect, useRef } from 'react'
 import { useShowMore } from '../hooks/useShowMore'
+import { listSurface } from './ui/tableStyles'
 import {
   Truck, Copy, Scale, Check, Eye, Trash2, Bell, UserPlus,
   HelpCircle, FileX, Paperclip, Unlink, AlertTriangle, Clock,
@@ -33,7 +34,7 @@ type AlertTypeConf = {
 
 const BUCKET_PALETTE: Record<Bucket, { bg: string; color: string }> = {
   urgent: { bg: 'var(--ds-tint-error-2)', color: 'var(--ds-st-error)' }, // red    — broken, needs manual handling
-  action: { bg: '#FFEDD5', color: 'var(--ds-st-wait)' }, // orange — a human action is required
+  action: { bg: 'var(--ds-tint-wait)', color: 'var(--ds-st-wait)' }, // orange — a human action is required
   check:  { bg: 'var(--ds-tint-wait-2)', color: 'var(--ds-st-wait)' }, // yellow — worth a look / verify
   info:   { bg: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)' }, // gray   — informational
 }
@@ -186,9 +187,9 @@ const STATUS_CONFIG: Record<AlertStatus, {
   color: string
   indicator: string
 }> = {
-  new:      { label: 'חדש',  bg: 'var(--ds-tint-error-2)', color: 'var(--ds-st-error)', indicator: '#EF4444' },
-  read:     { label: 'נקראה', bg: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)', indicator: '#D1D5DB' },
-  resolved: { label: 'טופל', bg: 'var(--ds-tint-done-2)', color: 'var(--ds-st-done)', indicator: '#22C55E' },
+  new:      { label: 'חדש',  bg: 'var(--ds-tint-error-2)', color: 'var(--ds-st-error)', indicator: 'var(--ds-st-error-dot)' },
+  read:     { label: 'נקראה', bg: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)', indicator: 'var(--ds-border)' },
+  resolved: { label: 'טופל', bg: 'var(--ds-tint-done-2)', color: 'var(--ds-st-done)', indicator: 'var(--ds-st-done-dot)' },
 }
 
 // An alert has exactly three states (owner, 28.11.2026):
@@ -657,7 +658,10 @@ export default function Alerts({
       {/* Filters — two rows of tabs rather than two rows of chips inside a card.
           The card was doing nothing but holding them together, and the rule under
           each row groups it better than a border around both. */}
-      <div className="space-y-1">
+      {/* v2 (29.11.2026): the two tab rows and the list in ONE white surface; the
+          alert cards become its rows (.ds-flatten) — same order, same words. */}
+      <div style={listSurface} className="ds-flatten">
+      <div className="space-y-1" style={{ padding: '4px 20px 0' }}>
         <FilterTabs
           tabs={[
             { key: 'all' as const, label: 'הכל' },
@@ -679,8 +683,8 @@ export default function Alerts({
       {/* Alert list */}
       {filtered.length === 0 ? (
         <div
-          className="flex flex-col items-center justify-center rounded-2xl bg-white border shadow-sm"
-          style={{ borderColor: 'var(--ds-border)', minHeight: '220px' }}
+          className="flex flex-col items-center justify-center"
+          style={{ minHeight: '220px' }}
         >
           <div
             className="w-14 h-14 rounded-2xl flex items-center justify-center mb-4"
@@ -692,8 +696,8 @@ export default function Alerts({
           <p className="text-xs text-gray-400 mt-1">שנה את הסינון כדי לראות התראות נוספות</p>
         </div>
       ) : (
-        <div className="space-y-3">
-          <p className="text-xs text-gray-400 text-right font-medium">
+        <div>
+          <p className="text-xs text-gray-400 text-right font-medium" style={{ padding: '12px 20px 8px', margin: 0 }}>
             מציג {filtered.length} מתוך {visibleTotal} התראות
           </p>
           {pageRows.visible.map(alert => (
@@ -735,6 +739,7 @@ export default function Alerts({
           {pageRows.more}
         </div>
       )}
+      </div>
 
       {approvalAlert && (
         <ApprovalModal
@@ -1028,17 +1033,17 @@ function ApprovalModal({
                 style={{
                   flex: '1 1 200px', height: '46px', borderRadius: '12px', fontWeight: 700,
                   fontSize: '15px', fontFamily: 'inherit', cursor: 'pointer',
-                  background: 'white', color: 'var(--ds-st-error)', border: '1.5px solid #FCA5A5',
+                  background: 'white', color: 'var(--ds-st-error)', border: '1.5px solid var(--ds-tint-error-line)',
                 }}
               >דחייה ומחיקה</button>
             </div>
           ) : (
-            <div style={{ border: '1.5px solid #FCA5A5', background: '#FEF2F2', borderRadius: '14px', padding: '14px 16px' }}>
+            <div style={{ border: '1.5px solid var(--ds-tint-error-line)', background: 'var(--ds-tint-error)', borderRadius: '14px', padding: '14px 16px' }}>
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', marginBottom: '10px' }}>
                 <AlertOctagon className="w-5 h-5" style={{ color: 'var(--ds-st-error)', flexShrink: 0, marginTop: '1px' }} />
                 <div>
                   <p style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: 'var(--ds-st-error)' }}>למחוק את החשבונית?</p>
-                  <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#7F1D1D', lineHeight: 1.6 }}>
+                  <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--ds-st-error)', lineHeight: 1.6 }}>
                     השורה תימחק מהמערכת, היתרה של {String(p.supplierName ?? 'הספק')} תרד ב-{ils(p.totalAmount)},
                     והקובץ יעבור ל<b>אשפת ה-Drive</b> (משם אפשר לשחזר). גם התראות אחרות מאותו מייל ייסגרו.
                   </p>
@@ -1051,7 +1056,7 @@ function ApprovalModal({
                   style={{
                     flex: '1 1 180px', height: '44px', borderRadius: '12px', border: 'none', fontWeight: 700,
                     fontSize: '14.5px', fontFamily: 'inherit', cursor: busy ? 'wait' : 'pointer',
-                    background: '#B91C1C', color: 'white', opacity: busy ? 0.6 : 1,
+                    background: 'var(--ds-st-error)', color: 'white', opacity: busy ? 0.6 : 1,
                   }}
                 >כן, למחוק</button>
                 <button

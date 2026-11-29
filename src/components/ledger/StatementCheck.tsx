@@ -94,22 +94,22 @@ export function StatementCheckPanel({ supplierId, invoices, payments, onOpenInvo
         <button
           type="button" disabled={busy} onClick={() => doMark('match')}
           className="inline-flex items-center gap-1.5 rounded-xl font-bold disabled:opacity-50"
-          style={{ minHeight: '44px', padding: '0 16px', background: '#166534', color: 'white', fontSize: '14px' }}
+          style={{ minHeight: '44px', padding: '0 16px', background: 'var(--ds-st-done)', color: 'white', fontSize: '14px' }}
         >
           <CheckCircle2 className="w-4 h-4" /> בדקתי · תואם
         </button>
         <button
           type="button" disabled={busy} onClick={() => doMark('mismatch')}
           className="inline-flex items-center gap-1.5 rounded-xl font-bold disabled:opacity-50"
-          style={{ minHeight: '44px', padding: '0 16px', background: 'white', color: '#9A3412', border: '1px solid #FDBA74', fontSize: '14px' }}
+          style={{ minHeight: '44px', padding: '0 16px', background: 'white', color: 'var(--ds-cat-orange)', border: '1px solid var(--ds-cat-orange-line)', fontSize: '14px' }}
         >
           <XCircle className="w-4 h-4" /> בדקתי · לא תואם
         </button>
       </div>
       {err && <p style={{ fontSize: '12.5px', color: 'var(--ds-st-error)' }}>{err}</p>}
       {newRows.length > 0 && (
-        <div className="rounded-xl" style={{ border: '1px solid #FED7AA', background: '#FFFBF5' }}>
-          <p className="px-3 py-2 font-bold" style={{ fontSize: '13px', color: '#9A3412' }}>
+        <div className="rounded-xl" style={{ border: '1px solid var(--ds-cat-orange-line)', background: 'var(--ds-cat-orange-bg)' }}>
+          <p className="px-3 py-2 font-bold" style={{ fontSize: '13px', color: 'var(--ds-cat-orange)' }}>
             תנועות שנכנסו מאז הבדיקה האחרונה
           </p>
           {newRows.map(r => {
@@ -128,7 +128,7 @@ export function StatementCheckPanel({ supplierId, invoices, payments, onOpenInvo
                 type="button"
                 onClick={open ? () => open(id) : undefined}
                 className="w-full flex items-center gap-3 px-3 text-right"
-                style={{ minHeight: '44px', borderTop: '1px solid #FDE6CF', cursor: open ? 'pointer' : 'default', fontSize: '13.5px' }}
+                style={{ minHeight: '44px', borderTop: '1px solid var(--ds-tint-wait)', cursor: open ? 'pointer' : 'default', fontSize: '13.5px' }}
               >
                 <span className="font-bold text-gray-700">{label}</span>
                 <span className="text-gray-400">{date ? isoToDisplay(date.slice(0, 10)) : ''}</span>

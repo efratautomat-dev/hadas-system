@@ -15,3 +15,13 @@ export const ds = {
 /** Status → the v2 class (dot + word). Same four meanings as theme/status.ts. */
 export type DsStatus = 'wait' | 'open' | 'done' | 'error'
 export const dsStatusClass = (s: DsStatus) => `ds-status is-${s}`
+
+/**
+ * The CATEGORY palette — kinds, not states (payment type, tag, document kind).
+ * Each kind: text, soft fill, line. Values live in index.css (`--ds-cat-*`).
+ */
+const cat = (n: string) => ({ fg: `var(--ds-cat-${n})`, bg: `var(--ds-cat-${n}-bg)`, line: `var(--ds-cat-${n}-line)` })
+export const dsCategory = {
+  violet: cat('violet'), indigo: cat('indigo'), pink: cat('pink'), rose: cat('rose'),
+  orange: cat('orange'), teal: cat('teal'), sky: cat('sky'),
+} as const

@@ -32,9 +32,9 @@ const WINDOW_DAYS = 7
 
 const KIND_LABEL: Record<RecentDoc['kind'], string> = { invoice: 'חשבונית', credit: 'זיכוי', delivery: 'תעודת משלוח' }
 const KIND_STYLE: Record<RecentDoc['kind'], { color: string; background: string }> = {
-  invoice:  { color: '#1D4E89', background: '#E8F0FA' },
-  credit:   { color: 'var(--brand-primary-dark)', background: '#FDF2F4' },
-  delivery: { color: '#7A4B00', background: '#FDF1D8' },
+  invoice:  { color: 'var(--ds-st-open)', background: 'var(--ds-tint-open)' },
+  credit:   { color: 'var(--brand-primary-dark)', background: 'var(--ds-tint-error)' },
+  delivery: { color: 'var(--ds-st-wait)', background: 'var(--ds-tint-wait)' },
 }
 
 const SOURCE: Record<string, string> = { email: 'מהמייל', photo: 'צולמה', manual: 'הוקלדה', sheet: 'דף בכתב יד' }
@@ -88,7 +88,7 @@ export function RecentDocuments({ supplierId, hideAmounts, onOpen, title = 'מס
 }) {
   const docs = useRecentDocuments(supplierId)
   return (
-    <section className="rounded-2xl border bg-white p-4" style={{ borderColor: '#E7E7EC' }} dir="rtl">
+    <section className="rounded-2xl border bg-white p-4" style={{ borderColor: 'var(--ds-border)' }} dir="rtl">
       <div className="flex items-baseline justify-between gap-2 flex-wrap mb-3">
         <h2 className="text-base font-extrabold m-0">{title}</h2>
         <span className="text-xs" style={{ color: 'var(--ds-text-2)' }}>3 אחרונים · עד שבוע אחורה</span>
@@ -103,7 +103,7 @@ export function RecentDocuments({ supplierId, hideAmounts, onOpen, title = 'מס
               type="button"
               onClick={() => onOpen(d)}
               className="text-right rounded-xl border p-3 flex flex-col gap-1 hover:bg-gray-50"
-              style={{ borderColor: '#E7E7EC', minHeight: 44 }}
+              style={{ borderColor: 'var(--ds-border)', minHeight: 44 }}
             >
               <span className="text-xs font-bold rounded px-2 py-0.5 self-start" style={KIND_STYLE[d.kind]}>{KIND_LABEL[d.kind]}</span>
               {!supplierId && <span className="font-bold">{d.supplier}</span>}

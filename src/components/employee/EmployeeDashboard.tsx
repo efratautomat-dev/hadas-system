@@ -187,14 +187,14 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
           {/* A way out and the search, as on every other screen of hers (05.11). */}
           <button type="button" onClick={() => setOpenNoteId(null)}
             className="flex items-center gap-1 rounded-xl font-medium"
-            style={{ minHeight: '44px', padding: '0 12px', background: 'rgba(255,255,255,0.18)', color: '#FFFFFF', border: 'none', cursor: 'pointer', fontSize: '14px' }}>
+            style={{ minHeight: '44px', padding: '0 12px', background: 'rgba(255,255,255,0.18)', color: 'var(--ds-surface)', border: 'none', cursor: 'pointer', fontSize: '14px' }}>
             <ChevronRight className="w-4 h-4" />חזרה
           </button>
           <span className="font-semibold" style={{ fontSize: '16px', marginInlineStart: '12px' }}>תעודת משלוח</span>
           <span style={{ flex: 1 }} />
           <button type="button" onClick={() => setSearchOpen(true)} aria-label="חיפוש" title="חיפוש"
             className="flex items-center justify-center rounded-xl"
-            style={{ minHeight: '44px', minWidth: '44px', background: 'rgba(255,255,255,0.18)', color: '#FFFFFF', border: 'none', cursor: 'pointer' }}>
+            style={{ minHeight: '44px', minWidth: '44px', background: 'rgba(255,255,255,0.18)', color: 'var(--ds-surface)', border: 'none', cursor: 'pointer' }}>
             <Search className="w-4 h-4" />
           </button>
         </header>
@@ -259,7 +259,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
         }}
       >
         {/* First child → RIGHT in RTL: greeting, no name */}
-        <h2 className="font-semibold" style={{ fontSize: '17px', color: '#FFFFFF' }}>
+        <h2 className="font-semibold" style={{ fontSize: '17px', color: 'var(--ds-surface)' }}>
           {getGreeting()}
         </h2>
 
@@ -271,14 +271,14 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
           aria-label="חיפוש"
           title="חיפוש"
           className="flex items-center justify-center gap-2 rounded-xl font-medium"
-          style={{ minHeight: '44px', minWidth: '44px', padding: '0 12px', background: 'rgba(255,255,255,0.18)', color: '#FFFFFF', border: 'none', cursor: 'pointer', fontSize: '14px' }}
+          style={{ minHeight: '44px', minWidth: '44px', padding: '0 12px', background: 'rgba(255,255,255,0.18)', color: 'var(--ds-surface)', border: 'none', cursor: 'pointer', fontSize: '14px' }}
         >
           <Search className="w-4 h-4" />
         </button>
         <button
           onClick={onLogout}
           className="flex items-center gap-2 rounded-xl font-medium transition-colors"
-          style={{ height: '38px', padding: '0 14px', background: 'rgba(255,255,255,0.18)', color: '#FFFFFF', border: 'none', cursor: 'pointer', fontSize: '14px' }}
+          style={{ height: '38px', padding: '0 14px', background: 'rgba(255,255,255,0.18)', color: 'var(--ds-surface)', border: 'none', cursor: 'pointer', fontSize: '14px' }}
           title="התנתקות" aria-label="התנתקות"
           onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.30)')}
           onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.18)')}
@@ -407,7 +407,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
               onClick={backToSearch}
               className="flex items-center gap-1.5 font-medium transition-colors"
               style={{ background: 'white', border: '1.5px solid var(--ds-border)', borderRadius: '12px', padding: '10px 16px', fontSize: '14px', color: 'var(--ds-text-2)', cursor: 'pointer' }}
-              onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#FAFAFC')}
+              onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-th-bg)')}
               onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'white')}
             >
               <ChevronRight className="w-4 h-4" />

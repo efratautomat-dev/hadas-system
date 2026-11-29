@@ -180,6 +180,17 @@ textarea:focus {
   --ds-tint-done:     #F0FDF4;  --ds-tint-done-2:  #DCFCE7;  --ds-tint-done-line:  #BBF7D0;
   --ds-tint-wait:     #FFFBEB;  --ds-tint-wait-2:  #FEF3C7;  --ds-tint-wait-line:  #FDE68A;
   --ds-tint-open:     #EFF6FF;  --ds-tint-open-2:  #DBEAFE;  --ds-tint-open-line:  #BFDBFE;
+  /* text on a filled action/status surface */
+  --ds-on-action:     #FFFFFF;
+  /* CATEGORY palette — the colours that tell kinds apart (payment types, tags,
+     document kinds), as opposed to statuses. Each: text, soft fill, line. */
+  --ds-cat-violet:    #6D28D9;  --ds-cat-violet-bg: #F5F3FF;  --ds-cat-violet-line: #DDD6FE;
+  --ds-cat-indigo:    #3730A3;  --ds-cat-indigo-bg: #EEF2FF;  --ds-cat-indigo-line: #C7D2FE;
+  --ds-cat-pink:      #9D174D;  --ds-cat-pink-bg:   #FDF2F8;  --ds-cat-pink-line:   #FBCFE8;
+  --ds-cat-rose:      #9F1239;  --ds-cat-rose-bg:   #FFF1F2;  --ds-cat-rose-line:   #FECDD3;
+  --ds-cat-orange:    #9A3412;  --ds-cat-orange-bg: #FFF7ED;  --ds-cat-orange-line: #FED7AA;
+  --ds-cat-teal:      #0F766E;  --ds-cat-teal-bg:   #F0FDFA;  --ds-cat-teal-line:   #99F6E4;
+  --ds-cat-sky:       #0369A1;  --ds-cat-sky-bg:    #E0F2FE;  --ds-cat-sky-line:    #BAE6FD;
   /* shape */
   --ds-radius-surface: 22px;
   --ds-radius-nav:     12px;
@@ -241,3 +252,14 @@ textarea:focus {
 .ds-pill                             { border-radius: var(--ds-radius-pill); }
 .ds-card                             { border-radius: 16px; }
 .ds-nav-item                         { border-radius: var(--ds-radius-nav); }
+
+/* Inside a list surface (tabs + table in one panel), the cards a screen used to
+   stack are sections of that panel: no frame, no shadow of their own, a hairline
+   between them. Order and content are untouched — only the frame changes. */
+.ds-flatten .bg-white.rounded-2xl,
+.ds-flatten .hds-card {
+  border-radius: 0;
+  box-shadow: none !important;
+  border-width: 0 0 1px 0 !important;
+  border-color: var(--ds-row-line) !important;
+}

@@ -394,7 +394,7 @@ export default function DeliveryPage({
                 padding: '5px 12px', fontSize: '13px', fontWeight: 700, cursor: 'pointer',
                 border: '1px solid ' + (pane === k ? 'var(--brand-primary)' : 'var(--ds-border)'),
                 background: pane === k ? 'var(--brand-primary)' : 'white',
-                color: pane === k ? 'white' : (k === 'invoice' && !invoice) ? '#C9C7CC' : 'var(--ds-text-2)',
+                color: pane === k ? 'white' : (k === 'invoice' && !invoice) ? 'var(--ds-border)' : 'var(--ds-text-2)',
                 fontFamily: 'inherit',
               }}
             >{label}</button>
@@ -482,7 +482,7 @@ export default function DeliveryPage({
         <span
           style={{
             padding: '4px 10px', fontSize: '13px', background: 'var(--ds-tag-bg)',
-            border: '1px solid var(--ds-border)', color: '#4B5563', fontWeight: 600,
+            border: '1px solid var(--ds-border)', color: 'var(--ds-text-2)', fontWeight: 600,
           }}
         >{intakeLong(note.intakeSource)}</span>
       </div>
@@ -646,7 +646,7 @@ export default function DeliveryPage({
                       }}
                       className="font-bold"
                       style={{
-                        background: noteDraft === (note.notes ?? '') ? '#D6D7DD' : 'var(--brand-primary)',
+                        background: noteDraft === (note.notes ?? '') ? 'var(--ds-border)' : 'var(--brand-primary)',
                         color: 'white', border: 'none', padding: '6px 14px', fontSize: '13px',
                         cursor: noteDraft === (note.notes ?? '') ? 'default' : 'pointer', fontFamily: 'inherit',
                       }}
@@ -697,7 +697,7 @@ export default function DeliveryPage({
                           <button
                             disabled={busy}
                             onClick={() => act(() => onUnlink(note.id, inv.id))}
-                            style={{ ...BTN_BASE, borderColor: '#B91C1C', color: 'var(--ds-st-error)', fontWeight: 700 }}
+                            style={{ ...BTN_BASE, borderColor: 'var(--ds-st-error)', color: 'var(--ds-st-error)', fontWeight: 700 }}
                           >כן, לבטל</button>
                           <button onClick={() => setUnlinkAsk(null)} style={BTN_QUIET}>לא</button>
                         </div>
@@ -749,7 +749,7 @@ export default function DeliveryPage({
                     <button
                       disabled={busy}
                       onClick={() => act(() => onResolvePair(pendingPair.id, 'keep'))}
-                      style={{ background: 'white', border: '1px solid var(--ds-border)', color: '#6B6E73', padding: '6px 13px', fontSize: '13px', fontWeight: 600, cursor: busy ? 'wait' : 'pointer', fontFamily: 'inherit' }}
+                      style={{ background: 'white', border: '1px solid var(--ds-border)', color: 'var(--ds-th-text)', padding: '6px 13px', fontSize: '13px', fontWeight: 600, cursor: busy ? 'wait' : 'pointer', fontFamily: 'inherit' }}
                     >לא — משלוח אחר</button>
                   </div>
                   {/* Said plainly, because "מחליפה" beside a document reads like
@@ -763,7 +763,7 @@ export default function DeliveryPage({
               {customerOrders.length > 0 && (
                 <section
                   className="border"
-                  style={{ borderColor: '#F3D6DD', background: 'var(--brand-active-bg)', padding: '14px 16px' }}
+                  style={{ borderColor: 'var(--ds-tint-error-2)', background: 'var(--brand-active-bg)', padding: '14px 16px' }}
                 >
                   <h4 className="font-bold" style={{ fontSize: '13px', color: 'var(--brand-primary)', margin: '0 0 9px' }}>
                     {customerOrders.length === 1 ? 'לקוחה מחכה למשלוח הזה' : `${customerOrders.length} לקוחות מחכות למשלוח הזה`}
@@ -772,7 +772,7 @@ export default function DeliveryPage({
                     <div
                       key={o.id}
                       className="flex items-start justify-between gap-3 flex-wrap"
-                      style={{ padding: '6px 0', borderTop: '1px solid #F3D6DD' }}
+                      style={{ padding: '6px 0', borderTop: '1px solid var(--ds-tint-error-2)' }}
                     >
                       <div style={{ minWidth: 0 }}>
                         <p className="font-bold text-gray-800" style={{ fontSize: '13.5px', margin: 0 }}>
@@ -911,7 +911,7 @@ export default function DeliveryPage({
                     <button
                       disabled={busy}
                       onClick={() => act(async () => { await onDismantle(); onBack() })}
-                      style={{ ...BTN_BASE, borderColor: '#B91C1C', color: 'var(--ds-st-error)', fontWeight: 700 }}
+                      style={{ ...BTN_BASE, borderColor: 'var(--ds-st-error)', color: 'var(--ds-st-error)', fontWeight: 700 }}
                     >כן, פרקי</button>
                     <button onClick={() => setConfirm(null)} style={BTN_QUIET}>ביטול</button>
                   </>

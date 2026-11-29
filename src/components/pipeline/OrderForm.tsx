@@ -215,7 +215,7 @@ export default function OrderForm({
               is not a caution, it is a list of things to add before sending the
               order. A person is waiting at the other end of every line. */}
           {supplierId && waitingCustomers.length > 0 && (
-            <div style={{ background: 'var(--brand-active-bg)', border: '1px solid #F3D6DD', padding: '12px 14px' }}>
+            <div style={{ background: 'var(--brand-active-bg)', border: '1px solid var(--ds-tint-error-2)', padding: '12px 14px' }}>
               <div style={{ fontSize: '13px', fontWeight: 800, color: 'var(--brand-primary)' }}>
                 {waitingCustomers.length === 1
                   ? 'לקוחה אחת ממתינה אצל הספק הזה — להוסיף להזמנה?'
@@ -235,7 +235,7 @@ export default function OrderForm({
                       style={{ marginTop: '3px', accentColor: 'var(--brand-primary)' }}
                     />
                     <span>
-                      <b style={{ color: '#2F3136' }}>{o.customerName}</b>
+                      <b style={{ color: 'var(--ds-tag-text)' }}>{o.customerName}</b>
                       {' — '}
                       {o.description || 'ללא פירוט'}
                       {o.date ? (
@@ -335,7 +335,7 @@ export default function OrderForm({
             {forCustomer && (
               <div
                 className="grid gap-3"
-                style={{ gridTemplateColumns: '1fr 1fr', marginTop: '12px', padding: '14px', background: 'var(--brand-active-bg)', border: '1px solid #F3D6DD' }}
+                style={{ gridTemplateColumns: '1fr 1fr', marginTop: '12px', padding: '14px', background: 'var(--brand-active-bg)', border: '1px solid var(--ds-tint-error-2)' }}
               >
                 <div>
                   <FieldLabel required={customerOnly}>שם הלקוחה</FieldLabel>
@@ -363,14 +363,14 @@ export default function OrderForm({
             onClick={submit}
             className="font-semibold inline-flex items-center gap-1.5 text-white"
             style={{
-              background: ready ? 'var(--brand-primary)' : '#D6D7DD', border: 'none',
+              background: ready ? 'var(--brand-primary)' : 'var(--ds-border)', border: 'none',
               padding: '9px 18px', fontSize: '13px',
               cursor: !ready ? 'not-allowed' : busy ? 'wait' : 'pointer',
             }}
           ><Check className="w-4 h-4" />{busy ? 'שומר…' : 'יצירת הזמנה'}</button>
           <button
             onClick={onClose}
-            style={{ background: 'transparent', border: '1px solid var(--ds-border)', color: '#6B6E73', padding: '9px 16px', fontSize: '13px', cursor: 'pointer' }}
+            style={{ background: 'transparent', border: '1px solid var(--ds-border)', color: 'var(--ds-th-text)', padding: '9px 16px', fontSize: '13px', cursor: 'pointer' }}
           >ביטול</button>
         </div>
     </FormShell>

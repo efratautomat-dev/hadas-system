@@ -74,7 +74,7 @@ export function supplierAttention(
 export const ATTENTION_COLOR: Record<Attention, string> = {
   // The functional palette, not the brand one: these are traffic-light semantics
   // and must stay legible however the app is reskinned (src/theme/status.ts).
-  red:   '#DC2626',
-  amber: '#A16207',
-  green: '#166534',
+  red:   'var(--ds-st-error-dot)',
+  amber: 'var(--ds-st-wait)',
+  green: 'var(--ds-st-done)',
 }

@@ -294,7 +294,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
           figure. This line is the marking half: it says how much of the
           balance is still undecided, so the number is never read as settled. */}
       {ledgerResult.pendingApprovalCount > 0 && (
-        <div className="text-right" style={{ padding: '10px 20px', background: '#FFEDD5', color: '#9A3412', fontSize: '13px', fontWeight: 600 }}>
+        <div className="text-right" style={{ padding: '10px 20px', background: 'var(--ds-tint-wait)', color: 'var(--ds-cat-orange)', fontSize: '13px', fontWeight: 600 }}>
           קיימות תנועות שממתינות לאישור — {ledgerResult.pendingApprovalCount} חשבוניות בסך {formatILS(ledgerResult.pendingApprovalTotal)}.
           הן נספרות ביתרה למעלה. ההכרעה נמצאת במסך ההתראות.
         </div>
@@ -361,8 +361,8 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
             onClick={onBack}
             className="rounded-xl font-semibold transition-all"
             style={{ minHeight: '44px', padding: '0 18px', background: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)', fontSize: fs('16px', '14px') }}
-            onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#E5E7EB')}
-            onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = '#F3F4F6')}
+            onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-border)')}
+            onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-tag-bg)')}
           >
             חזרה לרשימה
           </button>
@@ -393,7 +393,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
           {supplier.partialReturn && (
             <span
               className="rounded-lg font-bold flex-shrink-0"
-              style={{ fontSize: '13px', padding: '5px 12px', background: '#FBF3F5', color: 'var(--brand-primary)' }}
+              style={{ fontSize: '13px', padding: '5px 12px', background: 'var(--ds-tint-error)', color: 'var(--brand-primary)' }}
               title="החזר חלקי — חשבוניות חדשות מתויקות בתיקיית החזר חלקי של החודש"
             >
               החזר חלקי
@@ -568,7 +568,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
           className="px-5 py-4 border-b"
           style={{ borderColor: 'var(--ds-border)', cursor: onViewPayments ? 'pointer' : 'default' }}
           onClick={onViewPayments}
-          hoverBg={onViewPayments ? '#FAFAFC' : undefined}
+          hoverBg={onViewPayments ? 'var(--ds-th-bg)' : undefined}
           title={<><h2 className="font-bold text-gray-800">תשלומים</h2><CreditCard className="w-4 h-4 text-gray-400" /></>}
           action={onViewPayments ? <span className="text-sm font-semibold" style={{ color: 'var(--brand-primary)' }}>פתח דף תשלומים ←</span> : undefined}
         />
@@ -687,9 +687,9 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
               <div className="p-6 flex flex-col items-end gap-4">
                 <div
                   className="w-12 h-12 rounded-2xl flex items-center justify-center flex-shrink-0"
-                  style={{ background: '#FFF1F2' }}
+                  style={{ background: 'var(--ds-cat-rose-bg)' }}
                 >
-                  <AlertCircle className="w-6 h-6" style={{ color: '#BE123C' }} />
+                  <AlertCircle className="w-6 h-6" style={{ color: 'var(--ds-cat-rose)' }} />
                 </div>
                 <div>
                   <h3 className="font-black text-gray-800 mb-1" style={{ fontSize: '18px' }}>

@@ -53,7 +53,7 @@ function HandledToggle({ on, onToggle }: { on: boolean; onToggle: () => void }) 
       className="inline-flex items-center gap-1"
       style={{
         background: on ? 'var(--ds-tint-done-2)' : 'transparent',
-        border: `1px solid ${on ? '#86EFAC' : 'var(--ds-border)'}`,
+        border: `1px solid ${on ? 'var(--ds-tint-done-line)' : 'var(--ds-border)'}`,
         borderRadius: '999px', padding: '1px 7px', cursor: 'pointer',
         color: on ? 'var(--ds-st-done)' : 'var(--ds-muted)', fontSize: '10.5px', fontWeight: 700,
         fontFamily: 'inherit',
@@ -171,7 +171,7 @@ function DerivedNoteRow({ note, onOpen, onHandled }: {
   onHandled: (next: boolean) => void
 }) {
   return (
-    <div style={{ ...CARD, background: '#FBFBFD', borderStyle: 'dashed' }}>
+    <div style={{ ...CARD, background: 'var(--ds-th-bg)', borderStyle: 'dashed' }}>
       <div className="flex items-center gap-2 flex-wrap" style={{ marginBottom: '5px' }}>
         <Tag style={note.style}>{note.label}</Tag>
         <span style={{ fontSize: '11px', color: 'var(--ds-muted)' }}>{noteDate(note.date)}</span>
@@ -298,7 +298,7 @@ export function SupplierNotesPanel({ supplierId, supplierName, tag, open, onTogg
       <aside
         style={{
           position: 'fixed', left: 0, top: 0, bottom: 0, width: `${W}px`, zIndex: 60,
-          background: '#F6F5F7', borderInlineEnd: '1px solid var(--ds-border)',
+          background: 'var(--ds-tag-bg)', borderInlineEnd: '1px solid var(--ds-border)',
           transform: open ? 'translateX(0)' : `translateX(-${W + 20}px)`,
           transition: 'transform 0.25s ease',
           display: 'flex', flexDirection: 'column', direction: 'rtl',
@@ -358,8 +358,8 @@ export function SupplierNotesPanel({ supplierId, supplierName, tag, open, onTogg
                   className="rounded-full font-bold"
                   style={{
                     fontSize: '11.5px', padding: '3px 10px', cursor: 'pointer',
-                    border: `1px solid ${active ? '#1F2125' : 'var(--ds-border)'}`,
-                    background: active ? '#1F2125' : 'white',
+                    border: `1px solid ${active ? 'var(--ds-text)' : 'var(--ds-border)'}`,
+                    background: active ? 'var(--ds-text)' : 'white',
                     color: active ? 'white' : 'var(--ds-text-2)',
                   }}
                 >{c.label} · {n}</button>

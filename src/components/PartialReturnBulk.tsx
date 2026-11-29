@@ -75,7 +75,7 @@ export default function PartialReturnBulk({
 
         {done ? (
           <>
-            <p style={{ margin: 0, fontSize: '14px', lineHeight: 1.7, color: '#065F46', background: '#ECFDF5', border: '1px solid #A7F3D0', borderRadius: '12px', padding: '12px 14px' }}>
+            <p style={{ margin: 0, fontSize: '14px', lineHeight: 1.7, color: 'var(--ds-st-done)', background: 'var(--ds-tint-done)', border: '1px solid var(--ds-tint-done-line)', borderRadius: '12px', padding: '12px 14px' }}>
               {done.ok} חשבוניות סומנו "החזר חלקי", והקבצים שלהן הועברו בדרייב לתיקיית "החזר חלקי" של החודש.
             </p>
             {done.failed.length > 0 && (
@@ -125,7 +125,7 @@ export default function PartialReturnBulk({
               <button
                 onClick={apply}
                 disabled={busy || chosen.length === 0}
-                style={{ ...btn, border: 'none', color: 'white', background: busy || chosen.length === 0 ? '#D1D5DB' : 'var(--brand-primary)', cursor: busy || chosen.length === 0 ? 'not-allowed' : 'pointer' }}
+                style={{ ...btn, border: 'none', color: 'white', background: busy || chosen.length === 0 ? 'var(--ds-border)' : 'var(--brand-primary)', cursor: busy || chosen.length === 0 ? 'not-allowed' : 'pointer' }}
               >
                 {busy ? 'מעביר…' : `סמן והעבר ${chosen.length} חשבוניות`}
               </button>

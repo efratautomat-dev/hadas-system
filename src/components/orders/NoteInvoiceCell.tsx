@@ -100,7 +100,7 @@ export default function NoteInvoiceCell({ note, m, onOpenInvoice, compact = fals
         {st.kind === 'linked' && askUnlink && (
           <>
             <span className="text-sm self-center" style={{ color: 'var(--ds-text-2)' }}>לבטל את הקישור?</span>
-            <Button size="sm" variant="outline" style={{ ...T, borderColor: '#B91C1C', color: 'var(--ds-st-error)' }} disabled={busy}
+            <Button size="sm" variant="outline" style={{ ...T, borderColor: 'var(--ds-st-error)', color: 'var(--ds-st-error)' }} disabled={busy}
               onClick={() => void run(async () => { await m.unlock(note.id); setAskUnlink(false) })}>כן, לבטל</Button>
             <Button size="sm" variant="outline" style={T} disabled={busy} onClick={() => setAskUnlink(false)}>לא</Button>
           </>

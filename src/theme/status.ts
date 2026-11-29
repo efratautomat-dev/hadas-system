@@ -23,12 +23,12 @@ export const STATUS = {
   // statuses are drawn as dot + word, no fill (StatusBadge). `bg` stays for the
   // few chips and alert badges that still fill. Orange folded into amber: v2 has
   // four status colours, and "in progress" is "something to do or wait for".
-  blue:   { bg: '#DBEAFE', fg: '#1E40AF', dot: '#3B6FD8' },
-  orange: { bg: '#FEF3C7', fg: '#92400E', dot: '#D97706' },
-  yellow: { bg: '#FEF3C7', fg: '#92400E', dot: '#D97706' },
-  green:  { bg: '#DCFCE7', fg: '#166534', dot: '#22A05A' },
-  red:    { bg: '#FEE2E2', fg: '#B42318', dot: '#D64535' },
-  gray:   { bg: '#F3F4F6', fg: '#5A5E69', dot: '#A3A7B0' },
+  blue:   { bg: 'var(--ds-tint-open-2)',  fg: 'var(--ds-st-open)',  dot: 'var(--ds-st-open-dot)' },
+  orange: { bg: 'var(--ds-tint-wait-2)',  fg: 'var(--ds-st-wait)',  dot: 'var(--ds-st-wait-dot)' },
+  yellow: { bg: 'var(--ds-tint-wait-2)',  fg: 'var(--ds-st-wait)',  dot: 'var(--ds-st-wait-dot)' },
+  green:  { bg: 'var(--ds-tint-done-2)',  fg: 'var(--ds-st-done)',  dot: 'var(--ds-st-done-dot)' },
+  red:    { bg: 'var(--ds-tint-error-2)', fg: 'var(--ds-st-error)', dot: 'var(--ds-st-error-dot)' },
+  gray:   { bg: 'var(--ds-tag-bg)',       fg: 'var(--ds-text-2)',   dot: 'var(--ds-muted)' },
 } satisfies Record<string, Swatch>
 
 // Semantic status/alert keys → fixed swatch. What a screen MEANS, mapped once.

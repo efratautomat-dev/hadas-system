@@ -15,7 +15,7 @@ export function WorkModeButton({ onClick, label = 'מצב עבודה' }: { onCli
       type="button"
       onClick={onClick}
       className="flex items-center gap-1.5 rounded-lg px-3 text-sm font-bold text-white"
-      style={{ background: '#1F2125', minHeight: 40 }}
+      style={{ background: 'var(--ds-text)', minHeight: 40 }}
     >
       <Maximize2 className="w-4 h-4" aria-hidden="true" />
       {label}
@@ -45,17 +45,17 @@ export function WorkMode({ open, onClose, title, children }: {
 
   if (!open) return null
   return createPortal(
-    <div className="fixed inset-0 z-[100] flex flex-col" style={{ background: '#2A2C31' }} dir="rtl" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="flex items-center gap-3 px-5 py-2.5 text-white flex-wrap" style={{ background: '#1F2125' }}>
+    <div className="fixed inset-0 z-[100] flex flex-col" style={{ background: 'var(--ds-text)' }} dir="rtl" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="flex items-center gap-3 px-5 py-2.5 text-white flex-wrap" style={{ background: 'var(--ds-text)' }}>
         <span className="font-extrabold">מצב עבודה</span>
-        <span className="text-sm" style={{ color: '#C9CACE' }}>{title}</span>
+        <span className="text-sm" style={{ color: 'var(--ds-border)' }}>{title}</span>
         <span className="flex-1" />
-        <span className="text-xs rounded px-2 py-0.5 border" style={{ color: '#C9CACE', borderColor: '#4B4D53' }}>Esc לסגירה</span>
+        <span className="text-xs rounded px-2 py-0.5 border" style={{ color: 'var(--ds-border)', borderColor: 'var(--ds-tag-text)' }}>Esc לסגירה</span>
         <button
           type="button"
           onClick={onClose}
           className="rounded-lg border px-3 text-sm"
-          style={{ borderColor: '#4B4D53', minHeight: 40 }}
+          style={{ borderColor: 'var(--ds-tag-text)', minHeight: 40 }}
         >
           יציאה ממצב עבודה
         </button>

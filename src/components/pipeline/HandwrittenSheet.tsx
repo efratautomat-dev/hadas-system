@@ -173,7 +173,7 @@ export default function HandwrittenSheet({
                 nothing. */}
             {!stored && (
               <span
-                style={{ fontSize: '11.5px', fontWeight: 700, padding: '3px 9px', background: '#FFF7ED', border: '1px solid #FDBA74', color: '#9A3412' }}
+                style={{ fontSize: '11.5px', fontWeight: 700, padding: '3px 9px', background: 'var(--ds-cat-orange-bg)', border: '1px solid var(--ds-cat-orange-line)', color: 'var(--ds-cat-orange)' }}
               >הצילום לא נשמר — התעודה תישמר בלי המסמך שממנו נקראה</span>
             )}
           </div>
@@ -199,7 +199,7 @@ export default function HandwrittenSheet({
               onClick={save}
               className="font-semibold inline-flex items-center gap-1.5 text-white"
               style={{
-                background: rows.some(r => r.item.trim()) ? 'var(--brand-primary)' : '#D6D7DD',
+                background: rows.some(r => r.item.trim()) ? 'var(--brand-primary)' : 'var(--ds-border)',
                 border: 'none', padding: '9px 18px', fontSize: '13px',
                 cursor: busy ? 'wait' : 'pointer',
               }}
@@ -207,7 +207,7 @@ export default function HandwrittenSheet({
             <button
               onClick={() => { setRows(null); setPhoto(null); setErr(null) }}
               className="inline-flex items-center gap-1.5"
-              style={{ background: 'transparent', border: '1px solid var(--ds-border)', color: '#6B6E73', padding: '9px 16px', fontSize: '13px', cursor: 'pointer' }}
+              style={{ background: 'transparent', border: '1px solid var(--ds-border)', color: 'var(--ds-th-text)', padding: '9px 16px', fontSize: '13px', cursor: 'pointer' }}
             ><Pencil className="w-3.5 h-3.5" />צילום מחדש</button>
           </div>
           <p style={{ fontSize: '11.5px', color: 'var(--ds-muted)', margin: 0 }}>

@@ -116,7 +116,7 @@ export default function ApiKeys() {
         </p>
 
         {shown && (
-          <div className="rounded-xl" style={{ border: '2px solid #16A34A', background: '#F0FDF4', padding: '14px 16px' }}>
+          <div className="rounded-xl" style={{ border: '2px solid var(--ds-st-done-dot)', background: 'var(--ds-tint-done)', padding: '14px 16px' }}>
             <p className="font-bold" style={{ color: 'var(--ds-st-done)', fontSize: '14.5px', margin: '0 0 4px' }}>המפתח "{shown.name}" נוצר</p>
             <p style={{ color: 'var(--ds-st-done)', fontSize: '13.5px', margin: '0 0 10px' }}>
               זו הפעם היחידה שהמפתח מוצג במלואו. העתיקו אותו עכשיו ומסרו אותו רק למי שמחבר את המערכת.
@@ -134,7 +134,7 @@ export default function ApiKeys() {
         )}
 
         {creating && (
-          <div className="rounded-xl space-y-3" style={{ border: '1px solid var(--ds-border)', background: '#FAFAFC', padding: '14px 16px' }}>
+          <div className="rounded-xl space-y-3" style={{ border: '1px solid var(--ds-border)', background: 'var(--ds-th-bg)', padding: '14px 16px' }}>
             <label className="block">
               <span className="block font-bold text-gray-700" style={{ fontSize: '13px', marginBottom: '4px' }}>שם המפתח</span>
               <input
@@ -147,7 +147,7 @@ export default function ApiKeys() {
               <span className="block font-bold text-gray-700" style={{ fontSize: '13px', marginBottom: '6px' }}>מה המפתח רשאי לעשות</span>
               <div className="rounded-xl overflow-hidden" style={{ border: '1px solid var(--ds-border)', background: 'white', maxWidth: '480px' }}>
                 {API_SCOPES.map((s, i) => (
-                  <div key={s.id} className="flex items-center gap-2" style={{ padding: '4px 12px', borderTop: i ? '1px solid #F0F1F4' : 'none' }}>
+                  <div key={s.id} className="flex items-center gap-2" style={{ padding: '4px 12px', borderTop: i ? '1px solid var(--ds-row-line)' : 'none' }}>
                     <span className="text-gray-800 font-semibold" style={{ fontSize: '14px', flex: 1 }}>{s.label}</span>
                     {(['read', 'write'] as const).map(a => {
                       const on = scopes[s.id]?.includes(a) ?? false
@@ -195,7 +195,7 @@ export default function ApiKeys() {
             {!k.revokedAt && (confirmRevoke === k.id ? (
               <div className="flex flex-wrap items-center gap-2">
                 <span style={{ fontSize: '13px', color: 'var(--ds-st-error)' }}>המערכת "{k.name}" תפסיק לעבוד מיד.</span>
-                <button type="button" style={{ ...btn, background: '#B91C1C', color: 'white', border: 'none' }} onClick={() => revoke(k.id)}>כן, לבטל</button>
+                <button type="button" style={{ ...btn, background: 'var(--ds-st-error)', color: 'white', border: 'none' }} onClick={() => revoke(k.id)}>כן, לבטל</button>
                 <button type="button" style={secondary} onClick={() => setConfirmRevoke(null)}>לא</button>
               </div>
             ) : (

@@ -187,7 +187,7 @@ function LedgerTable({ ledger, showOpening, onOpenRow, view, marks, highlight }:
           <tr key={r.id} {...ledgerRowProps(r, onOpenRow, {
             opacity: r.excluded ? 0.55 : 1,
             ...(marks?.has(r.id) ? { background: 'var(--ds-tint-done)' } : {}),
-            ...(highlight?.has(r.id) ? { background: 'var(--ds-tint-wait-2)', boxShadow: 'inset -4px 0 0 #D97706' } : {}),
+            ...(highlight?.has(r.id) ? { background: 'var(--ds-tint-wait-2)', boxShadow: 'inset -4px 0 0 var(--ds-st-wait-dot)' } : {}),
           })}>
             {marks && (
               // The tick must not also open the invoice: the row's own click does that.
@@ -208,7 +208,7 @@ function LedgerTable({ ledger, showOpening, onOpenRow, view, marks, highlight }:
               {r.description}
               {/* Flagged rows are SHOWN but not counted — the chip says why. */}
               {r.excluded && (
-                <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '2px 6px', borderRadius: '6px', background: '#FDF3DC', color: 'var(--ds-st-wait)', marginInlineStart: '6px' }}>
+                <span style={{ fontSize: '10.5px', fontWeight: 700, padding: '2px 6px', borderRadius: '6px', background: 'var(--ds-tint-wait)', color: 'var(--ds-st-wait)', marginInlineStart: '6px' }}>
                   כפילות אפשרית
                 </span>
               )}
@@ -298,10 +298,10 @@ interface ManualCheck {
 }
 
 const CHECK_TONE = {
-  never:    { bg: 'var(--ds-tag-bg)', fg: '#4B5563' },
-  match:    { bg: 'var(--ds-tint-done-2)', fg: '#166534' },
-  mismatch: { bg: 'var(--ds-tint-error-2)', fg: '#B91C1C' },
-  stale:    { bg: 'var(--ds-tint-wait-2)', fg: '#92400E' },
+  never:    { bg: 'var(--ds-tag-bg)', fg: 'var(--ds-text-2)' },
+  match:    { bg: 'var(--ds-tint-done-2)', fg: 'var(--ds-st-done)' },
+  mismatch: { bg: 'var(--ds-tint-error-2)', fg: 'var(--ds-st-error)' },
+  stale:    { bg: 'var(--ds-tint-wait-2)', fg: 'var(--ds-st-wait)' },
 } as const
 
 function checkLabel(st: StatementState): string {
@@ -349,14 +349,14 @@ function ManualCheckPanel({ manual }: { manual: ManualCheck }) {
           </span>
         )}
         <div className="flex flex-wrap gap-2" style={{ marginInlineStart: 'auto' }}>
-          <button type="button" disabled={busy} style={bigBtn('#166534')} onClick={() => void mark('match')}>בדקתי · תואם</button>
-          <button type="button" disabled={busy} style={bigBtn('#B91C1C')} onClick={() => void mark('mismatch')}>בדקתי · לא תואם</button>
+          <button type="button" disabled={busy} style={bigBtn('var(--ds-st-done)')} onClick={() => void mark('match')}>בדקתי · תואם</button>
+          <button type="button" disabled={busy} style={bigBtn('var(--ds-st-error)')} onClick={() => void mark('mismatch')}>בדקתי · לא תואם</button>
         </div>
       </div>
       {err && <p className="mt-2" style={{ color: 'var(--ds-st-error)', fontSize: '12.5px' }}>{err}</p>}
 
       {st.kind === 'stale' && (
-        <div className="mt-3 rounded-xl" style={{ background: 'var(--ds-tint-wait)', border: '1px solid #FCD34D', padding: '10px 12px' }}>
+        <div className="mt-3 rounded-xl" style={{ background: 'var(--ds-tint-wait)', border: '1px solid var(--ds-tint-wait-line)', padding: '10px 12px' }}>
           <p className="font-bold" style={{ color: 'var(--ds-st-wait)', fontSize: '13px' }}>
             נכנסו {st.newRows.length} תנועות אחרי הבדיקה האחרונה — מסומנות בצהוב בכרטסת שלנו:
           </p>
@@ -790,8 +790,8 @@ function DetailPage({
             className="rounded-xl flex flex-wrap items-center gap-x-2 gap-y-1"
             style={{
               padding: '6px 10px', fontSize: '12px',
-              background: warn ? '#FDF3DC' : 'var(--ds-tag-bg)',
-              border: `1px solid ${warn ? '#E3C27A' : 'var(--ds-border)'}`,
+              background: warn ? 'var(--ds-tint-wait)' : 'var(--ds-tag-bg)',
+              border: `1px solid ${warn ? 'var(--ds-tint-wait-line)' : 'var(--ds-border)'}`,
               color: warn ? 'var(--ds-st-wait)' : 'var(--ds-text-2)',
             }}
           >
@@ -817,7 +817,7 @@ function DetailPage({
           <button
             onClick={onChangeType}
             className="rounded-xl font-bold inline-flex items-center gap-1.5"
-            style={{ background: 'white', color: 'var(--ds-st-wait)', border: '1px solid #E3C27A', padding: '6px 12px', fontSize: '12px', cursor: 'pointer' }}
+            style={{ background: 'white', color: 'var(--ds-st-wait)', border: '1px solid var(--ds-tint-wait-line)', padding: '6px 12px', fontSize: '12px', cursor: 'pointer' }}
           >
             <FileX className="w-3.5 h-3.5" />
             שינוי סוג מסמך
@@ -858,7 +858,7 @@ function DetailPage({
                   fontSize: '13px', padding: '7px 14px', minHeight: '36px', cursor: on ? 'default' : 'pointer',
                   fontWeight: on ? 700 : 600,
                   background: on ? 'var(--ds-text)' : 'white', color: on ? 'white' : 'var(--ds-text-2)',
-                  border: `1px solid ${on ? '#1F2937' : 'var(--ds-border)'}`,
+                  border: `1px solid ${on ? 'var(--ds-text)' : 'var(--ds-border)'}`,
                 }}
               >
                 {sib.month || 'ללא חודש'} · הגיעה {isoToDisplay((sib.uploaded_at || '').slice(0, 10))}
@@ -1265,7 +1265,7 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, onCloseInitial, c
         ...(typeBusy
           ? { background: 'var(--ds-text)', color: 'white' }
           : typeNotice?.ok
-            ? { background: '#ECFDF5', color: '#065F46', border: '1px solid #A7F3D0' }
+            ? { background: 'var(--ds-tint-done)', color: 'var(--ds-st-done)', border: '1px solid var(--ds-tint-done-line)' }
             : { background: 'var(--ds-tint-error)', color: 'var(--ds-st-error)', border: '1px solid var(--ds-tint-error-line)' }),
       }}
     >
@@ -1436,7 +1436,7 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, onCloseInitial, c
             className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold border-2 transition-colors"
             style={{ borderColor: 'var(--ds-border)', color: 'var(--ds-text-2)' }}
             onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.borderColor = 'var(--brand-primary)')}
-            onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.borderColor = '#EEEEF2')}
+            onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.borderColor = 'var(--ds-border)')}
             onClick={() => setCheckFilter('all')}
           >
             <X className="w-3.5 h-3.5" />
@@ -1540,9 +1540,9 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, onCloseInitial, c
                 <div className="flex items-center flex-wrap gap-1">
                   <button
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors"
-                    style={{ background: '#F3E8FF', color: '#7C3AED' }}
-                    onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#EDE9FE')}
-                    onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = '#F3E8FF')}
+                    style={{ background: 'var(--ds-cat-violet-bg)', color: 'var(--ds-cat-violet)' }}
+                    onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-cat-indigo-bg)')}
+                    onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-cat-violet-bg)')}
                     onClick={(e) => {
                       e.stopPropagation()
                       setSelectedId(stmt.id)
@@ -1554,8 +1554,8 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, onCloseInitial, c
                   <button
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors"
                     style={{ background: 'var(--ds-tint-error-2)', color: 'var(--ds-st-error)' }}
-                    onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#FECACA')}
-                    onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = '#FEE2E2')}
+                    onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-tint-error-line)')}
+                    onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-tint-error-2)')}
                     onClick={(e) => { e.stopPropagation(); setConfirmDelete(stmt) }}
                     title="מחיקת הכרטסת"
                   >
@@ -1565,10 +1565,10 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, onCloseInitial, c
                   {(stmt.drive_file_link || stmt.storage_url) && (
                     <button
                       className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors"
-                      style={{ background: '#E0F2FE', color: '#0369A1' }}
+                      style={{ background: 'var(--ds-cat-sky-bg)', color: 'var(--ds-cat-sky)' }}
                       title="הצג את מסמך הכרטסת שהתקבל"
-                      onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#BAE6FD')}
-                      onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = '#E0F2FE')}
+                      onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-cat-sky-line)')}
+                      onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-cat-sky-bg)')}
                       onClick={(e) => { e.stopPropagation(); void openDoc(stmt) }}
                     >
                       <Eye className="w-3.5 h-3.5" />
@@ -1578,10 +1578,10 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, onCloseInitial, c
                   {stmt.storage_url && (
                     <button
                       className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors"
-                      style={{ background: '#E0F2FE', color: '#0369A1' }}
+                      style={{ background: 'var(--ds-cat-sky-bg)', color: 'var(--ds-cat-sky)' }}
                       title="צפה בקובץ הכרטסת"
-                      onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#BAE6FD')}
-                      onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = '#E0F2FE')}
+                      onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-cat-sky-line)')}
+                      onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-cat-sky-bg)')}
                       onClick={(e) => { e.stopPropagation(); void openStoredFile(stmt.storage_url) }}
                     >
                       <FileText className="w-3.5 h-3.5" />
@@ -1591,10 +1591,10 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, onCloseInitial, c
                   {stmt.drive_file_link && (
                     <button
                       className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors"
-                      style={{ background: 'var(--ds-tint-wait-2)', color: '#D97706' }}
+                      style={{ background: 'var(--ds-tint-wait-2)', color: 'var(--ds-st-wait-dot)' }}
                       title="פתח בדרייב"
-                      onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#FDE68A')}
-                      onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = '#FEF3C7')}
+                      onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-tint-wait-line)')}
+                      onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-tint-wait-2)')}
                       onClick={(e) => { e.stopPropagation(); void openStoredFile(stmt.drive_file_link) }}
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
@@ -1605,7 +1605,7 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, onCloseInitial, c
                     style={{ background: 'var(--brand-active-bg)', color: 'var(--ds-muted)' }}
                     title="הורד מסמך"
                     onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.color = 'var(--brand-primary)')}
-                    onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.color = '#9CA3AF')}
+                    onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.color = 'var(--ds-muted)')}
                     onClick={(e) => {
                       e.stopPropagation()
                       const sup = suppliersData.find(s => s.id === stmt.supplier_id)
@@ -1669,7 +1669,7 @@ function ReconciliationScreen({ initialStatementId, onOpenRow, onCloseInitial, c
             <div className="flex gap-2 border-t" style={{ padding: '14px 20px', borderColor: 'var(--ds-border)' }}>
               <button
                 className="flex-1 rounded-xl font-bold"
-                style={{ background: '#DC2626', color: 'white', border: 'none', padding: '9px 14px', fontSize: '13.5px', cursor: 'pointer' }}
+                style={{ background: 'var(--ds-st-error-dot)', color: 'white', border: 'none', padding: '9px 14px', fontSize: '13.5px', cursor: 'pointer' }}
                 onClick={async () => {
                   const target = confirmDelete
                   setConfirmDelete(null)

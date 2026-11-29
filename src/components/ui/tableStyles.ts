@@ -20,6 +20,27 @@ export const tableWrap: CSSProperties = {
 }
 
 // Header row container — spread with { gridTemplateColumns, minWidth, display:'grid' }.
+/** A table INSIDE a v2 surface (tabs and table in one white panel): the surface
+ *  carries the radius and the shadow, so the table itself carries neither. */
+export const tableInSurface: CSSProperties = {
+  overflowX: 'auto',
+  borderTop: '1px solid var(--ds-border)',
+}
+
+/** The v2 surface that holds a screen's tabs, its filters and its table. */
+export const listSurface: CSSProperties = {
+  background: 'var(--ds-surface)',
+  borderRadius: 'var(--ds-radius-surface)',
+  boxShadow: 'var(--ds-shadow)',
+  overflow: 'hidden',
+}
+/** Padding for the part of that surface above the table. */
+export const listSurfaceHead: CSSProperties = {
+  padding: '12px 20px 14px',
+  display: 'grid',
+  gap: '12px',
+}
+
 export const tableHeadRow: CSSProperties = {
   background: 'var(--ds-th-bg)',
   borderBottom: '1px solid var(--ds-border)',

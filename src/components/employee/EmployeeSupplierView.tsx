@@ -178,7 +178,7 @@ function ReceiptFormModal({ form, setForm, supplierName, employees, onSave, onCl
           <button
             onClick={onSave}
             disabled={!valid}
-            style={{ padding: '10px 20px', borderRadius: '10px', border: 'none', background: valid ? 'var(--brand-primary)' : '#CBD5E1', color: 'white', fontSize: '14px', fontWeight: 700, cursor: valid ? 'pointer' : 'not-allowed' }}
+            style={{ padding: '10px 20px', borderRadius: '10px', border: 'none', background: valid ? 'var(--brand-primary)' : 'var(--ds-tint-open-2)', color: 'white', fontSize: '14px', fontWeight: 700, cursor: valid ? 'pointer' : 'not-allowed' }}
           >
             שמירה
           </button>

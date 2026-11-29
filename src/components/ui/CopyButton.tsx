@@ -18,7 +18,7 @@ import { copyText } from '../../lib/clipboard'
 // have sends an empty paste to a supplier.
 
 export function CopyButton({
-  text, title = 'העתקה', size = 14, color = '#9CA3AF',
+  text, title = 'העתקה', size = 14, color = 'var(--ds-muted)',
 }: {
   text: string
   title?: string
@@ -42,7 +42,7 @@ export function CopyButton({
   }
 
   const Icon = state === 'done' ? Check : state === 'failed' ? X : Copy
-  const tint = state === 'done' ? '#0E9F6E' : state === 'failed' ? '#DC2626' : color
+  const tint = state === 'done' ? 'var(--ds-st-done-dot)' : state === 'failed' ? 'var(--ds-st-error-dot)' : color
 
   return (
     <button

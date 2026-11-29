@@ -38,7 +38,7 @@ export default function DemoGate({ onUnlock }: Props) {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: '#F4F5F7',
+        backgroundColor: 'var(--ds-tag-bg)',
         direction: 'rtl',
         padding: '24px',
       }}
@@ -61,7 +61,7 @@ export default function DemoGate({ onUnlock }: Props) {
               width: '56px',
               height: '56px',
               borderRadius: '16px',
-              background: 'linear-gradient(135deg, var(--brand-primary-dark), #E8645A)',
+              background: 'linear-gradient(135deg, var(--brand-primary-dark), var(--ds-action))',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -78,7 +78,7 @@ export default function DemoGate({ onUnlock }: Props) {
         {/* Says plainly what this is, so nobody mistakes the numbers for real ones */}
         <div
           style={{
-            background: '#F4F5F7',
+            background: 'var(--ds-tag-bg)',
             borderRadius: '12px',
             padding: '12px 16px',
             fontSize: '13px',
@@ -139,8 +139,8 @@ export default function DemoGate({ onUnlock }: Props) {
                   textAlign: 'right',
                   padding: '12px 16px',
                   borderRadius: '12px',
-                  border: `1.5px solid ${selected ? 'var(--brand-primary-dark)' : '#E2E4E9'}`,
-                  background: selected ? 'var(--brand-active-bg, #FFF0EF)' : 'white',
+                  border: `1.5px solid ${selected ? 'var(--brand-primary-dark)' : 'var(--ds-border)'}`,
+                  background: selected ? 'var(--brand-active-bg, var(--ds-cat-rose-bg))' : 'white',
                   cursor: 'pointer',
                   fontFamily: 'inherit',
                 }}

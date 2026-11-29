@@ -15,10 +15,10 @@ import { notify } from '../lib/dataBus'
 // change her mind. The filter itself lives in useAlerts, not here.
 
 const GROUP_PALETTE = {
-  urgent: { bg: 'var(--ds-tint-error-2)', fg: '#B91C1C' },
-  action: { bg: '#FFEDD5', fg: '#C2410C' },
-  check:  { bg: 'var(--ds-tint-wait-2)', fg: '#92400E' },
-  info:   { bg: 'var(--ds-tag-bg)', fg: '#4B5563' },
+  urgent: { bg: 'var(--ds-tint-error-2)', fg: 'var(--ds-st-error)' },
+  action: { bg: 'var(--ds-tint-wait)', fg: 'var(--ds-st-wait)' },
+  check:  { bg: 'var(--ds-tint-wait-2)', fg: 'var(--ds-st-wait)' },
+  info:   { bg: 'var(--ds-tag-bg)', fg: 'var(--ds-text-2)' },
 } as const
 
 const isOn = (row: AlertSettingRow, disabled: Set<string>) => !row.types.some(t => disabled.has(t))
@@ -111,7 +111,7 @@ export default function AlertSettingsPanel() {
         const onCount = g.rows.filter(r => r.types.every(t => ALWAYS_SHOWN_ALERTS.includes(t)) || isOn(r, disabled)).length
         return (
           <div key={g.bucket} className="bg-white border overflow-hidden" style={{ borderColor: 'var(--ds-border)', borderRadius: '18px' }}>
-            <div className="flex items-center gap-2.5 flex-wrap" style={{ padding: '12px 18px', borderBottom: '1px solid var(--ds-border)', background: '#FCFCFD' }}>
+            <div className="flex items-center gap-2.5 flex-wrap" style={{ padding: '12px 18px', borderBottom: '1px solid var(--ds-border)', background: 'var(--ds-th-bg)' }}>
               <span className="font-bold" style={{ fontSize: '13px', padding: '3px 10px', borderRadius: '8px', background: pal.bg, color: pal.fg }}>{g.title}</span>
               <span style={{ fontSize: '13px', color: 'var(--ds-text-2)' }}>{g.sub}</span>
               <span style={{ marginInlineStart: 'auto', fontSize: '12.5px', color: 'var(--ds-text-2)' }}>{onCount} מתוך {g.rows.length} פעילות</span>
@@ -137,7 +137,7 @@ export default function AlertSettingsPanel() {
                     aria-label={`${row.label} — ${on ? 'פעילה' : 'כבויה'}`}
                     onClick={() => toggle(row)}
                     className="relative flex-shrink-0 rounded-full transition-all duration-200"
-                    style={{ width: '48px', height: '26px', border: 'none', padding: 0, cursor: 'pointer', background: on ? 'var(--brand-primary)' : '#D1D5DB' }}
+                    style={{ width: '48px', height: '26px', border: 'none', padding: 0, cursor: 'pointer', background: on ? 'var(--brand-primary)' : 'var(--ds-border)' }}
                   >
                     <span
                       className="absolute rounded-full bg-white shadow transition-all duration-200"

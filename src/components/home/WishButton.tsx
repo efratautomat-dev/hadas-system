@@ -30,9 +30,9 @@ export default function WishButton({ page, pageLabel, compact }: { page: string;
         onClick={() => { setOpen(true); setSaved(false) }}
         title="הייתי רוצה שיהיה אחרת"
         className="flex items-center gap-1.5 rounded-full text-[12.5px] font-semibold transition-colors flex-shrink-0"
-        style={{ border: '1px dashed #D9D8DE', color: '#6B6E73', padding: compact ? '0' : '6px 13px', width: compact ? 36 : undefined, height: compact ? 36 : undefined, justifyContent: 'center' }}
+        style={{ border: '1px dashed var(--ds-border)', color: 'var(--ds-th-text)', padding: compact ? '0' : '6px 13px', width: compact ? 36 : undefined, height: compact ? 36 : undefined, justifyContent: 'center' }}
         onMouseEnter={e => { e.currentTarget.style.borderColor = 'var(--brand-primary)'; e.currentTarget.style.color = 'var(--brand-primary)' }}
-        onMouseLeave={e => { e.currentTarget.style.borderColor = '#D9D8DE'; e.currentTarget.style.color = '#6B6E73' }}
+        onMouseLeave={e => { e.currentTarget.style.borderColor = 'var(--ds-border)'; e.currentTarget.style.color = 'var(--ds-th-text)' }}
       >
         <PencilLine className="w-4 h-4" />
         {!compact && 'הייתי רוצה שיהיה אחרת'}
@@ -43,7 +43,7 @@ export default function WishButton({ page, pageLabel, compact }: { page: string;
           onClick={() => setOpen(false)}>
           <div dir="rtl" className="bg-white rounded-2xl w-full max-w-md shadow-xl flex flex-col" style={{ maxHeight: '85vh' }}
             onClick={e => e.stopPropagation()}>
-            <div className="flex items-center gap-2 px-5 pt-4 pb-3" style={{ borderBottom: '1px solid #F1F1F4' }}>
+            <div className="flex items-center gap-2 px-5 pt-4 pb-3" style={{ borderBottom: '1px solid var(--ds-row-line)' }}>
               <h2 className="text-base font-extrabold">הייתי רוצה שיהיה אחרת</h2>
               <button type="button" onClick={() => setOpen(false)} className="mr-auto text-gray-400 hover:text-gray-600" aria-label="סגירה">
                 <X className="w-5 h-5" />
@@ -58,7 +58,7 @@ export default function WishButton({ page, pageLabel, compact }: { page: string;
                 autoFocus value={draft} onChange={e => { setDraft(e.target.value); setSaved(false) }}
                 rows={4} placeholder="מה היית רוצה שיעבוד אחרת?"
                 className="w-full text-sm rounded-xl px-3 py-2 outline-none resize-none"
-                style={{ border: '1px solid #E4E5EA' }}
+                style={{ border: '1px solid var(--ds-border)' }}
               />
               <div className="flex items-center gap-3">
                 <button type="button" onClick={() => void save()} disabled={!draft.trim()}
@@ -71,11 +71,11 @@ export default function WishButton({ page, pageLabel, compact }: { page: string;
             </div>
 
             {wishes.length > 0 && (
-              <div className="overflow-y-auto px-5 pb-4" style={{ borderTop: '1px solid #F1F1F4' }}>
+              <div className="overflow-y-auto px-5 pb-4" style={{ borderTop: '1px solid var(--ds-row-line)' }}>
                 <p className="text-[11px] font-extrabold text-gray-400 pt-3 pb-1.5">מה כבר ביקשת · {wishes.length}</p>
                 {wishes.map(w => (
-                  <div key={w.id} className="py-2" style={{ borderTop: '1px solid #F7F7F9' }}>
-                    <p className="text-[13px]" style={{ color: '#3F4147' }}>{w.body}</p>
+                  <div key={w.id} className="py-2" style={{ borderTop: '1px solid var(--ds-th-bg)' }}>
+                    <p className="text-[13px]" style={{ color: 'var(--ds-tag-text)' }}>{w.body}</p>
                     <p className="text-[11px] text-gray-400 mt-0.5">{w.pageLabel || w.page} · {shortDate(w.createdAt)}</p>
                   </div>
                 ))}

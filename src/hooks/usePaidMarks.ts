@@ -9,7 +9,7 @@ import type { Invoice } from '../data/mockData'
 // The data behind "שולם" (05.11 §12) — see components/shared/PaidMark.tsx.
 // Call once per screen and hand it to every PaidCell, never once per row.
 
-export const PRE_TRACKING_BG = '#5B21B6'
+export const PRE_TRACKING_BG = 'var(--ds-cat-violet)'
 
 /** A payment as a person names it — method, date, amount — never its row id
  *  (`pay_p1` means nothing to anyone; 06.11). Falls back to the reference the

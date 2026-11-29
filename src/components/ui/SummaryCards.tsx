@@ -63,7 +63,7 @@ export function SummaryCards({ items, className = '' }: { items: SummaryItem[]; 
             onKeyDown={clickable ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick?.() } } : undefined}
             className="bg-white flex items-center justify-between transition-all"
             style={{
-              border: `1px solid ${active ? 'var(--brand-primary)' : '#EEEEF2'}`,
+              border: `1px solid ${active ? 'var(--brand-primary)' : 'var(--ds-border)'}`,
               boxShadow: active
                 ? '0 0 0 1px var(--brand-primary), 0 1px 2px rgba(16,17,21,.04), 0 4px 16px rgba(16,17,21,.05)'
                 : '0 1px 2px rgba(16,17,21,.04), 0 4px 16px rgba(16,17,21,.05)',

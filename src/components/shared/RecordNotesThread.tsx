@@ -69,7 +69,7 @@ export function RecordNotesThread(props: {
               onChange={e => setDraft(e.target.value)}
               rows={2}
               className="block w-full mt-1 rounded-lg border px-3 py-2 text-sm font-normal"
-              style={{ borderColor: '#D6D6DC', color: 'var(--ds-text)' }}
+              style={{ borderColor: 'var(--ds-border)', color: 'var(--ds-text)' }}
             />
           </label>
           <div className="flex items-center gap-3">

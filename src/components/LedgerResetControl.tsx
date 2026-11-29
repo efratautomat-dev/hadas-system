@@ -92,13 +92,13 @@ export function LedgerResetControl({
   return (
     <div
       style={{
-        border: '1px solid var(--brand-primary)', background: '#FFF8F9',
+        border: '1px solid var(--brand-primary)', background: 'var(--ds-th-bg)',
         padding: '12px 14px', borderRadius: 'var(--ui-radius, 2px)',
         minWidth: '280px', maxWidth: '420px',
       }}
     >
       <div className="flex items-center justify-between" style={{ marginBottom: '8px' }}>
-        <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#1D1E22' }}>
+        <span style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--ds-text)' }}>
           {stage === 'ask' ? 'לאפס את הכרטסת?' : 'מה הסיבה לאיפוס?'}
         </span>
         <button

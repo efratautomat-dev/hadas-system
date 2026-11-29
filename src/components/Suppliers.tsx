@@ -54,21 +54,21 @@ const CATEGORIES = [
 
 const categoryColors: Record<string, { bg: string; color: string }> = {
   'ספקים ביגוד':       { bg: 'var(--ds-tint-open)', color: 'var(--ds-st-open)' },
-  'ספקים כיסויי ראש':  { bg: '#FDF4FF', color: '#9333EA' },
-  'ספקים בגדי ים':     { bg: '#F0FDFA', color: '#0F766E' },
+  'ספקים כיסויי ראש':  { bg: 'var(--ds-cat-violet-bg)', color: 'var(--ds-cat-violet)' },
+  'ספקים בגדי ים':     { bg: 'var(--ds-cat-teal-bg)', color: 'var(--ds-cat-teal)' },
   'ספקים שונות':       { bg: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)' },
-  'הוצאות ניהול':      { bg: '#FFF7ED', color: 'var(--ds-st-wait)' },
+  'הוצאות ניהול':      { bg: 'var(--ds-cat-orange-bg)', color: 'var(--ds-st-wait)' },
   'הוצאות משרד':       { bg: 'var(--ds-tint-wait-2)', color: 'var(--ds-st-wait)' },
-  'תשלומי מס הכנסה':   { bg: '#FFF1F2', color: '#BE123C' },
+  'תשלומי מס הכנסה':   { bg: 'var(--ds-cat-rose-bg)', color: 'var(--ds-cat-rose)' },
   'משכורות':           { bg: 'var(--ds-tint-done)', color: 'var(--ds-st-done)' },
   'שונות':             { bg: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)' },
   // legacy mock categories
   'מוצרי חלב':         { bg: 'var(--ds-tint-open)', color: 'var(--ds-st-open)' },
   'משקאות':            { bg: 'var(--ds-tint-done)', color: 'var(--ds-st-done)' },
-  'מזון יבש':          { bg: '#FFF7ED', color: 'var(--ds-st-wait)' },
-  'ממתקים':            { bg: '#FDF4FF', color: '#9333EA' },
+  'מזון יבש':          { bg: 'var(--ds-cat-orange-bg)', color: 'var(--ds-st-wait)' },
+  'ממתקים':            { bg: 'var(--ds-cat-violet-bg)', color: 'var(--ds-cat-violet)' },
   'שתייה חמה':         { bg: 'var(--ds-tint-wait-2)', color: 'var(--ds-st-wait)' },
-  'מאפים':             { bg: '#FFF1F2', color: '#BE123C' },
+  'מאפים':             { bg: 'var(--ds-cat-rose-bg)', color: 'var(--ds-cat-rose)' },
 }
 
 function formatILS(n: number | null | undefined) {
@@ -109,7 +109,7 @@ function PartialPill() {
   return (
     <span
       className="inline-flex items-center gap-1.5 rounded-full font-semibold whitespace-nowrap"
-      style={{ fontSize: '12px', padding: '4px 11px', background: '#FBF3F5', color: 'var(--brand-primary)' }}
+      style={{ fontSize: '12px', padding: '4px 11px', background: 'var(--ds-tint-error)', color: 'var(--brand-primary)' }}
       title="החזר חלקי — חשבוניות חדשות מתויקות בתיקיית החזר חלקי"
     >
       החזר חלקי
@@ -344,7 +344,7 @@ function SupplierFormPage({ children, onCancel }: { children: React.ReactNode; o
         className="flex items-center gap-1.5 font-semibold transition-colors mb-5"
         style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ds-text-2)', fontSize: '14px', padding: 0 }}
         onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.color = 'var(--brand-primary)')}
-        onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.color = '#6B7280')}
+        onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.color = 'var(--ds-th-text)')}
       >
         <ChevronRight className="w-4 h-4" />
         חזרה לרשימת הספקים
@@ -748,8 +748,8 @@ export default function Suppliers({
                     onKeyDown={(e) => { if (e.key === 'Enter') openDetail(sup.id) }}
                     className="bg-white flex flex-col transition-all"
                     style={{ border: '1px solid var(--ds-border)', borderRadius: '16px', boxShadow: '0 1px 2px rgba(16,17,21,.04), 0 4px 16px rgba(16,17,21,.05)', position: 'relative', overflow: 'hidden', cursor: 'pointer' }}
-                    onMouseEnter={(e) => { const el = e.currentTarget as HTMLElement; el.style.boxShadow = '0 2px 6px rgba(16,17,21,.06), 0 12px 28px rgba(16,17,21,.10)'; el.style.borderColor = '#E4E5EA' }}
-                    onMouseLeave={(e) => { const el = e.currentTarget as HTMLElement; el.style.boxShadow = '0 1px 2px rgba(16,17,21,.04), 0 4px 16px rgba(16,17,21,.05)'; el.style.borderColor = '#EEEEF2' }}
+                    onMouseEnter={(e) => { const el = e.currentTarget as HTMLElement; el.style.boxShadow = '0 2px 6px rgba(16,17,21,.06), 0 12px 28px rgba(16,17,21,.10)'; el.style.borderColor = 'var(--ds-border)' }}
+                    onMouseLeave={(e) => { const el = e.currentTarget as HTMLElement; el.style.boxShadow = '0 1px 2px rgba(16,17,21,.04), 0 4px 16px rgba(16,17,21,.05)'; el.style.borderColor = 'var(--ds-border)' }}
                   >
                     {/* Accent strip on the RTL right edge — subtle BRAND accent (not status) */}
                     <span aria-hidden style={{ position: 'absolute', top: 0, right: 0, bottom: 0, width: '4px', background: 'var(--brand-primary)' }} />
@@ -786,7 +786,7 @@ export default function Suppliers({
                         {act && <ActivityLine act={act} supplierId={sup.id} />}
                       </div>
                       {/* current balance, stamped with today's date */}
-                      <div style={{ background: '#F7F7FA', borderRadius: '14px', padding: '14px 16px' }}>
+                      <div style={{ background: 'var(--ds-bg)', borderRadius: '14px', padding: '14px 16px' }}>
                         <div className="flex items-center justify-between">
                           <span style={{ fontSize: '11px', color: 'var(--ds-muted)' }}>נכון ל־{today}</span>
                           <span style={{ fontSize: '12px', color: 'var(--ds-muted)', fontWeight: 500 }}>יתרה עדכנית</span>
@@ -802,7 +802,7 @@ export default function Suppliers({
                         onClick={(e) => { e.stopPropagation(); openDetail(sup.id) }}
                         className="flex-1 flex items-center justify-center gap-1.5 rounded-xl font-semibold transition-all"
                         style={{ minHeight: '38px', fontSize: '13px', background: 'var(--brand-active-bg)', color: 'var(--brand-primary)' }}
-                        onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#FAE6E9')}
+                        onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-tint-error-2)')}
                         onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--brand-active-bg)')}
                       >
                         פרטים
@@ -812,8 +812,8 @@ export default function Suppliers({
                         onClick={(e) => { e.stopPropagation(); startEdit(sup) }}
                         className="flex items-center justify-center rounded-xl transition-all"
                         title="עריכה"
-                        style={{ minHeight: '38px', width: '44px', background: 'white', border: '1px solid #E7E8EC', color: 'var(--brand-primary)' }}
-                        onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#F7F7FA')}
+                        style={{ minHeight: '38px', width: '44px', background: 'white', border: '1px solid var(--ds-border)', color: 'var(--brand-primary)' }}
+                        onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-bg)')}
                         onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'white')}
                       >
                         <Pencil className="w-4 h-4" />
@@ -831,9 +831,9 @@ export default function Suppliers({
               <div className="bg-white overflow-x-auto" style={{ border: '1px solid var(--ds-border)', borderRadius: '16px', boxShadow: '0 1px 2px rgba(16,17,21,.04), 0 4px 16px rgba(16,17,21,.05)' }}>
                 <div style={{ minWidth: '640px' }}>
                   {/* header */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '2fr 1.3fr 1.1fr 1fr 92px', gap: '12px', padding: '13px 20px', borderBottom: '1px solid var(--ds-border)', background: '#FAFAFC' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '2fr 1.3fr 1.1fr 1fr 92px', gap: '12px', padding: '13px 20px', borderBottom: '1px solid var(--ds-border)', background: 'var(--ds-th-bg)' }}>
                     {['ספק', 'קטגוריה', `יתרה · ${today}`, 'סטטוס', ''].map((h, i) => (
-                      <span key={i} className="text-right" style={{ fontSize: '12px', fontWeight: 700, color: '#8A8D94', letterSpacing: '0.01em' }}>{h}</span>
+                      <span key={i} className="text-right" style={{ fontSize: '12px', fontWeight: 700, color: 'var(--ds-muted)', letterSpacing: '0.01em' }}>{h}</span>
                     ))}
                   </div>
                   {/* rows */}
@@ -850,7 +850,7 @@ export default function Suppliers({
                         onKeyDown={(e) => { if (e.key === 'Enter') openDetail(sup.id) }}
                         className="items-center transition-colors"
                         style={{ display: 'grid', gridTemplateColumns: '2fr 1.3fr 1.1fr 1fr 92px', gap: '12px', padding: '12px 20px', borderTop: idx === 0 ? 'none' : '1px solid var(--ds-row-line)', cursor: 'pointer' }}
-                        onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#FAFAFC')}
+                        onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-th-bg)')}
                         onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'transparent')}
                       >
                         <div className="min-w-0 text-right">
@@ -878,7 +878,7 @@ export default function Suppliers({
                             title="פרטים"
                             className="flex items-center justify-center rounded-lg transition-colors"
                             style={{ width: '34px', height: '34px', background: 'var(--brand-active-bg)', color: 'var(--brand-primary)' }}
-                            onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#FAE6E9')}
+                            onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-tint-error-2)')}
                             onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--brand-active-bg)')}
                           >
                             <ChevronLeft className="w-4 h-4" />
@@ -887,8 +887,8 @@ export default function Suppliers({
                             onClick={(e) => { e.stopPropagation(); startEdit(sup) }}
                             title="עריכה"
                             className="flex items-center justify-center rounded-lg transition-colors"
-                            style={{ width: '34px', height: '34px', background: 'white', border: '1px solid #E7E8EC', color: 'var(--brand-primary)' }}
-                            onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#F7F7FA')}
+                            style={{ width: '34px', height: '34px', background: 'white', border: '1px solid var(--ds-border)', color: 'var(--brand-primary)' }}
+                            onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-bg)')}
                             onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'white')}
                           >
                             <Pencil className="w-3.5 h-3.5" />
@@ -1154,12 +1154,12 @@ function MergeSuppliersModal({
     return (
       <div className="rounded-xl text-right" style={{
         padding: '12px 14px',
-        border: `1.5px solid ${on ? '#16A34A' : '#DC2626'}`,
+        border: `1.5px solid ${on ? 'var(--ds-st-done-dot)' : 'var(--ds-st-error-dot)'}`,
         background: on ? 'var(--ds-tint-done)' : 'var(--ds-tint-error)',
       }}>
         <span className="inline-block rounded-md font-bold mb-1.5" style={{
           fontSize: '11px', padding: '2px 8px',
-          background: on ? '#16A34A' : '#DC2626', color: 'white',
+          background: on ? 'var(--ds-st-done-dot)' : 'var(--ds-st-error-dot)', color: 'white',
         }}>{on ? 'נשמר' : 'יימחק'}</span>
         <p className="font-bold text-gray-800" style={{ fontSize: '14px' }}>{sup?.name ?? '—'}</p>
         <p className="text-gray-500 mt-0.5" style={{ fontSize: '12px' }}>
@@ -1178,8 +1178,8 @@ function MergeSuppliersModal({
       <div className="bg-white rounded-2xl shadow-2xl w-full" style={{ maxWidth: '480px', direction: 'rtl' }}>
         {/* Header */}
         <div className="flex items-center gap-2 border-b" style={{ padding: '16px 20px', borderColor: 'var(--ds-border)' }}>
-          <div className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ background: '#EEF2FF' }}>
-            <GitMerge className="w-5 h-5" style={{ color: '#4F46E5' }} />
+          <div className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ background: 'var(--ds-cat-indigo-bg)' }}>
+            <GitMerge className="w-5 h-5" style={{ color: 'var(--ds-cat-indigo)' }} />
           </div>
           <h3 className="font-bold text-gray-800" style={{ fontSize: '16px' }}>מיזוג ספקים</h3>
           <button

@@ -47,7 +47,7 @@ function Fact({ children }: { children: React.ReactNode }) {
   return (
     <span
       className="text-xs font-bold rounded-full px-2.5 py-0.5"
-      style={{ background: 'white', border: `1px solid ${HAIRLINE}`, color: '#4B5563', fontVariantNumeric: 'tabular-nums' }}
+      style={{ background: 'white', border: `1px solid ${HAIRLINE}`, color: 'var(--ds-text-2)', fontVariantNumeric: 'tabular-nums' }}
     >
       {children}
     </span>
@@ -57,11 +57,11 @@ function Fact({ children }: { children: React.ReactNode }) {
 type Tone = 'ok' | 'bad' | 'warn' | 'run' | 'none'
 
 const TONE: Record<Tone, { bg: string; border: string; chip: string; chipFg: string; title: string; body: string }> = {
-  ok:   { bg: '#F4FCF6', border: '#CBEBD4', chip: STATUS.green.bg,  chipFg: STATUS.green.fg,  title: STATUS.green.fg,  body: '#4B7A5A' },
-  bad:  { bg: '#FFF6F6', border: '#F6CDCD', chip: STATUS.red.bg,    chipFg: STATUS.red.fg,    title: STATUS.red.fg,    body: '#9B5555' },
-  warn: { bg: '#FFFDF2', border: '#EFE3B4', chip: STATUS.yellow.bg, chipFg: STATUS.yellow.fg, title: STATUS.yellow.fg, body: '#8A7530' },
-  run:  { bg: '#F5F9FF', border: '#C9DCF6', chip: STATUS.blue.bg,   chipFg: STATUS.blue.fg,   title: STATUS.blue.fg,   body: '#4A6590' },
-  none: { bg: 'var(--ds-th-bg)', border: HAIRLINE,  chip: STATUS.gray.bg,   chipFg: STATUS.gray.fg,   title: '#4B5563',        body: '#6B7280' },
+  ok:   { bg: 'var(--ds-cat-teal-bg)', border: 'var(--ds-tint-done-2)', chip: STATUS.green.bg,  chipFg: STATUS.green.fg,  title: STATUS.green.fg,  body: 'var(--ds-st-done)' },
+  bad:  { bg: 'var(--ds-tint-error)', border: 'var(--ds-cat-rose-line)', chip: STATUS.red.bg,    chipFg: STATUS.red.fg,    title: STATUS.red.fg,    body: 'var(--ds-st-error)' },
+  warn: { bg: 'var(--ds-tint-wait)', border: 'var(--ds-tint-wait-2)', chip: STATUS.yellow.bg, chipFg: STATUS.yellow.fg, title: STATUS.yellow.fg, body: 'var(--ds-st-wait)' },
+  run:  { bg: 'var(--ds-tint-open)', border: 'var(--ds-tint-open-line)', chip: STATUS.blue.bg,   chipFg: STATUS.blue.fg,   title: STATUS.blue.fg,   body: 'var(--ds-st-open)' },
+  none: { bg: 'var(--ds-th-bg)', border: HAIRLINE,  chip: STATUS.gray.bg,   chipFg: STATUS.gray.fg,   title: 'var(--ds-text-2)',        body: 'var(--ds-th-text)' },
 }
 
 function StatusCard({
@@ -110,7 +110,7 @@ function DriveLink({ url, label }: { url: string; label: string }) {
 
 function HistoryRow({ run }: { run: BackupRun }) {
   const pill = run.status === 'ok'
-    ? (run.quarter_anchor ? { bg: '#EDE9FE', fg: '#5B21B6', text: `עוגן · ${run.quarter_anchor}` }
+    ? (run.quarter_anchor ? { bg: 'var(--ds-cat-indigo-bg)', fg: 'var(--ds-cat-violet)', text: `עוגן · ${run.quarter_anchor}` }
                           : { bg: STATUS.green.bg, fg: STATUS.green.fg, text: 'הצליח' })
     : run.status === 'failed'
       ? { bg: STATUS.red.bg,  fg: STATUS.red.fg,  text: 'נכשל' }
@@ -119,7 +119,7 @@ function HistoryRow({ run }: { run: BackupRun }) {
   return (
     <div
       className="grid gap-3 items-center py-2.5 text-[13px]"
-      style={{ gridTemplateColumns: '1fr auto auto', borderBottom: '1px solid #F2F3F5' }}
+      style={{ gridTemplateColumns: '1fr auto auto', borderBottom: '1px solid var(--ds-tag-bg)' }}
     >
       <span style={{ color: 'var(--ds-text-2)', fontVariantNumeric: 'tabular-nums', minWidth: 0 }}>
         {new Date(run.started_at).toLocaleDateString('he-IL')}
@@ -307,7 +307,7 @@ export default function BackupPanel() {
         {latest?.status === 'ok' && !!latest.summary?.warnings?.length && (
           <div
             className="mt-2.5 rounded-2xl text-[13px]"
-            style={{ background: '#FFFDF2', border: '1px solid #EFE3B4', padding: '14px 18px', color: '#8A7530' }}
+            style={{ background: 'var(--ds-tint-wait)', border: '1px solid var(--ds-tint-wait-2)', padding: '14px 18px', color: 'var(--ds-st-wait)' }}
           >
             {latest.summary.warnings.map((w, i) => <div key={i}>• {w}</div>)}
           </div>
@@ -334,7 +334,7 @@ export default function BackupPanel() {
           </div>
         )}
 
-        <p className="mt-4 pt-3.5 text-xs leading-relaxed" style={{ borderTop: '1px solid #F2F3F5', color: 'var(--ds-muted)' }}>
+        <p className="mt-4 pt-3.5 text-xs leading-relaxed" style={{ borderTop: '1px solid var(--ds-tag-bg)', color: 'var(--ds-muted)' }}>
           <b style={{ color: 'var(--ds-text-2)' }}>מה נשמר:</b> ספקים, חשבוניות, תשלומים, חזרות,
           תעודות משלוח, הזמנות, כרטסות, הערות, התראות והגדרות.
           <br />
@@ -374,9 +374,9 @@ export default function BackupPanel() {
         {confirmYear !== null && (
           <div
             className="rounded-2xl"
-            style={{ background: '#FFF6F6', border: '1px solid #F6CDCD', padding: '16px 18px' }}
+            style={{ background: 'var(--ds-tint-error)', border: '1px solid var(--ds-cat-rose-line)', padding: '16px 18px' }}
           >
-            <p className="text-[13.5px] leading-relaxed mb-3" style={{ color: '#9B5555' }}>
+            <p className="text-[13.5px] leading-relaxed mb-3" style={{ color: 'var(--ds-st-error)' }}>
               <b style={{ color: STATUS.red.fg }}>למחוק את תיקיות החודשים של {confirmYear}?</b>
               <br />
               תיקיות הרבעונים של {confirmYear} נשמרות.
@@ -401,7 +401,7 @@ export default function BackupPanel() {
         )}
 
         {cleanups.length > 0 && (
-          <p className="text-xs mt-4 pt-3" style={{ borderTop: '1px solid #F2F3F5', color: 'var(--ds-muted)' }}>
+          <p className="text-xs mt-4 pt-3" style={{ borderTop: '1px solid var(--ds-tag-bg)', color: 'var(--ds-muted)' }}>
             ניקוי אחרון: {fmtDateTime(cleanups[0].started_at)}
             {cleanups[0].status !== 'ok' && ' — נכשל'}
           </p>

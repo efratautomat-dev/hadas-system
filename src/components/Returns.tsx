@@ -12,7 +12,7 @@ import { SearchableSelect } from './SearchableSelect'
 import SectionHeader from './SectionHeader'
 import { Button } from './ui/Button'
 import { SummaryCards } from './ui/SummaryCards'
-import { tableWrap, tableHeadRow, tableHeadCell, tableRow, TABLE_HOVER } from './ui/tableStyles'
+import { tableHeadRow, tableHeadCell, tableRow, TABLE_HOVER, tableInSurface, listSurface } from './ui/tableStyles'
 import { isoToDisplay } from '../lib/dates'
 import { useNotesTarget } from '../lib/notesTargetContext'
 import { DateField } from './ui/form'
@@ -135,7 +135,7 @@ const inputBase: React.CSSProperties = {
   borderRadius: '12px',
   border: '2px solid var(--ds-border)',
   fontSize: '14px',
-  color: '#1A1D23',
+  color: 'var(--ds-text)',
   background: 'white',
   outline: 'none',
   direction: 'rtl',
@@ -175,8 +175,8 @@ export function FormModal({ form, setForm, isEdit, onSave, onClose, suppliers, i
   // Tracking-only: no amount input; the matching credit note sets the amount later.
   const canSave = !!form.supplierId && !!form.reason.trim() && !!form.dateIso
 
-  const focus = (e: React.FocusEvent<HTMLElement>) => ((e.target as HTMLElement & { style: CSSStyleDeclaration }).style.borderColor = '#7C3AED')
-  const blur  = (e: React.FocusEvent<HTMLElement>) => ((e.target as HTMLElement & { style: CSSStyleDeclaration }).style.borderColor = '#E2E4E9')
+  const focus = (e: React.FocusEvent<HTMLElement>) => ((e.target as HTMLElement & { style: CSSStyleDeclaration }).style.borderColor = 'var(--ds-cat-violet)')
+  const blur  = (e: React.FocusEvent<HTMLElement>) => ((e.target as HTMLElement & { style: CSSStyleDeclaration }).style.borderColor = 'var(--ds-border)')
 
   return (
     <div
@@ -301,7 +301,7 @@ export function FormModal({ form, setForm, isEdit, onSave, onClose, suppliers, i
           {/* Tracking-only notice */}
           <div
             className="flex items-center gap-2 px-4 py-3 rounded-xl text-sm font-medium"
-            style={{ background: '#F5F3FF', color: '#5B21B6', border: '1px solid #DDD6FE' }}
+            style={{ background: 'var(--ds-cat-violet-bg)', color: 'var(--ds-cat-violet)', border: '1px solid var(--ds-cat-violet-line)' }}
           >
             <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
             החזרה היא רישום מעקב בלבד — הסכום ייקבע כשתגיע חשבונית זיכוי תואמת.
@@ -581,8 +581,12 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
         { label: RETURN_STATE_LABEL.rejected, value: countRejected, Icon: X, tone: 'neutral' },
       ]} />
 
+      {/* v2 (29.11.2026): the view tabs and everything under them in ONE white
+          surface. The tabs are the v2 underline tabs (same two, same labels); the
+          filter card inside loses its own frame (.ds-flatten). */}
+      <div style={listSurface} className="ds-flatten">
       {/* View tabs — (b) manual entries · (a) arrived credit notes */}
-      <div className="inline-flex items-center gap-1 rounded-xl p-1" style={{ background: 'var(--ds-tag-bg)' }}>
+      <div className="flex items-end gap-1" style={{ padding: '4px 20px 0', borderBottom: '1px solid var(--ds-border)' }}>
         {([
           { key: 'manual' as const,  label: `יצירה ידנית · ${manualReturns.length}` },
           { key: 'arrived' as const, label: `מסמכים שהגיעו · ${arrivedReturns.length}` },
@@ -590,13 +594,13 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
           <button
             key={key}
             onClick={() => setView(key)}
-            className="rounded-lg transition-all"
+            className="transition-all"
             style={{
-              minHeight: '36px', padding: '0 16px', fontSize: '14px', border: 'none',
-              fontWeight: view === key ? 700 : 500,
-              background: view === key ? 'var(--brand-active-bg)' : 'transparent',
-              color:      view === key ? 'var(--brand-primary)' : 'var(--ds-text-2)',
-              boxShadow:  view === key ? '0 1px 2px rgba(16,17,21,.08)' : 'none',
+              minHeight: '44px', padding: '0 14px', fontSize: '14px', border: 'none',
+              fontWeight: view === key ? 700 : 500, background: 'transparent', cursor: 'pointer', fontFamily: 'inherit',
+              color:      view === key ? 'var(--ds-action)' : 'var(--ds-text-2)',
+              borderBottom: `2px solid ${view === key ? 'var(--ds-action)' : 'transparent'}`,
+              marginBottom: '-1px',
             }}
           >
             {label}
@@ -632,12 +636,12 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
 
       {view === 'manual' && (
       <>
-      <div className="flex gap-1.5 flex-wrap">
+      <div className="flex gap-1.5 flex-wrap" style={{ padding: '14px 20px 0' }}>
           {([['all', 'הכול'], ['awaiting', RETURN_STATE_LABEL.awaiting], ['credited', RETURN_STATE_LABEL.credited], ['rejected', RETURN_STATE_LABEL.rejected]] as const).map(([k, l]) => (
             <button key={k} type="button" onClick={() => setFilterStatus(k)}
               className="text-sm rounded-full px-4"
               style={filterStatus === k
-                ? { background: 'var(--brand-primary)', color: 'white', border: '1px solid var(--brand-primary)', minHeight: 44 }
+                ? { background: 'var(--ds-action)', color: 'white', border: '1px solid var(--ds-action)', minHeight: 44 }
                 : { background: 'white', color: 'var(--ds-text)', border: '1px solid var(--ds-border)', minHeight: 44 }}>
               {l} · {k === 'all' ? manualReturns.length : countOf(k)}
             </button>
@@ -682,7 +686,7 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
             <select
               value={filterEmployee}
               onChange={(e) => setFilterEmployee(e.target.value)}
-              style={{ width: '100%', height: '40px', padding: '0 12px', borderRadius: '10px', border: '1px solid var(--ds-border)', fontSize: '14px', background: 'white', direction: 'rtl', color: '#1A1D23', cursor: 'pointer', outline: 'none' }}
+              style={{ width: '100%', height: '40px', padding: '0 12px', borderRadius: '10px', border: '1px solid var(--ds-border)', fontSize: '14px', background: 'white', direction: 'rtl', color: 'var(--ds-text)', cursor: 'pointer', outline: 'none' }}
             >
               <option value="all">כל העובדים</option>
               {employees.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
@@ -695,7 +699,7 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
                 onClick={() => { setFilterSupplier('all'); setFilterMonth(''); setFilterStatus('all'); setFilterEmployee('all') }}
                 className="flex items-center gap-1.5 px-3 rounded-xl text-sm font-semibold border transition-colors"
                 style={{ borderColor: 'var(--ds-border)', color: 'var(--ds-text-2)', height: '40px' }}
-                onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#F8F9FA')}
+                onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-th-bg)')}
                 onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'white')}
               >
                 <X className="w-3.5 h-3.5" />
@@ -707,7 +711,7 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
       </div>
 
       {/* Table */}
-      <div style={tableWrap}>
+      <div style={tableInSurface}>
         <SectionHeader
           className="px-5 py-4 border-b"
           style={{ borderColor: 'var(--ds-border)' }}
@@ -733,7 +737,7 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
 
           {filtered.length === 0 ? (
             <div className="py-16 text-center">
-              <RotateCcw className="w-10 h-10 mx-auto mb-3" style={{ color: '#E2E4E9' }} />
+              <RotateCcw className="w-10 h-10 mx-auto mb-3" style={{ color: 'var(--ds-border)' }} />
               <p className="text-gray-400 text-sm">לא נמצאו חזרות</p>
             </div>
           ) : (
@@ -748,7 +752,7 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
               >
                 <span className="text-sm text-gray-500">{r.date}</span>
                 <span className="text-sm font-semibold text-gray-800">{r.supplier}</span>
-                <span className="text-sm font-bold" style={{ color: '#7C3AED' }}>{fmtILS(r.amount)}</span>
+                <span className="text-sm font-bold" style={{ color: 'var(--ds-cat-violet)' }}>{fmtILS(r.amount)}</span>
                 <span className="text-sm text-gray-600 truncate" title={r.reason} style={{ paddingLeft: '8px' }}>{r.reason}</span>
                 {r.state === 'credited' && r.supplierCreditNoteNumber ? (
                   <button
@@ -793,7 +797,7 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
                 ) : (
                   <span className="text-xs font-medium" style={{ color: 'var(--ds-muted)' }}>—</span>
                 )}
-                <span className="text-sm font-bold" style={{ color: r.supplierCreditNoteAmount != null ? 'var(--ds-st-done)' : '#D1D5DB' }}>
+                <span className="text-sm font-bold" style={{ color: r.supplierCreditNoteAmount != null ? 'var(--ds-st-done)' : 'var(--ds-border)' }}>
                   {r.supplierCreditNoteAmount != null ? fmtILS(r.supplierCreditNoteAmount) : '—'}
                 </span>
                 <span className="text-xs font-semibold flex flex-col" style={{ color: r.state === 'credited' ? 'var(--ds-st-done)' : r.state === 'rejected' ? 'var(--ds-text-2)' : 'var(--ds-st-open)' }}>
@@ -812,8 +816,8 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
                       className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors"
                       style={{ background: 'var(--ds-active-bg)', color: 'var(--ds-muted)' }}
                       title="עריכה"
-                      onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.color = '#E8645A')}
-                      onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.color = '#9CA3AF')}
+                      onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.color = 'var(--ds-action)')}
+                      onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.color = 'var(--ds-muted)')}
                     >
                       <Pencil className="w-3.5 h-3.5" />
                     </button>
@@ -840,7 +844,7 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
                       style={{ background: 'var(--brand-active-bg)', color: 'var(--ds-muted)' }}
                       title="הורד מסמך"
                       onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.color = 'var(--brand-primary)')}
-                      onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.color = '#9CA3AF')}
+                      onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.color = 'var(--ds-muted)')}
                     >
                       <Download className="w-3.5 h-3.5" />
                     </button>
@@ -856,7 +860,7 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
 
       {/* Arrived documents view — credit notes received by email (source=email) */}
       {view === 'arrived' && (
-        <div style={tableWrap}>
+        <div>
           <SectionHeader
             className="px-5 py-4 border-b"
             style={{ borderColor: 'var(--ds-border)' }}
@@ -878,7 +882,7 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
 
             {arrivedReturns.length === 0 ? (
               <div className="py-16 text-center">
-                <Mail className="w-10 h-10 mx-auto mb-3" style={{ color: '#E2E4E9' }} />
+                <Mail className="w-10 h-10 mx-auto mb-3" style={{ color: 'var(--ds-border)' }} />
                 <p className="text-gray-400 text-sm">לא התקבלו מסמכי זיכוי במייל</p>
               </div>
             ) : (
@@ -897,7 +901,7 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
                   <span className="text-xs font-mono font-semibold" style={{ color: 'var(--ds-st-done)' }}>
                     {r.supplierCreditNoteNumber || '—'}
                   </span>
-                  <span className="text-sm font-bold" style={{ color: '#7C3AED' }}>
+                  <span className="text-sm font-bold" style={{ color: 'var(--ds-cat-violet)' }}>
                     {r.supplierCreditNoteAmount != null ? fmtILS(r.supplierCreditNoteAmount) : (r.amount ? fmtILS(r.amount) : '—')}
                   </span>
                   {/* Read-side of the matching rule; the auto-link WRITE is backend (see helper). */}
@@ -921,6 +925,7 @@ export default function Returns({ initialEditId }: ReturnsProps = {}) {
           </div>
         </div>
       )}
+      </div>
 
       {showForm && (
         <FormModal

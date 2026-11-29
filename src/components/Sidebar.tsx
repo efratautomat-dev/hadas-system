@@ -136,12 +136,12 @@ export default function Sidebar({
             className="p-1.5 rounded-lg transition-all"
             style={{ color: 'var(--ds-muted)' }}
             onMouseEnter={(e) => {
-              (e.currentTarget as HTMLButtonElement).style.background = '#F5F5F8'
-              ;(e.currentTarget as HTMLButtonElement).style.color = '#6B7280'
+              (e.currentTarget as HTMLButtonElement).style.background = 'var(--ds-bg)'
+              ;(e.currentTarget as HTMLButtonElement).style.color = 'var(--ds-th-text)'
             }}
             onMouseLeave={(e) => {
               (e.currentTarget as HTMLButtonElement).style.background = 'transparent'
-              ;(e.currentTarget as HTMLButtonElement).style.color = '#9CA3AF'
+              ;(e.currentTarget as HTMLButtonElement).style.color = 'var(--ds-muted)'
             }}
           >
             <ChevronLeft className="w-4 h-4" />
@@ -226,7 +226,7 @@ export default function Sidebar({
                         // are orange because nothing did — a person is simply
                         // needed. Same shape, different urgency, and using red for
                         // both is how red stops meaning anything.
-                        background: id === 'alerts' ? '#DC2626' : '#C2410C',
+                        background: id === 'alerts' ? 'var(--ds-st-error-dot)' : 'var(--ds-st-wait)',
                         color: 'white',
                         fontSize: '11px',
                         fontWeight: 700,
@@ -253,7 +253,7 @@ export default function Sidebar({
                       minWidth: '16px',
                       height: '16px',
                       borderRadius: '8px',
-                      background: '#DC2626',
+                      background: 'var(--ds-st-error-dot)',
                       color: 'white',
                       fontSize: '10px',
                       fontWeight: 700,
@@ -304,12 +304,12 @@ export default function Sidebar({
             minHeight: isTablet ? '44px' : '40px',
           }}
           onMouseEnter={(e) => {
-            (e.currentTarget as HTMLButtonElement).style.background = '#F5F5F8'
-            ;(e.currentTarget as HTMLButtonElement).style.color = '#6B7280'
+            (e.currentTarget as HTMLButtonElement).style.background = 'var(--ds-bg)'
+            ;(e.currentTarget as HTMLButtonElement).style.color = 'var(--ds-th-text)'
           }}
           onMouseLeave={(e) => {
             (e.currentTarget as HTMLButtonElement).style.background = 'transparent'
-            ;(e.currentTarget as HTMLButtonElement).style.color = '#9CA3AF'
+            ;(e.currentTarget as HTMLButtonElement).style.color = 'var(--ds-muted)'
           }}
         >
           {!collapsed && (

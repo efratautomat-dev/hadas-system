@@ -49,7 +49,7 @@ export default function LineItemsEditor({
   const footer = (
     <>
         {amounts && (
-          <div style={{ borderTop: '1px solid var(--ds-border)', background: '#FAFAFC', padding: '8px 11px' }}>
+          <div style={{ borderTop: '1px solid var(--ds-border)', background: 'var(--ds-th-bg)', padding: '8px 11px' }}>
             {/* All three, and in this order: the column she filled, what the state
                 adds, and what the delivery is actually worth. A single number
                 labelled "total" is the ambiguity this whole change is about. */}
@@ -192,7 +192,7 @@ export default function LineItemsEditor({
           <button
             onClick={() => onChange(lines.filter((_, j) => j !== i))}
             title="מחיקת שורה"
-            style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#C9C7CC' }}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ds-border)' }}
           ><Trash2 className="w-3.5 h-3.5" /></button>
         </div>
       ))}

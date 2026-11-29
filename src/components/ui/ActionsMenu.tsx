@@ -95,10 +95,10 @@ export function ActionsMenu({ items, label = 'פעולות' }: { items: MenuItem
       style={{
         padding: '10px 14px', fontSize: '14px', fontFamily: 'inherit',
         background: 'transparent', border: 'none',
-        color: i.disabled ? '#C9C7CC' : i.danger ? 'var(--ds-st-error)' : '#1D1E22',
+        color: i.disabled ? 'var(--ds-border)' : i.danger ? 'var(--ds-st-error)' : 'var(--ds-text)',
         cursor: i.disabled ? 'default' : 'pointer',
       }}
-      onMouseEnter={e => { if (!i.disabled) (e.currentTarget as HTMLElement).style.background = '#FAFAFC' }}
+      onMouseEnter={e => { if (!i.disabled) (e.currentTarget as HTMLElement).style.background = 'var(--ds-th-bg)' }}
       onMouseLeave={e => { (e.currentTarget as HTMLElement).style.background = 'transparent' }}
     >
       {i.Icon && <i.Icon className="w-4 h-4" style={{ flex: 'none', color: i.danger ? 'var(--ds-st-error)' : 'var(--ds-muted)' }} />}

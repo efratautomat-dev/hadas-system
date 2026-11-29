@@ -27,7 +27,7 @@ const fmt = (n: number | null) =>
 
 const KIND_COLOR: Record<GapKind, { bg: string; fg: string }> = {
   missing: STATUS.red, extra: STATUS.blue, amount: STATUS.orange,
-  dup: { bg: '#EDE9FE', fg: '#5B21B6' }, month: STATUS.gray, credit: { bg: '#CFFAFE', fg: '#155E75' },
+  dup: { bg: 'var(--ds-cat-indigo-bg)', fg: 'var(--ds-cat-violet)' }, month: STATUS.gray, credit: { bg: 'var(--ds-cat-sky-bg)', fg: 'var(--ds-cat-sky)' },
 }
 
 type Mark = 'ok' | 'next'
@@ -202,7 +202,7 @@ export default function VatControlPanel() {
               onDragOver={e => e.preventDefault()}
               onDrop={e => { e.preventDefault(); void onPick(e.dataTransfer.files?.[0]) }}
               className="w-full rounded-2xl flex flex-col items-center gap-1.5 py-7 text-sm text-gray-600"
-              style={{ border: '2px dashed var(--ds-border)', background: '#FAFAFB' }}
+              style={{ border: '2px dashed var(--ds-border)', background: 'var(--ds-th-bg)' }}
             >
               <span className="font-bold" style={{ color: 'var(--brand-primary)' }}>בחרי קובץ אקסל או גררי לכאן</span>
               <span className="text-xs" dir="ltr">.xlsx / .xls / .csv</span>
@@ -236,7 +236,7 @@ export default function VatControlPanel() {
             <button
               type="button" role="switch" aria-checked={auto} aria-label="הפעלת קליטה אוטומטית"
               onClick={() => setAuto(a => !a)}
-              className="relative rounded-full" style={{ width: 48, height: 28, background: auto ? 'var(--brand-primary)' : '#D1D5DB' }}
+              className="relative rounded-full" style={{ width: 48, height: 28, background: auto ? 'var(--brand-primary)' : 'var(--ds-border)' }}
             >
               <span className="absolute rounded-full bg-white shadow" style={{ top: 3, width: 22, height: 22, [auto ? 'left' : 'right']: 3 }} />
             </button>
@@ -300,7 +300,7 @@ export default function VatControlPanel() {
           {([['gaps', 'עם פערים'], ['ok', 'הכל תואם']] as const).map(([k, l]) => (
             <button key={k} type="button" onClick={() => loadSample(k, true)}
               className="rounded-lg px-2.5 py-1.5 font-bold bg-white"
-              style={{ border: `1px solid ${sample === k ? 'var(--brand-primary)' : '#D1D5DB'}`, color: sample === k ? 'var(--brand-primary)' : 'var(--ds-text)' }}>
+              style={{ border: `1px solid ${sample === k ? 'var(--brand-primary)' : 'var(--ds-border)'}`, color: sample === k ? 'var(--brand-primary)' : 'var(--ds-text)' }}>
               {l}
             </button>
           ))}
@@ -311,7 +311,7 @@ export default function VatControlPanel() {
         <div className="rounded-2xl p-5 flex items-center gap-4 flex-wrap" style={{ background: 'var(--ds-tint-done)', border: '1px solid var(--ds-tint-done-line)' }}>
           <CheckCircle2 className="w-9 h-9" style={{ color: STATUS.green.fg }} />
           <div className="flex-1" style={{ minWidth: 220 }}>
-            <div className="text-lg font-extrabold" style={{ color: '#14532D' }}>הכל תואם — {monthLabel(result.period)}</div>
+            <div className="text-lg font-extrabold" style={{ color: 'var(--ds-st-done)' }}>הכל תואם — {monthLabel(result.period)}</div>
             <div className="text-sm" style={{ color: STATUS.green.fg }}>
               {result.ourDocs} מסמכים בדרייב, {result.cpaRows} בקובץ הרו״ח. מע״מ תשומות: {fmt(vatOurs)} ₪ אצלנו, {fmt(vatCpa)} ₪ אצל הרו״ח.
             </div>
@@ -320,13 +320,13 @@ export default function VatControlPanel() {
         </div>
       ) : (
         <div className="space-y-4">
-          <div className="rounded-2xl p-5 flex items-center gap-4 flex-wrap" style={{ background: '#FFF7ED', border: '1px solid #FED7AA' }}>
+          <div className="rounded-2xl p-5 flex items-center gap-4 flex-wrap" style={{ background: 'var(--ds-cat-orange-bg)', border: '1px solid var(--ds-cat-orange-line)' }}>
             <AlertTriangle className="w-9 h-9" style={{ color: STATUS.orange.fg }} />
             <div className="flex-1" style={{ minWidth: 220 }}>
-              <div className="text-lg font-extrabold" style={{ color: '#7C2D12' }}>
+              <div className="text-lg font-extrabold" style={{ color: 'var(--ds-cat-orange)' }}>
                 לא תואם — {bad.length} ספקים עם פערים, {openCount} פערים פתוחים
               </div>
-              <div className="text-sm" style={{ color: '#9A3412' }}>
+              <div className="text-sm" style={{ color: 'var(--ds-cat-orange)' }}>
                 הפרש במע״מ תשומות: {fmt(Math.round((vatOurs - vatCpa) * 100) / 100)} ₪{auto ? ' · נשלחה התראה במייל' : ''}
               </div>
             </div>
@@ -372,7 +372,7 @@ export default function VatControlPanel() {
             <tbody>
               {shown.map(r => (
                 <tr key={r.key} onClick={() => setOpenSup(r.key)} className="cursor-pointer hover:bg-gray-50"
-                  style={{ background: openSup === r.key ? '#FDF2F4' : undefined }}>
+                  style={{ background: openSup === r.key ? 'var(--ds-tint-error)' : undefined }}>
                   <td className="px-3 py-2.5 font-bold" style={{ borderBottom: '1px solid var(--ds-row-line)' }}>
                     {r.name}
                     {narrow && r.hp && <div className="text-xs font-normal text-gray-500" dir="ltr" style={{ textAlign: 'right' }}>{r.hp}</div>}
@@ -436,7 +436,7 @@ export default function VatControlPanel() {
         <div className="fixed inset-0 z-50 flex" style={{ background: 'rgba(17,24,39,.45)' }} onClick={() => setOpenSup(null)}>
           <div
             className="h-full overflow-y-auto p-5 space-y-4" dir="rtl"
-            style={{ background: '#F4F5F8', width: 'min(760px, 100%)', boxShadow: '-8px 0 24px rgba(0,0,0,.15)' }}
+            style={{ background: 'var(--ds-bg)', width: 'min(760px, 100%)', boxShadow: '-8px 0 24px rgba(0,0,0,.15)' }}
             onClick={e => e.stopPropagation()}
           >
             <div className="flex justify-between items-start gap-3">
