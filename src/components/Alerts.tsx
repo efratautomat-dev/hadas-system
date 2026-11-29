@@ -87,6 +87,10 @@ const ALERT_TYPE_CONFIG: Record<string, AlertTypeConf> = {
   delivery_note_ingest_failed: b('פענוח תעודת משלוח נכשל — טיפול ידני', Truck,    'urgent'),
   statement_ingest_failed:     b('פענוח כרטסת נכשל — טיפול ידני',       Scale,    'urgent'),
   return_ingest_failed:        b('פענוח זיכוי/חזרה נכשל — טיפול ידני',  Receipt,  'urgent'),
+  // payments-ingest's twin: a payment email failed MAX_PAYMENT_ATTEMPTS times and
+  // is parked behind the "תשלומים שנכשלו" label. Nothing was saved; the email is
+  // the only place the payment is.
+  payment_ingest_failed:       b('קליטת תשלום נכשלה — טיפול ידני',      Coins,    'urgent'),
 
   // ── Action (orange): a human action is required ──
   supplier_incomplete:         b('ספק – חסר פרטים',         UserPlus,      'action'),
@@ -123,6 +127,10 @@ const ALERT_TYPE_CONFIG: Record<string, AlertTypeConf> = {
   // there. A type missing from this map renders as a grey English string inside a
   // Hebrew screen, which is why registering here is not optional.
   backup_failed:               b('הגיבוי השבועי נכשל',      DatabaseBackup,  'urgent'),
+  // Raised by the db-size-watch cron (supabase/SCHEDULE-LOG-RETENTION.sql) over
+  // 400 MB of the free tier's 500. Urgent: at the limit the database stops
+  // taking writes, and every ingest fails at once.
+  db_size_warning:             b('המסד מתקרב למגבלת האחסון', DatabaseBackup,  'urgent'),
   invoice_low_confidence:      b('וודאות נמוכה',            AlertTriangle, 'check'),
   document_misclassified:      b('מסמך לא חשבונית',         FileX,         'check'),
   backup_table_unlisted:       b('טבלה חדשה אינה מגובה',    TableProperties, 'check'),
@@ -482,7 +490,7 @@ export function resolveAlertDestination(
     t === 'statement_no_file'      || t === 'delivery_note_no_file'       ||
     t === 'return_no_file'         || t === 'delivery_note_ingest_failed' ||
     t === 'statement_ingest_failed'|| t === 'return_ingest_failed' ||
-    t === 'receipt_skipped'
+    t === 'receipt_skipped'        || t === 'payment_ingest_failed'
   ) {
     openSourceEmail()
     return

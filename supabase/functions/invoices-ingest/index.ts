@@ -319,7 +319,11 @@ async function gmailListMessages(
   // labelIds matches by ID (immune to label nesting / spaces / rename); q carries
   // only the exclusions + date window. Name-based `label:"…"` in q is unreliable
   // for nested labels — that's what made label:"החזר חלקי" return 0.
-  const params = new URLSearchParams({ q: query, maxResults: String(maxResults) });
+  // `-in:drafts` on EVERY list, here and nowhere else so no caller can forget it:
+  // a draft is not mail that arrived, and messages.list returns drafts like any
+  // other message. An empty draft in the payments mailbox looped ~70,000 times in
+  // payments-ingest before this (29.11.2026).
+  const params = new URLSearchParams({ q: `${query} -in:drafts`, maxResults: String(maxResults) });
   for (const id of labelIds) params.append("labelIds", id);
   const url = `https://gmail.googleapis.com/gmail/v1/users/me/messages?${params.toString()}`;
   const resp = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
