@@ -189,8 +189,9 @@ export default function BackupPanel() {
     <div className="space-y-5">
       <SectionCard title="גיבוי אוטומטי לדרייב">
         <p className="text-sm mb-4.5 leading-relaxed" style={{ color: '#6B7280', maxWidth: '66ch', marginBottom: 18 }}>
-          בכל לילה שבין ראשון לשני, בסביבות 04:00, המערכת שולפת את <b style={{ color: '#374151' }}>כל</b> נתוני המערכת
+          בכל לילה, בסביבות 03:00–04:00, המערכת שולפת את <b style={{ color: '#374151' }}>כל</b> נתוני המערכת
           ושומרת אותם בדרייב, בתיקייה של אותו חודש. כל גיבוי הוא צילום מלא ועומד בפני עצמו.
+          קבצים שנמצאים רק באחסון (צילומים מהטאבלט, הלוגו) מועתקים לתיקייה ״קבצים מהאחסון״.
         </p>
 
         {/* An unreadable history is reported as such. Saying "never backed up"
@@ -220,7 +221,7 @@ export default function BackupPanel() {
           <StatusCard
             tone="none" Icon={DatabaseBackup} title="עדיין לא בוצע גיבוי" actions={canRun ? runButton : undefined}
           >
-            התזמון השבועי יתחיל בלילה שבין ראשון לשני הקרוב. אפשר גם להריץ אחד עכשיו.
+            התזמון היומי יתחיל בלילה הקרוב. אפשר גם להריץ אחד עכשיו.
           </StatusCard>
         )}
 
@@ -273,7 +274,7 @@ export default function BackupPanel() {
               {isStale && (
                 <>
                   <br />
-                  <b>הריצה הצליחה, אבל מאז לא רץ גיבוי — ייתכן שהתזמון השבועי הפסיק לפעול.</b>
+                  <b>הריצה הצליחה, אבל מאז לא רץ גיבוי — ייתכן שהתזמון היומי הפסיק לפעול.</b>
                 </>
               )}
               <div className="flex flex-wrap gap-2 mt-2.5">

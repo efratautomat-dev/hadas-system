@@ -87,7 +87,7 @@ const W = {
 /** Alert types already expressed as a chip from their own row — listing the alert
  *  as well would show one problem twice under one supplier. */
 const COVERED_ALERT_TYPES = new Set([
-  'invoice_approval_required',
+  'invoice_approval_required', 'invoice_date_suspect',
   'invoice_duplicate', 'duplicate_invoice',
 ])
 

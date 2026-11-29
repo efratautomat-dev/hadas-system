@@ -1563,8 +1563,11 @@ function InvoicesScreen({
     // leave both rows flagged with the alerts still open.
     try {
       await Promise.all([
-        updateInvoice(saved.invoice.id, { isDuplicate: false }),
-        updateInvoice(saved.pair.id,    { isDuplicate: false }),
+        // Both rows carry duplicate_ok IN THE SAME UPDATE that clears the flag:
+        // two unflagged rows with one number is exactly what the database's
+        // one-number-per-supplier index refuses (migration 20261129000000).
+        updateInvoice(saved.invoice.id, { isDuplicate: false, duplicateOk: true }),
+        updateInvoice(saved.pair.id,    { isDuplicate: false, duplicateOk: true }),
       ])
     } catch (e) {
       // Shown in the modal, which stays open; the alerts stay open with it.

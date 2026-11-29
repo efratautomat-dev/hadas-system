@@ -57,6 +57,8 @@ export const BACKUP_TABLES: BackupTableSpec[] = [
   { table: "alerts",                 orderBy: ["id"],    label: "התראות",             sheet: "התראות" },
   { table: "app_settings",           orderBy: ["key"],   label: "הגדרות",             sheet: "הגדרות" },
   { table: "ingest_failures",        orderBy: ["gmail_message_id"], label: "כשלי קליטה", sheet: "כשלי קליטה" },
+  // Who deleted what — the only place a deleted invoice still exists.
+  { table: "deletion_log",           orderBy: ["id"],    label: "יומן מחיקות",         sheet: "יומן מחיקות" },
 
   // ── The two composite keys. delivery_note_invoices has NO `id` column; both
   // would have been read with a non-existent single key had the shape above not
@@ -98,6 +100,12 @@ export const BACKUP_EXCLUDED: { table: string; why: string }[] = [
          "something to a process which is not running is worse than no state.",
   },
   {
+    table: "storage_backup_files",
+    why: "The backup's index of which Storage files it already copied to Drive. " +
+         "Restoring it would tell the next run that files are safe in Drive " +
+         "when the Drive they were copied to may be the very thing being restored.",
+  },
+  {
     table: "backup_runs",
     why: "The backup's own log. A backup of the record of backups adds nothing " +
          "to a restore and grows a self-reference nobody reads.",
@@ -137,6 +145,7 @@ export const RESTORE_ORDER: string[] = [
   "vendor_statements",
   "alerts",
   "ingest_failures",
+  "deletion_log",
 ];
 
 /**
@@ -152,9 +161,11 @@ export const BACKUP_GAPS: { what: string; why: string }[] = [
          "a manager.",
   },
   {
-    what: "Supabase Storage objects",
-    why: "The document files themselves (documents + branding buckets). Not row " +
-         "data, and the invoice originals are already in Drive from ingest.",
+    what: "Supabase Storage objects that are also in Drive",
+    why: "Copied only when Storage holds the ONLY copy: tablet photos with no " +
+         "Drive file, and the branding bucket. Those go to גיבויים/קבצים מהאחסון, " +
+         "incrementally. Documents ingest already filed to Drive are not copied " +
+         "twice.",
   },
   {
     what: "The Drive source documents",

@@ -103,6 +103,15 @@ const ALERT_TYPE_CONFIG: Record<string, AlertTypeConf> = {
   // The approval gate. ACTION, not urgent: nothing is broken and nothing was
   // lost — the invoice is filed and counted. What is outstanding is a decision.
   invoice_approval_required:   b('חשבונית גדולה — נדרש אישור', ShieldCheck, 'action'),
+  // The date gate (29.11.2026): a date over a year old or over a week ahead.
+  // Held exactly like the approval gate — filed, counted, marked — and decided
+  // in the same popup.
+  invoice_date_suspect:        b('תאריך חשוד — נדרש אישור',  Clock,       'action'),
+  // Filed with a zero total or no supplier: a row that looks finished and is not.
+  invoice_incomplete:          b('חשבונית חסרה — לבדיקה',     AlertTriangle, 'action'),
+  // A delivery note filed with the arrival day because its own date was missing
+  // or implausible. Delivery notes have no approval gate, so it is only said.
+  delivery_note_date_suspect:  b('תאריך בתעודת משלוח — לבדיקה', Clock,     'check'),
   // A figure the extractor read off the document could not be a price, so it was
   // dropped and the document filed without it. ACTION rather than urgent for the
   // same reason as the gate: nothing was lost, a number is missing. The invoice
@@ -126,7 +135,7 @@ const ALERT_TYPE_CONFIG: Record<string, AlertTypeConf> = {
   // the "check this" one: nothing is wrong with the data, the safety net is not
   // there. A type missing from this map renders as a grey English string inside a
   // Hebrew screen, which is why registering here is not optional.
-  backup_failed:               b('הגיבוי השבועי נכשל',      DatabaseBackup,  'urgent'),
+  backup_failed:               b('הגיבוי היומי נכשל',      DatabaseBackup,  'urgent'),
   // Raised by the db-size-watch cron (supabase/SCHEDULE-LOG-RETENTION.sql) over
   // 400 MB of the free tier's 500. Urgent: at the limit the database stops
   // taking writes, and every ingest fails at once.
@@ -430,7 +439,7 @@ export function resolveAlertDestination(
   // The approval gate is decided in a popup on the alerts screen — approving or
   // rejecting needs the document and the figures side by side, and rejection
   // DELETES the invoice, so it must not be one stray click away in a list.
-  if (t === 'invoice_approval_required') {
+  if (t === 'invoice_approval_required' || t === 'invoice_date_suspect') {
     if (handlers.onOpenApproval) { handlers.onOpenApproval(alert.id); return }
     handlers.onPageChange?.('alerts')
     return
@@ -468,7 +477,8 @@ export function resolveAlertDestination(
     t === 'invoice_low_confidence' || t === 'invoice_ingest_failed' ||
     t === 'invoice_link_failed'    || t === 'invoice_old_date'      ||
     t === 'needs_review'           || t === 'invoice_unclassified'  ||
-    t === 'extraction_failed'      || t === 'invoice_amount_unreadable'
+    t === 'extraction_failed'      || t === 'invoice_amount_unreadable' ||
+    t === 'invoice_incomplete'
   ) {
     if (invoiceId       && handlers.onOpenInvoice)                { handlers.onOpenInvoice(invoiceId);                 return }
     if (gmailMessageId  && handlers.onOpenInvoiceByGmailMessageId){ handlers.onOpenInvoiceByGmailMessageId(gmailMessageId, openSourceEmail); return }
@@ -507,7 +517,8 @@ export function resolveAlertDestination(
   // the amounts and "פירוק" are all where they already are. Falling back to the
   // list rather than to the alerts page: the alert names a supplier and a note
   // number, so even without an id she is one glance from the row.
-  if (t === 'delivery_note_duplicate' || t === 'delivery_note_amount_unreadable') {
+  if (t === 'delivery_note_duplicate' || t === 'delivery_note_amount_unreadable' ||
+      t === 'delivery_note_date_suspect') {
     if (deliveryNoteId && handlers.onOpenDeliveryNote) { handlers.onOpenDeliveryNote(deliveryNoteId); return }
     handlers.onPageChange?.('deliveries')
     return
@@ -696,7 +707,8 @@ export default function Alerts({
                 if ((alert.type as string) === 'document_misclassified') { setReclassifyAlert(alert); return }
                 // Same reasoning: the approval decision happens here, over the
                 // document, not after navigating away from it.
-                if ((alert.type as string) === 'invoice_approval_required') { setApprovalAlert(alert); return }
+                if ((alert.type as string) === 'invoice_approval_required' ||
+                    (alert.type as string) === 'invoice_date_suspect') { setApprovalAlert(alert); return }
                 if ((alert.type as string) === 'ambiguous_credit_note') { setCreditPickAlert(alert); return }
                 // Remember where we are so we can return here after the alert
                 // is handled (e.g. resolving a duplicate in the popup).
@@ -881,6 +893,9 @@ function ApprovalModal({
   onDecide: (decision: 'approve' | 'reject') => void
 }) {
   const p = (alert.payload ?? {}) as Record<string, unknown>
+  // One popup, two gates: the same figures, document and approve / reject; only
+  // the question at the top differs.
+  const isDateGate  = (alert.type as string) === 'invoice_date_suspect'
   const driveLink   = p.driveFileLink as string | undefined
   const storagePath = p.storageUrl    as string | undefined
   const mailLink    = p.messageLink   as string | undefined
@@ -931,15 +946,19 @@ function ApprovalModal({
             <X className="w-5 h-5" />
           </button>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <h2 style={{ fontSize: '17px', fontWeight: 600, color: '#1F2937', margin: 0 }}>חשבונית גדולה — נדרש אישור</h2>
+            <h2 style={{ fontSize: '17px', fontWeight: 600, color: '#1F2937', margin: 0 }}>
+              {isDateGate ? 'תאריך חשוד — נדרש אישור' : 'חשבונית גדולה — נדרש אישור'}
+            </h2>
             <ShieldCheck className="w-5 h-5" style={{ color: '#C2410C' }} />
           </div>
         </div>
 
         <div style={{ padding: '16px 22px 0' }}>
           <p style={{ fontSize: '13px', color: '#6B7280', margin: '0 0 12px', lineHeight: 1.6 }}>
-            הסכום לפני מע״מ עבר את סף האישור{p.threshold != null ? ` (${ils(p.threshold)})` : ''}.
-            החשבונית כבר נשמרה ונספרת ביתרת הספק — נותרה ההכרעה.
+            {isDateGate
+              ? alert.description
+              : <>הסכום לפני מע״מ עבר את סף האישור{p.threshold != null ? ` (${ils(p.threshold)})` : ''}.
+                  {' '}החשבונית כבר נשמרה ונספרת ביתרת הספק — נותרה ההכרעה.</>}
           </p>
         </div>
 

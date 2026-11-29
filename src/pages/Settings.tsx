@@ -884,6 +884,55 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
     }
   }
 
+  // ── Excluded senders ─────────────────────────────────────────────────────────
+  // Mail from these addresses is never ingested (invoices-ingest,
+  // loadExcludedSenders): labelled processed and logged, nothing filed, no
+  // supplier opened. One entry per line — a full address, or "@domain".
+  const [excluded, setExcluded]           = useState('')
+  const [excludedSaved, setExcludedSaved] = useState('')
+  const [excludedBusy, setExcludedBusy]   = useState(false)
+  const [excludedMsg, setExcludedMsg]     = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    void (async () => {
+      const { data } = await supabase
+        .from('app_settings').select('value').eq('key', 'ingest_excluded_senders').maybeSingle()
+      if (!alive) return
+      const v = String(data?.value ?? '')
+      setExcluded(v)
+      setExcludedSaved(v)
+    })()
+    return () => { alive = false }
+  }, [])
+
+  async function handleSaveExcluded() {
+    const lines = excluded.split(/[\n,;]+/).map(x => x.trim().toLowerCase()).filter(Boolean)
+    // An entry that is neither an address nor "@domain" would match nothing and
+    // say nothing — refused here, where she can see which one.
+    const bad = lines.find(x => !/^[^\s@]*@[^\s@]+\.[^\s@]+$/.test(x))
+    if (bad) {
+      setExcludedMsg({ type: 'error', text: `"${bad}" אינה כתובת מייל או ‎@דומיין` })
+      return
+    }
+    const value = [...new Set(lines)].join('\n')
+    setExcludedBusy(true)
+    try {
+      const { error } = await supabase.from('app_settings').upsert(
+        { key: 'ingest_excluded_senders', value, updated_at: new Date().toISOString() },
+        { onConflict: 'key' },
+      )
+      if (error) throw error
+      setExcluded(value)
+      setExcludedSaved(value)
+      setExcludedMsg({ type: 'success', text: lines.length ? `נשמר ✓ — ${lines.length} שולחים מוחרגים` : 'הרשימה רוקנה ✓' })
+    } catch (err) {
+      setExcludedMsg({ type: 'error', text: errMessage(err, 'השמירה נכשלה — נסי שוב') })
+    } finally {
+      setExcludedBusy(false)
+    }
+  }
+
   // ── Tab content ──────────────────────────────────────────────────────────────
 
   const tabContent: Record<Tab, React.ReactNode> = {
@@ -984,6 +1033,33 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
               {thresholdMsg.text}
             </p>
           )}
+        </SectionCard>
+
+        <SectionCard title="שולחים מוחרגים">
+          <p className="text-sm text-gray-500 mb-3">
+            מיילים מהשולחים האלה <b>לא נקלטים</b>: לא נפתח ספק ולא נשמר מסמך. המייל מסומן
+            כטופל ונרשם ביומן. כתובת אחת בכל שורה, או <span dir="ltr">@domain.co.il</span> לכל הכתובות של דומיין.
+            קבלות תרומה (״מסמך תרומה״ בנושא, או קובץ שמתחיל ב-<span dir="ltr">Asakim_</span>) מדולגות תמיד.
+          </p>
+          <textarea
+            value={excluded}
+            onChange={e => { setExcluded(e.target.value); setExcludedMsg(null) }}
+            rows={4}
+            dir="ltr"
+            placeholder={'newsletter@example.com\n@donations.org.il'}
+            className="w-full rounded-xl border p-3 text-sm"
+            style={{ borderColor: '#E2E4E9', fontFamily: 'inherit', textAlign: 'left' }}
+          />
+          <div className="flex items-center gap-3 mt-2">
+            <Button onClick={handleSaveExcluded} disabled={excludedBusy || excluded === excludedSaved}>
+              {excludedBusy ? 'שומר…' : 'שמירה'}
+            </Button>
+            {excludedMsg && (
+              <p className="text-xs font-semibold" style={{ margin: 0, color: excludedMsg.type === 'error' ? '#DC2626' : '#16A34A' }}>
+                {excludedMsg.text}
+              </p>
+            )}
+          </div>
         </SectionCard>
 
         {/* ── The blank form, printable from one place ────────────────────

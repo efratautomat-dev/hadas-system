@@ -40,7 +40,7 @@ h as (
 )
 select cron.schedule(
   'backup-weekly-cron',
-  '0 1 * * 1',                      -- Monday 01:00 UTC = Sunday night, Israel
+  '0 1 * * *',                      -- every night 01:00 UTC = 03:00/04:00 Israel (daily since 29.11.2026)
   format($cmd$
     select net.http_post(
       url     := %L,

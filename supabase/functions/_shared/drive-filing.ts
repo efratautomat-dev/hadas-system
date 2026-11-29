@@ -174,10 +174,28 @@ export async function resolveInvoiceFolder(
   partialReturn: boolean,
   now:           Date = new Date(),
 ): Promise<FolderTarget> {
-  const plan = planInvoiceFolder(invoiceDate, now, partialReturn);
+  let plan = planInvoiceFolder(invoiceDate, now, partialReturn);
 
   const invoiceRoot = await driveEnsureFolder(token, DRIVE_ROOT_ID, DRIVE_SUBFOLDERS.invoice);
-  const yearFolder  = await driveEnsureFolder(token, invoiceRoot, plan.year);
+
+  // No folder is ever OPENED for a year that is over, or one that has not begun
+  // (owner, 29.11.2026). A year folder that already exists is used as before — a
+  // December invoice in early January still lands in December. One that does not
+  // exist means the date is the thing that is wrong, so the file goes to this
+  // month instead of founding an archive year on a misreading.
+  const thisYear = String(now.getUTCFullYear());
+  let yearFolder: string;
+  if (plan.year === thisYear) {
+    yearFolder = await driveEnsureFolder(token, invoiceRoot, plan.year);
+  } else {
+    const existing = await driveFindFolder(token, invoiceRoot, plan.year);
+    if (existing) {
+      yearFolder = existing;
+    } else {
+      plan = planInvoiceFolder(now.toISOString().slice(0, 10), now, partialReturn);
+      yearFolder = await driveEnsureFolder(token, invoiceRoot, plan.year);
+    }
+  }
   const monthFolder = await driveEnsureFolder(token, yearFolder,  plan.monthName);
 
   if (plan.overflow) {

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import {
   ALERT_SETTING_GROUPS, DEFAULT_DISABLED, loadDisabledAlertTypes, saveDisabledAlertTypes,
   type AlertSettingRow,
+  ALWAYS_SHOWN_ALERTS,
 } from '../lib/alertPrefs'
 import { notify } from '../lib/dataBus'
 
@@ -107,7 +108,7 @@ export default function AlertSettingsPanel() {
 
       {ALERT_SETTING_GROUPS.map(g => {
         const pal = GROUP_PALETTE[g.bucket]
-        const onCount = g.rows.filter(r => isOn(r, disabled)).length
+        const onCount = g.rows.filter(r => r.types.every(t => ALWAYS_SHOWN_ALERTS.includes(t)) || isOn(r, disabled)).length
         return (
           <div key={g.bucket} className="bg-white border overflow-hidden" style={{ borderColor: '#EEEEF2', borderRadius: '18px' }}>
             <div className="flex items-center gap-2.5 flex-wrap" style={{ padding: '12px 18px', borderBottom: '1px solid #EEEEF2', background: '#FCFCFD' }}>
@@ -116,13 +117,20 @@ export default function AlertSettingsPanel() {
               <span style={{ marginInlineStart: 'auto', fontSize: '12.5px', color: '#6B7280' }}>{onCount} מתוך {g.rows.length} פעילות</span>
             </div>
             {g.rows.map(row => {
-              const on = isOn(row, disabled)
+              // A parked-email alert has no switch: see ALWAYS_SHOWN_ALERTS.
+              const locked = row.types.every(t => ALWAYS_SHOWN_ALERTS.includes(t))
+              const on = locked || isOn(row, disabled)
               return (
                 <div key={row.types[0]} className="flex items-center gap-4" style={{ padding: '12px 18px', borderBottom: '1px solid #F3F4F6' }}>
                   <div className="flex-1 min-w-0 text-right">
                     <div className="font-semibold" style={{ fontSize: '14.5px', color: on ? '#1F2937' : '#9CA3AF' }}>{row.label}</div>
                     <div style={{ fontSize: '12.5px', color: '#6B7280', marginTop: '2px', lineHeight: 1.5 }}>{row.desc}</div>
                   </div>
+                  {locked ? (
+                    <span className="flex-shrink-0 font-semibold" style={{ fontSize: '12.5px', color: '#6B7280' }}>
+                      תמיד מוצגת
+                    </span>
+                  ) : (
                   <button
                     role="switch"
                     aria-checked={on}
@@ -136,6 +144,7 @@ export default function AlertSettingsPanel() {
                       style={{ top: '4px', width: '18px', height: '18px', right: on ? '4px' : 'calc(100% - 22px)' }}
                     />
                   </button>
+                  )}
                 </div>
               )
             })}

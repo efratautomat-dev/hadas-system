@@ -19,7 +19,8 @@ import { DEMO_MODE } from '../lib/demo'
 // else happened to reload it.
 
 /** How long after the last successful backup the panel turns red. */
-export const BACKUP_STALE_DAYS = 10
+// Daily since 29.11.2026: two missed nights is already a schedule that stopped.
+export const BACKUP_STALE_DAYS = 2
 const POLL_MS = 4000
 /** A dump that has not finished by now is stuck; the lease is swept at 30 min. */
 const POLL_GIVE_UP_MS = 5 * 60 * 1000

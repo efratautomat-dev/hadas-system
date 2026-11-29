@@ -104,6 +104,22 @@ function validateKey(key: string | null): boolean {
 /** PostgREST's own ceiling. Overridable per request so the paging loop can be
  *  exercised against a small dev dataset — the only realistic way to test it. */
 const DEFAULT_PAGE_SIZE = 1000;
+
+// ── Files that live only in Storage (owner, 29.11.2026) ─────────────────────
+// Everything ingested from email is also in Drive. What is NOT: a photo taken on
+// the tablet (filed to Storage only), and the branding bucket (logo, the Bizbox
+// template). Until now none of it was in any backup — BACKUP_GAPS said so.
+//
+// Copied INCREMENTALLY into <root>/גיבויים/<STORAGE_FILES_FOLDER>/, one file once:
+// `storage_backup_files` records each path copied, so a daily run only moves what
+// is new. Capped per run, because the first run meets the whole history at once
+// and an edge function has a wall clock; what is left is reported and picked up
+// tomorrow. A Storage path is immutable here (deterministic keys) — except in the
+// branding bucket, where the logo is overwritten in place, so there the object's
+// own updated_at decides whether it is copied again.
+const STORAGE_FILES_FOLDER   = "קבצים מהאחסון";
+const STORAGE_FILES_PER_RUN  = 40;
+const STORAGE_DOC_TABLES     = ["invoices", "delivery_notes", "returns", "vendor_statements"];
 /** A lease older than this belonged to a run that died; it is swept, not honoured. */
 const LEASE_STALE_MINUTES = 30;
 /** Format version of the manifest. Bump when its shape changes. */
@@ -371,7 +387,7 @@ async function runWeeklyBackup(
 
       await raiseAlertOnce(supabase, log, {
         type:     "backup_failed",
-        title:    "הגיבוי השבועי נכשל",
+        title:    "הגיבוי היומי נכשל",
         message:  `הגיבוי של ${plan.date} נעצר בשלב ${stage}. ${message}`,
         severity: "high",
         payload:  { runId, runDate: plan.date, stage, error: message, ...counts },
@@ -539,6 +555,24 @@ async function runWeeklyBackup(
 
   const bytes = artifacts.reduce((n, a) => n + a.bytes.length, 0);
 
+  // ── 5b · files that exist only in Storage ─────────────────────────────────
+  // Never fatal: the database backup above is complete and up. A file that did
+  // not copy today is copied tomorrow; the run says how many are waiting.
+  let storageFiles: StorageCopyResult | null = null;
+  try {
+    storageFiles = await backupStorageOnlyFiles(supabase, log, token);
+    if (storageFiles.failed.length) {
+      warnings.push(`${storageFiles.failed.length} קבצים מהאחסון לא הועתקו — ינוסו שוב בריצה הבאה`);
+    }
+    if (storageFiles.pending > 0) {
+      warnings.push(`${storageFiles.pending} קבצים מהאחסון ממתינים להעתקה — יועתקו בריצות הבאות`);
+    }
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    warnings.push(`גיבוי הקבצים מהאחסון נכשל (${message}) — ינוסה שוב בריצה הבאה`);
+    await log("warn", `storage files backup failed: ${message}`);
+  }
+
   // ── 6 · the quarterly anchor ──────────────────────────────────────────────
   // Never fatal. The backup itself is already up; a failure here leaves the
   // anchor folder absent, which means next week's run tries again. Self-healing
@@ -563,6 +597,9 @@ async function runWeeklyBackup(
     unlisted,
     excluded:    BACKUP_EXCLUDED.map(e => e.table),
     notBackedUp: BACKUP_GAPS.map(g => g.what),
+    storageFiles: storageFiles
+      ? { copied: storageFiles.copied, pending: storageFiles.pending, failed: storageFiles.failed.length }
+      : null,
   };
   await supabase.from("backup_runs").update({
     status:              "ok",
@@ -783,3 +820,87 @@ Deno.serve(async (req: Request) => {
     return json({ ok: false, error: e instanceof Error ? e.message : String(e), stage: "unhandled" }, 500);
   }
 });
+
+// ─── Storage-only files → Drive ─────────────────────────────────────────────
+// See STORAGE_FILES_FOLDER at the top for the why.
+
+interface StorageCopyResult { copied: number; pending: number; failed: string[] }
+interface StorageCandidate { bucket: string; path: string; version: string }
+
+async function backupStorageOnlyFiles(
+  supabase: SupabaseClient, log: Logger, token: string,
+): Promise<StorageCopyResult> {
+  // 1. What should be there: document rows with a Storage copy and NO Drive copy,
+  //    plus every object in the branding bucket.
+  const candidates: StorageCandidate[] = [];
+  for (const table of STORAGE_DOC_TABLES) {
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await supabase.from(table)
+        .select("storage_url, drive_file_link")
+        .not("storage_url", "is", null)
+        .order("storage_url").range(from, from + 999);
+      if (error) { await log("warn", `storage files: ${table} unreadable — skipped: ${error.message}`); break }
+      for (const r of (data ?? []) as Array<{ storage_url: string | null; drive_file_link: string | null }>) {
+        if (r.storage_url && !String(r.drive_file_link ?? "").trim()) {
+          candidates.push({ bucket: "documents", path: r.storage_url, version: "" });
+        }
+      }
+      if (!data || data.length < 1000) break;
+    }
+  }
+  const { data: branding, error: brandErr } = await supabase.storage.from("branding").list("", { limit: 1000 });
+  if (brandErr) await log("warn", `storage files: branding bucket unreadable — skipped: ${brandErr.message}`);
+  for (const o of branding ?? []) {
+    if (!o.id) continue; // a folder placeholder, not a file
+    candidates.push({ bucket: "branding", path: o.name, version: String(o.updated_at ?? "") });
+  }
+
+  // 2. What is already copied.
+  const done = new Map<string, string>();
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from("storage_backup_files")
+      .select("bucket, path, source_version").order("bucket").order("path").range(from, from + 999);
+    if (error) throw new Error(`storage_backup_files unreadable: ${error.message}`);
+    for (const r of (data ?? []) as Array<{ bucket: string; path: string; source_version: string | null }>) {
+      done.set(`${r.bucket}/${r.path}`, r.source_version ?? "");
+    }
+    if (!data || data.length < 1000) break;
+  }
+  const todo = candidates.filter((c) => {
+    const have = done.get(`${c.bucket}/${c.path}`);
+    return have === undefined || (c.version !== "" && have !== c.version);
+  });
+  if (todo.length === 0) return { copied: 0, pending: 0, failed: [] };
+
+  // 3. Copy, up to the per-run cap.
+  const backupsRoot = await driveEnsureFolder(token, DRIVE_ROOT_ID, BACKUP_ROOT_FOLDER);
+  const filesRoot   = await driveEnsureFolder(token, backupsRoot, STORAGE_FILES_FOLDER);
+  const bucketDirs  = new Map<string, string>();
+  const failed: string[] = [];
+  let copied = 0;
+  for (const c of todo.slice(0, STORAGE_FILES_PER_RUN)) {
+    try {
+      let dir = bucketDirs.get(c.bucket);
+      if (!dir) { dir = await driveEnsureFolder(token, filesRoot, c.bucket); bucketDirs.set(c.bucket, dir) }
+      const { data: blob, error } = await supabase.storage.from(c.bucket).download(c.path);
+      if (error || !blob) throw new Error(error?.message ?? "empty download");
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      // The path, flattened: Drive names may hold "/", but a name that LOOKS
+      // like a path is easier to find by searching for the Storage key.
+      const name = c.path.replace(/\//g, " - ");
+      const up = await driveUploadFile(token, dir, name, blob.type || "application/octet-stream", bytes);
+      const { error: recErr } = await supabase.from("storage_backup_files").upsert({
+        bucket: c.bucket, path: c.path, source_version: c.version || null,
+        drive_file_id: up.id, bytes: bytes.length, backed_up_at: new Date().toISOString(),
+      }, { onConflict: "bucket,path" });
+      if (recErr) throw new Error(`copied but not recorded: ${recErr.message}`);
+      copied++;
+    } catch (e) {
+      failed.push(`${c.bucket}/${c.path}`);
+      await log("warn", `storage file not copied: ${c.bucket}/${c.path} — ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  const pending = Math.max(0, todo.length - STORAGE_FILES_PER_RUN);
+  await log("info", `storage files: ${copied} copied, ${failed.length} failed, ${pending} waiting`);
+  return { copied, pending, failed };
+}

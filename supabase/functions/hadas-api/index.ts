@@ -286,6 +286,9 @@ function invoiceToRow(body: Record<string, unknown>): Record<string, unknown> {
     decodeQuality:     "ai_confidence",
     status:            "status",
     isDuplicate:       "is_duplicate",
+    // "Both are fine" in the duplicates dialog — exempts the row from the
+    // one-number-per-supplier index (migration 20261129000000).
+    duplicateOk:       "duplicate_ok",
     hasError:          "has_error",
     isPartialReturn:   "partial_return",
   };
@@ -413,9 +416,11 @@ async function updateInvoiceStatus(req: Request, supabase: SupabaseClient, id: s
 // Drive trashing is BEST-EFFORT: when Drive isn't configured (no GMAIL_* secrets,
 // e.g. dev) or the trash call fails, we log and skip rather than abort — the
 // invoice row and its alerts must still be removed. Alerts/Storage are best-effort too.
-async function deleteInvoice(supabase: SupabaseClient, id: string): Promise<Response> {
+async function deleteInvoice(supabase: SupabaseClient, id: string, by: string): Promise<Response> {
+  // The WHOLE row, not just the columns this function needs: it is written to
+  // deletion_log as the record of what was removed (see below).
   const { data: inv, error: fetchErr } = await supabase.from("invoices")
-    .select("id, drive_file_link, gmail_message_id, storage_url, invoice_number, supplier_id")
+    .select("*")
     .eq("id", id)
     .maybeSingle();
   if (fetchErr) return json({ error: fetchErr.message }, 500);
@@ -478,6 +483,22 @@ async function deleteInvoice(supabase: SupabaseClient, id: string): Promise<Resp
   // 4. The invoice row itself
   const { error } = await supabase.from("invoices").delete().eq("id", id);
   if (error) return json({ error: error.message }, 500);
+
+  // 4a. The record that it happened (migration 20261129010000). After the delete,
+  //     so a refused delete leaves no false entry; checked, but not fatal — the
+  //     invoice IS gone, and failing the request now would invite a retry that
+  //     finds nothing to delete.
+  {
+    const amount = inv.total_amount != null ? `₪${Number(inv.total_amount).toLocaleString("he-IL")}` : "ללא סכום";
+    const { error: logErr } = await supabase.from("deletion_log").insert({
+      deleted_by: by,
+      table_name: "invoices",
+      record_id:  String(id),
+      summary:    `חשבונית ${inv.invoice_number || "ללא מספר"} · ${inv.supplier_name || inv.supplier_id || "ספק לא ידוע"} · ${amount} · ${inv.invoice_date || "ללא תאריך"}`,
+      snapshot:   inv,
+    });
+    if (logErr) console.error("[deleteInvoice] deletion_log insert failed:", logErr.message);
+  }
 
   // 4b. Re-derive each of those notes from what it STILL holds. A note that also
   //     carries another invoice is still paired (and closed); one
@@ -4181,7 +4202,8 @@ Deno.serve(async (req: Request) => {
     if (invoiceMatch) {
       const id = invoiceMatch[1];
       if (req.method === "PUT")    return await updateInvoice(req, supabase, id);
-      if (req.method === "DELETE") return await deleteInvoice(supabase, id);
+      if (req.method === "DELETE")
+        return await deleteInvoice(supabase, id, auth.viaKey ? "cron" : (auth.email ?? "unknown"));
     }
 
     // ── Payments ─────────────────────────────────────────────────────────────

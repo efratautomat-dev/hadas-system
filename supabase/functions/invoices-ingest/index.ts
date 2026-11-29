@@ -8,6 +8,7 @@
 // ╚══════════════════════════════════════════════════════════════════════════╝
 import { createClient, SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveInvoiceFolder, driveGetFolderLink, driveUploadFile } from "../_shared/drive-filing.ts";
+import { judgeDocDate, filingDay, driveDay, suspicionText, type JudgedDate } from "../_shared/doc-date.ts";
 import { vatRateFor, completeAmounts, round2 } from "../_shared/vat.ts";
 // The supplier ledger engine — byte-locked twin of src/lib/ledgerEngine.ts (see
 // scripts/check-twins.mjs). Reconciling a statement on arrival MUST use the same
@@ -1771,6 +1772,62 @@ async function recordFailureAndMaybePark(
   return true;
 }
 
+// ─── Parked emails must be visible ─────────────────────────────────────────
+//
+// Owner, 29.11.2026: an email parked behind "פענוח נכשל" must have an alert on
+// screen until someone deals with it. Parking and alerting happen together in
+// recordFailureAndMaybePark — but an alert insert can fail, and emails parked
+// before an alert type existed have none. This sweep closes that gap: every
+// parked email with NO alert of the failed family, in any state, gets one.
+//
+// "In any state" is deliberate: an alert she marked handled is her decision, and
+// re-raising it every five minutes would overrule it. Removing the label is the
+// other way out, and takes the email out of this list by itself.
+const PARKED_ALERT_TYPES = [
+  "invoice_ingest_failed", "extraction_failed", "delivery_note_ingest_failed",
+  "statement_ingest_failed", "return_ingest_failed",
+];
+
+async function sweepParkedWithoutAlert(
+  supabase: SupabaseClient, log: Logger, token: string, failedLabelId: string,
+): Promise<void> {
+  try {
+    const parked = await gmailListMessages(token, "newer_than:180d", [failedLabelId], 100);
+    if (parked.length === 0) return;
+    const { data: rows, error } = await supabase
+      .from("alerts").select("payload")
+      .in("type", PARKED_ALERT_TYPES)
+      .in("payload->>gmailMessageId", parked);
+    if (error) {
+      await log("warn", `parked sweep: alerts unreadable — skipped: ${error.message}`, {});
+      return;
+    }
+    const covered = new Set((rows ?? []).map((r: { payload: unknown }) => String((r.payload as Record<string, unknown>)?.gmailMessageId ?? "")));
+    for (const id of parked.filter((x) => !covered.has(x))) {
+      const msg = await gmailGetMessage(token, id);
+      const subject = extractHeader(msg, "Subject") || "(no subject)";
+      const from    = extractHeader(msg, "From");
+      const { data: fail } = await supabase
+        .from("ingest_failures").select("attempts, last_error").eq("gmail_message_id", id).maybeSingle();
+      const messageLink = buildGmailLink(id, await getIngestMailbox(token, log, id), msg.threadId);
+      await insertAlertOnce(supabase, log, id, {
+        type:    "invoice_ingest_failed",
+        title:   "מייל חונה תחת \"פענוח נכשל\" — דורש טיפול ידני",
+        message: `המייל "${subject}" חונה תחת התווית "${FAILED_LABEL_NAME}" ולא יעובד שוב אוטומטית, ` +
+                 `ועד עכשיו לא הייתה עליו התראה. אפשר להזין ידנית, או להסיר את התווית לניסיון חוזר.`,
+        payload: {
+          gmailMessageId: id, subject, from, messageLink,
+          attempts: fail?.attempts ?? null, lastError: fail?.last_error ?? null, raisedBy: "parked-sweep",
+        },
+      });
+      await log("warn", "parked email had no alert — raised one", { subject }, id);
+    }
+  } catch (e) {
+    // The sweep is a safety net; it must never fail the run it rides on.
+    await log("warn", `parked sweep failed: ${e instanceof Error ? e.message : String(e)}`, {});
+  }
+}
+
 // ─── Main ingest ───────────────────────────────────────────────────────────
 
 interface IngestResult {
@@ -1845,6 +1902,48 @@ async function loadApprovalThreshold(supabase: SupabaseClient, log: Logger): Pro
     return null;
   }
   return n;
+}
+
+// ─── Emails that never enter the system ─────────────────────────────────────
+//
+// Two owner rules (29.11.2026), checked before anything is downloaded:
+//
+//   1. Donation receipts. A קבלה על תרומה is not a supplier document. Recognised
+//      by the subject ("מסמך תרומה") or by the attachment name the donations
+//      system gives its files (Asakim_…). Neither is ingested, and neither may
+//      open a supplier card — which is exactly what one did in production.
+//   2. Excluded senders, a list she keeps in Settings (app_settings
+//      `ingest_excluded_senders`, one entry per line: a full address, or
+//      "@domain" for every address at a domain).
+//
+// Both are labelled processed and LOGGED, with no alert: she chose these, and an
+// alert for every newsletter she has already excluded would be a queue made of
+// her own decision.
+const DONATION_SUBJECT_MARK  = "מסמך תרומה";
+const DONATION_FILE_PREFIX   = "asakim_";
+const EXCLUDED_SENDERS_KEY   = "ingest_excluded_senders";
+
+function isDonationReceipt(subject: string, filenames: string[]): boolean {
+  if (subject.includes(DONATION_SUBJECT_MARK)) return true;
+  return filenames.some((f) => f.trim().toLowerCase().startsWith(DONATION_FILE_PREFIX));
+}
+
+/** The excluded-senders list, lower-cased. Empty on a missing or unreadable setting. */
+async function loadExcludedSenders(supabase: SupabaseClient, log: Logger): Promise<string[]> {
+  const { data, error } = await supabase
+    .from("app_settings").select("value").eq("key", EXCLUDED_SENDERS_KEY).maybeSingle();
+  if (error) {
+    await log("warn", `excluded senders unreadable — none excluded: ${error.message}`, {});
+    return [];
+  }
+  return String(data?.value ?? "")
+    .split(/[\n,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+}
+
+function isExcludedSender(fromHeader: string, excluded: string[]): boolean {
+  const addr = extractEmailAddress(fromHeader);
+  if (!addr || excluded.length === 0) return false;
+  return excluded.some((e) => e.startsWith("@") ? addr.endsWith(e) : addr === e);
 }
 
 interface InvoiceFileCtx {
@@ -2112,7 +2211,16 @@ async function handleInvoiceFile(
   // before the guard was what let a reprocessed/retried email leave a second
   // (orphan) Drive file while the DB stayed correctly deduped.
   const supplierDisplayName = matched?.name ?? extracted.vendor_name;
-  const invoiceDateObj = new Date(extracted.invoice_date || new Date().toISOString().slice(0, 10));
+
+  // Is the date believable? (../_shared/doc-date.ts). A MISSING invoice date is
+  // not held here — the ledger already carries an undated row as `undated` and
+  // says so; what is held is a date that is there and implausible.
+  const judged: JudgedDate = judgeDocDate(extracted.invoice_date, { capture: ctx.captureMode });
+  if (judged.yearAdjusted) extracted.invoice_date = judged.date ?? extracted.invoice_date;
+  const dateHeld = judged.suspect === "old" || judged.suspect === "future";
+  // Storage prefix and Drive folder come from a date that cannot open a folder
+  // for a year that is over (see filingDay / resolveInvoiceFolder).
+  const invoiceDateObj = new Date(filingDay(judged, emailTs));
 
   let storagePath = "";
   try {
@@ -2126,23 +2234,12 @@ async function handleInvoiceFile(
     result.errors.push(`Storage upload failed for ${msgId}`);
   }
 
-  // Suspicious-date check (non-terminal). The filing rule already routes normal
-  // prior-month invoices automatically (own month / grace / עודפים overflow), so a
-  // plain "previous month" alert was redundant noise. Only flag dates that are
-  // implausibly old — a likely AI date-parse error (e.g. wrong year 2024/2025).
-  const now = new Date();
-  const SUSPICIOUS_MONTHS_BACK = 3;
-  const suspiciousBefore = new Date(Date.UTC(
-    now.getUTCFullYear(), now.getUTCMonth() - SUSPICIOUS_MONTHS_BACK, 1));
-  if (extracted.invoice_date && new Date(extracted.invoice_date) < suspiciousBefore) {
-    await log("warn", "invoice date implausibly old — possible parse error",
-      { invoiceDate: extracted.invoice_date }, msgId);
-    await insertAlertOnce(supabase, log, msgId, {
-      type:    "invoice_old_date",                      // keep id → no frontend change
-      title:   "חשבונית בתאריך חשוד",
-      message: `תאריך החשבונית מ-${extracted.vendor_name} הוא ${extracted.invoice_date} — מעל 3 חודשים אחורה, ייתכן שגיאת קריאה בתאריך. נא לוודא.`,
-      payload: { gmailMessageId: msgId, subject, invoiceDate: extracted.invoice_date, vendor: extracted.vendor_name, messageLink },
-    });
+  // Suspicious date: logged here, held below (awaiting_approval) and alerted
+  // once the row has an id. Replaces the old "over 3 months" info alert, which
+  // only said so and let the row count as if nothing were wrong.
+  if (dateHeld) {
+    await log("warn", "invoice date suspect — held for review",
+      { invoiceDate: judged.original, stored: judged.date, suspect: judged.suspect, yearAdjusted: judged.yearAdjusted }, msgId);
   }
 
   // Dedup guard then insert.
@@ -2191,7 +2288,7 @@ async function handleInvoiceFile(
     supplierDisplayName, extracted.invoice_number, extracted.invoice_date, file.filename, file.mimeType,
   );
   try {
-    const target = await resolveInvoiceFolder(token, extracted.invoice_date || new Date().toISOString().slice(0, 10), partialReturn);
+    const target = await resolveInvoiceFolder(token, driveDay(judged, emailTs), partialReturn);
     const uploaded = await driveUploadFile(token, target.fileFolderId, invoiceFilename, file.mimeType, file.bytes);
     driveFileLink   = uploaded.webViewLink;
     monthFolderLink = await driveGetFolderLink(token, target.monthFolderId);
@@ -2245,7 +2342,9 @@ async function handleInvoiceFile(
     has_error:          amountUnreadable,
     error_reason:       amountUnreadable
                           ? `סכום לא קריא: ${money.dropped.join(", ")}` : null,
-    awaiting_approval:  overThreshold,
+    // Held for the owner: over the approval threshold, OR a date nobody should
+    // trust. Both count and mark (ledger `pendingApproval`), neither hides.
+    awaiting_approval:  overThreshold || dateHeld,
     partial_return:     partialReturn,
     drive_file_link:    driveFileLink,
     storage_url:        storagePath || null,
@@ -2341,6 +2440,66 @@ async function handleInvoiceFile(
         subject,
         from,
         messageLink,
+      },
+    }, ["invoiceId"]);
+    result.alerts++;
+  }
+
+  // The date gate. Same payload as the approval gate above, so the same
+  // approve / reject dialog serves it; a separate type, because the question
+  // is different — "is this the date?" rather than "is this much expected?".
+  if (dateHeld) {
+    await insertAlertOnce(supabase, log, msgId, {
+      type:    "invoice_date_suspect",
+      title:   "תאריך חשוד בחשבונית — נדרש אישור",
+      message: `חשבונית ${extracted.invoice_number || ""} מ-${supplierDisplayName || extracted.vendor_name || "ספק לא ידוע"}: ${suspicionText(judged)} ` +
+               `החשבונית נשמרה ונספרת ביתרה, ומסומנת כממתינה עד אישור.`,
+      payload: {
+        gmailMessageId:  msgId,
+        invoiceId:       insertedId,
+        supplierId,
+        supplierName:    supplierDisplayName || extracted.vendor_name || "",
+        invoiceNumber:   extracted.invoice_number ?? "",
+        invoiceDate:     extracted.invoice_date ?? "",
+        originalDate:    judged.original,
+        dateSuspect:     judged.suspect,
+        yearAdjusted:    judged.yearAdjusted,
+        amountBeforeVat: extracted.amount_before_vat,
+        vatAmount:       extracted.vat_amount,
+        totalAmount:     extracted.total_amount,
+        isCreditNote:    ctx.isCreditNote,
+        category:        finalCategory,
+        lineItems:       extracted.line_items.join("\n"),
+        driveFileLink,
+        storageUrl:      storagePath || null,
+        subject,
+        from,
+        messageLink,
+      },
+    }, ["invoiceId"]);
+    result.alerts++;
+  }
+
+  // A zero total, or no supplier at all, used to be filed in silence: a row
+  // that moves no balance, or one that belongs to nobody, looks exactly like a
+  // finished invoice on every list. (An UNREADABLE amount has its own alert
+  // above; this is a figure that was read and is 0.)
+  const zeroTotal = !amountUnreadable && money.values.total_amount != null &&
+    Number(money.values.total_amount) === 0;
+  if (!supplierId || zeroTotal) {
+    const what = !supplierId && zeroTotal ? "בלי ספק ובסכום 0"
+      : !supplierId ? "בלי ספק" : "בסכום 0";
+    await log("warn", `invoice filed ${!supplierId ? "without a supplier" : "with a zero total"} — alerting`,
+      { invoiceId: insertedId }, msgId);
+    await insertAlertOnce(supabase, log, msgId, {
+      type:    "invoice_incomplete",
+      title:   `חשבונית ${what} — לבדיקה`,
+      message: `חשבונית ${extracted.invoice_number || ""} מ-${extracted.vendor_name || "שולח לא מזוהה"} נקלטה ${what}. ` +
+               `נא לפתוח ולהשלים${!supplierId ? " ספק" : ""}${zeroTotal ? (!supplierId ? " וסכום" : " סכום") : ""}, או למחוק אם אינה חשבונית.`,
+      payload: {
+        gmailMessageId: msgId, invoiceId: insertedId, supplierId,
+        invoiceNumber: extracted.invoice_number ?? "", noSupplier: !supplierId, zeroTotal,
+        subject, from, messageLink,
       },
     }, ["invoiceId"]);
     result.alerts++;
@@ -3042,6 +3201,7 @@ async function ingestInvoices(
 
   const managerEmail = Deno.env.get("GMAIL_USER_EMAIL") ?? "";
   const approvalThreshold = await loadApprovalThreshold(supabase, log);
+  const excludedSenders   = await loadExcludedSenders(supabase, log);
   await log("info", "invoice approval gate", {
     threshold: approvalThreshold, active: approvalThreshold !== null,
   });
@@ -3117,6 +3277,22 @@ async function ingestInvoices(
       // all. classifyBySubject depends on nothing but the subject string, so it
       // belongs up here; the AI CONTENT fallback stays below, where a file exists.
       docType = classifyBySubject(subject);
+
+      // ── Never ingested: donation receipts and senders she excluded ──
+      // (see isDonationReceipt). Before the receipt check, before any download,
+      // and before any supplier lookup — a donation must not open a card.
+      {
+        const names = findAttachments(message).map((a) => a.filename ?? "");
+        const why = isDonationReceipt(subject, names) ? "donation receipt"
+          : isExcludedSender(from, excludedSenders) ? "excluded sender"
+          : null;
+        if (why) {
+          await log("info", `${why} — deliberately NOT ingested`, { subject, from, files: names }, msgId);
+          await markProcessed(supabase, token, msgId, destProcessed, sourceLabelId);
+          result.skipped++;
+          continue;
+        }
+      }
 
       // ── RECEIPTS DO NOT ENTER THE SYSTEM (owner's rule, 2026-08-05) ──
       // A קבלה is proof that a payment was made; it carries no tax obligation and
@@ -3371,6 +3547,10 @@ async function ingestInvoices(
         supabase, log, token, msgId, destFailed,
         { subject, from, messageLink }, msg, docType);
     }
+  }
+
+  if (!opts.requeueFailed) {
+    await sweepParkedWithoutAlert(supabase, log, token, destFailed);
   }
 
   return result;
@@ -4301,7 +4481,15 @@ async function handleNonInvoice(
       };
     }
 
-    const dateForPath = new Date(extracted.date || ctx.emailTs);
+    // The date, judged (../_shared/doc-date.ts). `date` is NOT NULL on this table,
+    // and the insert below wrote `extracted.date || null`: a note with no readable
+    // date was rejected whole — "null value in column date", eight times in
+    // production on 5–7.10.2026, each a delivery that never reached the system.
+    // Now: the arrival day stands in, and the alert below says so. A delivery note
+    // has no approval gate (owner, 28.11), so a suspect date is alerted, not held.
+    const dnJudged = judgeDocDate(extracted.date, { capture: ctx.captureMode });
+    const dnDate   = dnJudged.date ?? filingDay(dnJudged, ctx.emailTs);
+    const dateForPath = new Date(filingDay(dnJudged, ctx.emailTs));
 
     let storagePath = "";
     try {
@@ -4410,7 +4598,7 @@ async function handleNonInvoice(
       supplier_id:       supplierId,
       supplier_name:     extracted.vendor_name,
       note_number:       extracted.note_number,
-      date:              extracted.date || null,
+      date:              dnDate,
       ...money.values,
       line_items:        linesToText(extracted.line_items),
       is_duplicate:      dnDuplicateOf !== null,
@@ -4471,6 +4659,23 @@ async function handleNonInvoice(
         },
       }, ["noteNumber"]);
     }
+    if (dnJudged.suspect) {
+      await log("warn", "delivery_note date missing or suspect — filed, alerting",
+        { read: dnJudged.original, stored: dnDate, suspect: dnJudged.suspect }, msgId);
+      await insertAlertOnce(supabase, log, msgId, {
+        type:    "delivery_note_date_suspect",
+        title:   dnJudged.suspect === "missing" ? "תעודת משלוח בלי תאריך — לבדיקה" : "תאריך חשוד בתעודת משלוח — לבדיקה",
+        message: `${suspicionText(dnJudged)} ` +
+                 (dnJudged.yearAdjusted ? "" : `התעודה נשמרה עם התאריך ${dnDate}${dnJudged.suspect === "missing" ? " (יום ההגעה)" : ""}. `) +
+                 `ספק: ${extracted.vendor_name || "—"}. מספר: ${extracted.note_number || "—"}.`,
+        payload: {
+          gmailMessageId: msgId, supplierId,
+          deliveryNoteId: insertedDN?.id ? String(insertedDN.id) : undefined,
+          noteNumber: extracted.note_number, originalDate: dnJudged.original, storedDate: dnDate,
+          dateSuspect: dnJudged.suspect, messageLink: ctx.messageLink,
+        },
+      }, ["noteNumber"]);
+    }
     await log("info", "delivery_note ingested",
       { supplierId, noteNumber: extracted.note_number, filename: ctx.doc.filename }, msgId);
 
@@ -4479,7 +4684,7 @@ async function handleNonInvoice(
     // duplicate — the row it repeats already holds whatever it holds.
     if (insertedDN?.id && supplierId && dnDuplicateOf === null) {
       await autoLinkDelivery(supabase, log, msgId, supplierId, {
-        noteId: String(insertedDN.id), date: extracted.date || null,
+        noteId: String(insertedDN.id), date: dnDate,
       });
     }
     return true;

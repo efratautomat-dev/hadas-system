@@ -34,6 +34,8 @@ export interface Invoice {
   uploadDate: string
   status: string
   isDuplicate: boolean
+  /** Owner said "both are fine" in the duplicates dialog (invoices.duplicate_ok). Write-only from the UI. */
+  duplicateOk?: boolean
   hasError: boolean
   /**
    * Over the approval threshold and not yet approved or rejected by the owner
