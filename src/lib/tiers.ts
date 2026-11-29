@@ -157,6 +157,7 @@ const ALERT_PAGE: Record<string, string> = {
   // where somebody will look.
   backup_failed:                   'settings',
   backup_table_unlisted:           'settings',
+  db_size_warning:                 'settings',
 
   // Deliberately NOT listed: invoice_amount_unreadable. Invoices exist in every
   // tier, so it would resolve to the same answer the default already gives.

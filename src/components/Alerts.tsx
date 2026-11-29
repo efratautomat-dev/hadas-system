@@ -125,6 +125,10 @@ const ALERT_TYPE_CONFIG: Record<string, AlertTypeConf> = {
   // there. A type missing from this map renders as a grey English string inside a
   // Hebrew screen, which is why registering here is not optional.
   backup_failed:               b('הגיבוי השבועי נכשל',      DatabaseBackup,  'urgent'),
+  // Raised by the db-size-watch cron (supabase/SCHEDULE-LOG-RETENTION.sql) over
+  // 400 MB of the free tier's 500. Urgent: at the limit the database stops
+  // taking writes, and every ingest fails at once.
+  db_size_warning:             b('המסד מתקרב למגבלת האחסון', DatabaseBackup,  'urgent'),
   invoice_low_confidence:      b('וודאות נמוכה',            AlertTriangle, 'check'),
   document_misclassified:      b('מסמך לא חשבונית',         FileX,         'check'),
   backup_table_unlisted:       b('טבלה חדשה אינה מגובה',    TableProperties, 'check'),

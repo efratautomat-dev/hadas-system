@@ -49,6 +49,7 @@ export const ALERT_SETTING_GROUPS: AlertSettingGroup[] = [
     { types: ['return_ingest_failed'], label: 'פענוח זיכוי / חזרה נכשל', desc: 'מסמך זיכוי שהמערכת לא הצליחה לקרוא.' },
     { types: ['payment_ingest_failed'], label: 'קליטת תשלום ממייל נכשלה', desc: 'מייל תשלום שנכשל 3 פעמים ולא ינוסה שוב — אם זה תשלום אמיתי, להזין ידנית.' },
     { types: ['backup_failed'], label: 'הגיבוי השבועי נכשל', desc: 'הגיבוי של ליל ראשון לא הושלם.' },
+    { types: ['db_size_warning'], label: 'המסד מתקרב למגבלת האחסון', desc: 'גודל המסד עבר 400MB מתוך 500MB בתוכנית החינמית.' },
   ]},
   { bucket: 'action', title: 'פעולה', sub: 'צריך לעשות משהו, לא בהכרח עכשיו', rows: [
     { types: ['supplier_incomplete'], label: 'ספק חדש — חסרים פרטים', desc: 'נוצר ספק אוטומטית מחשבונית; צריך להשלים ח.פ, טלפון, קטגוריה.' },
