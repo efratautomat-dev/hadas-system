@@ -120,6 +120,16 @@ const DEFAULT_PAGE_SIZE = 1000;
 const STORAGE_FILES_FOLDER   = "קבצים מהאחסון";
 const STORAGE_FILES_PER_RUN  = 40;
 const STORAGE_DOC_TABLES     = ["invoices", "delivery_notes", "returns", "vendor_statements"];
+
+// ── Retention (owner, 29.11.2026) ───────────────────────────────────────────
+// Daily backups would otherwise pile up forever. Kept: the KEEP_RECENT most
+// recent runs, whatever their age, plus the FIRST successful run of every month.
+// Everything else goes to the Drive bin (recoverable there for 30 days), at most
+// PRUNE_PER_RUN folders a night. Counted in runs, not days, on purpose: if the
+// schedule stops for six weeks, the last 30 backups are still all there.
+// Runs only after tonight's backup succeeded — a failing night never prunes.
+const KEEP_RECENT   = 30;
+const PRUNE_PER_RUN = 20;
 /** A lease older than this belonged to a run that died; it is swept, not honoured. */
 const LEASE_STALE_MINUTES = 30;
 /** Format version of the manifest. Bump when its shape changes. */
@@ -588,6 +598,17 @@ async function runWeeklyBackup(
     await log("warn", `quarter anchor failed: ${message}`);
   }
 
+  // ── 6b · retention ────────────────────────────────────────────────────────
+  // After the new backup is safely up; never fatal.
+  let pruned = 0;
+  try {
+    pruned = await pruneOldBackups(supabase, log, token, runId);
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    warnings.push(`ניקוי גיבויים ישנים נכשל (${message}) — ינוסה שוב בריצה הבאה`);
+    await log("warn", `backup retention failed: ${message}`);
+  }
+
   // ── 7 · close the row ─────────────────────────────────────────────────────
   const summary = {
     tables: collected.map(r => ({
@@ -600,6 +621,7 @@ async function runWeeklyBackup(
     storageFiles: storageFiles
       ? { copied: storageFiles.copied, pending: storageFiles.pending, failed: storageFiles.failed.length }
       : null,
+    pruned,
   };
   await supabase.from("backup_runs").update({
     status:              "ok",
@@ -903,4 +925,64 @@ async function backupStorageOnlyFiles(
   const pending = Math.max(0, todo.length - STORAGE_FILES_PER_RUN);
   await log("info", `storage files: ${copied} copied, ${failed.length} failed, ${pending} waiting`);
   return { copied, pending, failed };
+}
+
+// ─── Retention: 30 recent + one per month ───────────────────────────────────
+// See KEEP_RECENT at the top. Works from backup_runs (each run records its Drive
+// folder), never from a Drive listing: it deletes only folders this function
+// made and recorded, and marks each row so a folder is never trashed twice.
+
+async function pruneOldBackups(
+  supabase: SupabaseClient, log: Logger, token: string, currentRunId: string | null,
+): Promise<number> {
+  const runs: Array<{ id: string; run_date: string; status: string; drive_folder_id: string; started_at: string }> = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from("backup_runs")
+      .select("id, run_date, status, drive_folder_id, started_at")
+      .eq("kind", "backup")
+      .not("drive_folder_id", "is", null)
+      .is("pruned_at", null)
+      .order("started_at", { ascending: false })
+      .range(from, from + 999);
+    if (error) throw new Error(`backup_runs unreadable: ${error.message}`);
+    runs.push(...((data ?? []) as typeof runs));
+    if (!data || data.length < 1000) break;
+  }
+
+  const keep = new Set<string>();
+  // The most recent successful runs, newest first.
+  for (const r of runs.filter((r) => r.status === "ok").slice(0, KEEP_RECENT)) keep.add(r.id);
+  // The first successful run of each month (runs is newest-first, so the last
+  // one seen for a month is its earliest).
+  const firstOfMonth = new Map<string, string>();
+  for (const r of runs) if (r.status === "ok") firstOfMonth.set(String(r.run_date).slice(0, 7), r.id);
+  for (const id of firstOfMonth.values()) keep.add(id);
+  if (currentRunId) keep.add(currentRunId);
+  // Anything still running is not ours to touch.
+  const doomed = runs.filter((r) => !keep.has(r.id) && r.status !== "running");
+  // A failed run's half-folder is only removed once it is older than the newest
+  // KEEP_RECENT successes — i.e. by the same rule, never sooner.
+
+  let trashed = 0;
+  for (const r of doomed.slice(0, PRUNE_PER_RUN)) {
+    try {
+      await driveTrashFile(token, r.drive_folder_id);
+    } catch (e) {
+      // Already gone by hand is the same outcome as trashed by us.
+      const msg = e instanceof Error ? e.message : String(e);
+      if (!/404|not ?found/i.test(msg)) {
+        await log("warn", `retention: could not trash ${r.run_date}: ${msg}`);
+        continue;
+      }
+    }
+    const { error } = await supabase.from("backup_runs")
+      .update({ pruned_at: new Date().toISOString() }).eq("id", r.id);
+    if (error) await log("warn", `retention: trashed ${r.run_date} but could not mark it: ${error.message}`);
+    trashed++;
+  }
+  if (trashed || doomed.length) {
+    await log("info", `retention: ${trashed} old backup folder(s) to the Drive bin, ${Math.max(0, doomed.length - trashed)} left for later`,
+      { kept: keep.size });
+  }
+  return trashed;
 }
