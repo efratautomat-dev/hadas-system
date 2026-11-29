@@ -3,6 +3,7 @@ import { RecordNotesThread } from '../shared/RecordNotesThread'
 import { DateField } from '../ui/form'
 import { Phone, User, Check, Ban, Pencil, ChevronDown } from 'lucide-react'
 import { StatusBadge } from '../StatusBadge'
+import { dsStatusClass, type DsStatus } from '../../theme/tokens'
 import { hasArrived, type Order } from '../../hooks/useOrders'
 import { CUSTOMER_STATUS_FLOW, CUSTOMER_STATUS_LABEL, type CustomerStatus } from '../../lib/customerStatus'
 
@@ -25,8 +26,24 @@ import { CUSTOMER_STATUS_FLOW, CUSTOMER_STATUS_LABEL, type CustomerStatus } from
 // last month, and "did it arrive?" is exactly the question that brings someone
 // here — so the state is shown rather than used to hide the line.
 
+// The five customer stages on the four v2 status colours (design 29.11). Same
+// word as before; the colour keeps its meaning — amber = something to do or to
+// wait for, blue = in motion, green = done.
+//   ⚠️ v1 had a fifth colour (orange, "הגיעה לחנות"); v2 has four. "הגיעה" goes
+//   to amber: the shop now has to tell the customer, which is something to do.
+const V2_CUSTOMER_STATUS: Record<CustomerStatus, DsStatus> = {
+  customer_waiting:   'wait',
+  customer_ordered:   'open',
+  customer_arrived:   'wait',
+  customer_notified:  'open',
+  customer_delivered: 'done',
+}
+
 export interface CustomerOrdersBookProps {
   orders: Order[]
+  /** Inside a design-v2 surface (הזמנות וסחורה): no box of its own, statuses as
+   *  dot + word. Elsewhere the notebook keeps its current look until migrated. */
+  embedded?: boolean
   /** Jump to the goods chain this order became, when it has one. */
   onOpen?: (deliveryNoteId: string) => void
   /** Move the customer line along. Absent = read-only notebook. */
@@ -82,7 +99,7 @@ function toIso(display: string): string {
   return m ? `${m[3]}-${m[2]}-${m[1]}` : ''
 }
 
-function BucketBook({ orders, onOpen, onSetStatus, onCancel, onUncancel, onUpdate, hideSupplier, focusId }: CustomerOrdersBookProps) {
+function BucketBook({ orders, onOpen, onSetStatus, onCancel, onUncancel, onUpdate, hideSupplier, focusId, embedded = false }: CustomerOrdersBookProps) {
   const all = orders
     .filter(o => !!o.customerName)
     .sort((a, b) => (b.isoDate || '').localeCompare(a.isoDate || ''))
@@ -104,8 +121,8 @@ function BucketBook({ orders, onOpen, onSetStatus, onCancel, onUncancel, onUpdat
   const chips: [Bucket, string][] = [['active', 'פעילות'], ['delivered', 'נמסרו'], ['cancelled', 'לא רלוונטיות']]
 
   return (
-    <div className="bg-white border rounded-2xl overflow-hidden" style={{ borderColor: '#EEEEF2' }} dir="rtl">
-      <div className="flex gap-2 flex-wrap" style={{ padding: '10px 14px', borderBottom: '1px solid #EEEEF2' }}>
+    <div className={embedded ? '' : 'bg-white border rounded-2xl overflow-hidden'} style={embedded ? undefined : { borderColor: '#EEEEF2' }} dir="rtl">
+      <div className="flex gap-2 flex-wrap" style={{ padding: embedded ? '14px 20px' : '10px 14px', borderBottom: `1px solid ${embedded ? 'var(--ds-row-line)' : '#EEEEF2'}` }}>
         {chips.map(([k, label]) => {
           const n = all.filter(o => bucketOf(o) === k).length
           const on = bucket === k
@@ -117,9 +134,9 @@ function BucketBook({ orders, onOpen, onSetStatus, onCancel, onUncancel, onUpdat
               className="rounded-full font-bold"
               style={{
                 minHeight: BTN_H, padding: '0 16px', fontSize: '13.5px', cursor: 'pointer', fontFamily: 'inherit',
-                border: `1px solid ${on ? 'var(--brand-primary)' : '#E2E4E9'}`,
-                background: on ? 'var(--brand-primary)' : 'white',
-                color: on ? 'white' : '#4B5563',
+                border: `1px solid ${on ? (embedded ? 'var(--ds-action)' : 'var(--brand-primary)') : (embedded ? 'var(--ds-border)' : '#E2E4E9')}`,
+                background: on ? (embedded ? 'var(--ds-action)' : 'var(--brand-primary)') : 'white',
+                color: on ? 'white' : (embedded ? 'var(--ds-text-2)' : '#4B5563'),
               }}
             >{label} · {n}</button>
           )
@@ -144,13 +161,15 @@ function BucketBook({ orders, onOpen, onSetStatus, onCancel, onUncancel, onUpdat
           onCancel={onCancel}
           onUncancel={onUncancel}
           onUpdate={onUpdate}
+          embedded={embedded}
         />
       ))}
     </div>
   )
 }
 
-function BucketRow({ order: o, open, onToggle, hideSupplier, onOpen, onSetStatus, onCancel, onUncancel, onUpdate }: {
+function BucketRow({ order: o, open, onToggle, hideSupplier, onOpen, onSetStatus, onCancel, onUncancel, onUpdate, embedded = false }: {
+  embedded?: boolean
   order: Order
   open: boolean
   onToggle: () => void
@@ -198,7 +217,7 @@ function BucketRow({ order: o, open, onToggle, hideSupplier, onOpen, onSetStatus
   }
 
   return (
-    <div style={{ borderBottom: '1px solid #F1F2F4', background: open ? '#FCFCFD' : 'white' }}>
+    <div style={{ borderBottom: `1px solid ${embedded ? 'var(--ds-row-line)' : '#F1F2F4'}`, background: open ? (embedded ? 'var(--ds-th-bg)' : '#FCFCFD') : 'white' }}>
       <div
         role="button"
         tabIndex={0}
@@ -206,7 +225,7 @@ function BucketRow({ order: o, open, onToggle, hideSupplier, onOpen, onSetStatus
         onClick={onToggle}
         onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggle() } }}
         className="flex items-start justify-between gap-3 flex-wrap"
-        style={{ padding: '12px 16px', cursor: 'pointer', minHeight: 56, opacity: done && !open ? 0.75 : 1 }}
+        style={{ padding: embedded ? '16px 20px' : '12px 16px', cursor: 'pointer', minHeight: 56, opacity: done && !open ? 0.75 : 1 }}
       >
         <div style={{ minWidth: 0, flex: 1 }}>
           <p className="flex items-center gap-2 font-bold text-gray-800 flex-wrap" style={{ fontSize: '14.5px', margin: 0 }}>
@@ -239,7 +258,11 @@ function BucketRow({ order: o, open, onToggle, hideSupplier, onOpen, onSetStatus
           )}
         </div>
         <div className="flex items-center gap-2" style={{ flex: 'none' }}>
-          {!o.cancelledAt && <StatusBadge status={o.customerStatus ?? 'customer_waiting'} />}
+          {!o.cancelledAt && (embedded
+            ? <span className={dsStatusClass(V2_CUSTOMER_STATUS[o.customerStatus ?? 'customer_waiting'])}>
+                {CUSTOMER_STATUS_LABEL[o.customerStatus ?? 'customer_waiting']}
+              </span>
+            : <StatusBadge status={o.customerStatus ?? 'customer_waiting'} />)}
           <ChevronDown className="w-4 h-4" style={{ color: '#9CA3AF', transform: open ? 'rotate(180deg)' : undefined }} />
         </div>
       </div>

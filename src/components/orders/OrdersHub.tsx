@@ -23,7 +23,6 @@ import { isOnTheWay, type ArrivalCandidate, type Order } from '../../hooks/useOr
 // on the carrying order as a chip, and arrives with it.
 
 type Tab = 'future' | 'intake' | 'customers'
-const HAIRLINE = '#E2E4E9'
 
 export default function OrdersHub({ userEmail, onOpenNote }: {
   userEmail?: string
@@ -78,45 +77,47 @@ export default function OrdersHub({ userEmail, onOpenNote }: {
     ['intake', 'קליטת סחורה', received.length],
     ['customers', 'מחברת לקוחות', customerCount],
   ]
-  const td = { borderBottom: '1px solid #EEF0F3' }
+  // Design v2 (29.11.2026): the first screen migrated to the tokens in
+  // src/index.css (`--ds-*`, `.ds-v2 …`). Tabs and the table sit in ONE white
+  // surface with the soft shadow instead of two boxes; every colour is a token.
+  // Nothing moved and no word changed — the tabs and the two buttons are still
+  // one row above the list, the columns are the same columns.
+  const card: React.CSSProperties = { border: '1px solid var(--ds-border)', borderRadius: 16, padding: 16, background: 'var(--ds-surface)' }
 
   return (
-    <div className="space-y-4" style={{ direction: 'rtl' }}>
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <nav aria-label="לשוניות" className="flex gap-1 flex-wrap" style={{ borderBottom: `1px solid ${HAIRLINE}` }}>
+    <div className="ds-v2 space-y-4" style={{ direction: 'rtl' }}>
+      <div className="ds-surface">
+      <div className="ds-surface-head">
+        <nav aria-label="לשוניות" className="flex gap-1 flex-wrap">
           {tabs.map(([k, l, n]) => (
-            <button key={k} type="button" onClick={() => setTab(k)} className="px-3.5 py-2.5 text-sm"
-              style={tab === k
-                ? { color: 'var(--brand-primary)', fontWeight: 700, borderBottom: '3px solid var(--brand-primary)' }
-                : { color: '#4B5563', borderBottom: '3px solid transparent' }}>
-              {l} <span className="text-xs rounded-full px-1.5 py-0.5 mr-1" style={{ background: '#F3F4F6' }}>{n}</span>
+            <button key={k} type="button" onClick={() => setTab(k)} className={`ds-tab${tab === k ? ' is-active' : ''}`}>
+              {l} <span className="ds-count">{n}</span>
             </button>
           ))}
         </nav>
-        <div className="flex gap-2 flex-wrap">
+        <div className="flex gap-2 flex-wrap" style={{ paddingBottom: 10 }}>
           <Button variant="outline" onClick={() => setIntake({})}><PackageCheck className="w-4 h-4 inline ml-1" />קליטת סחורה בלי הזמנה</Button>
           <Button onClick={() => setNewOrder(true)}><Plus className="w-4 h-4 inline ml-1" />הזמנה חדשה</Button>
         </div>
       </div>
 
       {tab === 'future' && narrow && (
-        <div className="space-y-2.5">
+        <div className="ds-surface-body space-y-2.5">
           {future.map(o => {
             const note = o.deliveryNoteId ? m.noteById.get(o.deliveryNoteId) : undefined
             const hasGoods = !!note && note.stage !== 'awaiting_goods'
             const chips = [...(o.customerName ? [o] : []), ...riders(o)]
             return (
-              <div key={o.id} className="bg-white rounded-2xl border p-4" style={{ borderColor: HAIRLINE }}>
+              <div key={o.id} className="ds-card" style={card}>
                 <div className="flex items-start justify-between gap-2">
-                  <div className="font-bold">{o.supplierName}</div>
+                  <div className="font-bold" style={{ fontSize: 15 }}>{o.supplierName}</div>
                 </div>
-                <div className="text-sm mt-1.5">{o.description || '—'}</div>
-                <div className="text-xs text-gray-500 mt-1">הוזמן {o.date}{o.expectedDate ? ` · צפי ${o.expectedDate}` : ''}</div>
+                <div className="mt-1.5" style={{ fontSize: 15 }}>{o.description || '—'}</div>
+                <div className="ds-text-2 mt-1" style={{ fontSize: 13 }}>הוזמן {o.date}{o.expectedDate ? ` · צפי ${o.expectedDate}` : ''}</div>
                 {chips.length > 0 && (
                   <div className="flex gap-1 flex-wrap mt-2">
                     {chips.map(c => (
-                      <button key={c.id} type="button" onClick={() => setTab('customers')}
-                        className="text-xs rounded-lg px-2 py-1" style={{ background: '#EFF6FF', color: '#1D4ED8' }}>
+                      <button key={c.id} type="button" onClick={() => setTab('customers')} className="ds-tag">
                         {c.customerName}
                       </button>
                     ))}
@@ -131,16 +132,15 @@ export default function OrdersHub({ userEmail, onOpenNote }: {
               </div>
             )
           })}
-          {future.length === 0 && <div className="bg-white rounded-2xl border px-3 py-8 text-center text-gray-400" style={{ borderColor: HAIRLINE }}>אין הזמנות פתוחות</div>}
+          {future.length === 0 && <div className="ds-muted text-center" style={{ padding: '32px 12px', fontSize: 15 }}>אין הזמנות פתוחות</div>}
         </div>
       )}
 
       {tab === 'future' && !narrow && (
-        <div className="bg-white rounded-2xl border overflow-x-auto" style={{ borderColor: HAIRLINE }}>
-          <table className="w-full text-sm" style={{ borderCollapse: 'collapse', minWidth: 940 }}>
-            <thead><tr className="text-xs text-gray-500 text-right">
-              {['ספק', 'הזמנה', 'הוזמן', 'צפי', 'הזמנות לקוחות', 'פעולות'].map(h =>
-                <th key={h} className="font-semibold px-3 py-2.5 whitespace-nowrap" style={{ borderBottom: `1px solid ${HAIRLINE}` }}>{h}</th>)}
+        <div className="overflow-x-auto">
+          <table className="ds-table" style={{ minWidth: 940 }}>
+            <thead><tr>
+              {['ספק', 'הזמנה', 'הוזמן', 'צפי', 'הזמנות לקוחות', 'פעולות'].map(h => <th key={h}>{h}</th>)}
             </tr></thead>
             <tbody>
               {future.map(o => {
@@ -148,24 +148,23 @@ export default function OrdersHub({ userEmail, onOpenNote }: {
                 const hasGoods = !!note && note.stage !== 'awaiting_goods'
                 const chips = [...(o.customerName ? [o] : []), ...riders(o)]
                 return (
-                  <tr key={o.id} className="align-top">
-                    <td className="px-3 py-3 font-bold" style={td}>{o.supplierName}</td>
-                    <td className="px-3 py-3" style={{ ...td, maxWidth: 240 }}>{o.description || '—'}</td>
-                    <td className="px-3 py-3 whitespace-nowrap" style={td}>{o.date}</td>
-                    <td className="px-3 py-3 whitespace-nowrap" style={td}>{o.expectedDate || '—'}</td>
-                    <td className="px-3 py-3" style={td}>
+                  <tr key={o.id}>
+                    <td className="font-bold">{o.supplierName}</td>
+                    <td style={{ maxWidth: 240 }}>{o.description || '—'}</td>
+                    <td className="whitespace-nowrap ds-text-2">{o.date}</td>
+                    <td className="whitespace-nowrap ds-text-2">{o.expectedDate || '—'}</td>
+                    <td>
                       <div className="flex gap-1 flex-wrap">
-                        {chips.length === 0 && <span className="text-gray-400">—</span>}
+                        {chips.length === 0 && <span className="ds-muted">—</span>}
                         {chips.map(c => (
-                          <button key={c.id} type="button" onClick={() => setTab('customers')}
-                            className="text-xs rounded-lg px-2 py-1" style={{ background: '#EFF6FF', color: '#1D4ED8' }}
+                          <button key={c.id} type="button" onClick={() => setTab('customers')} className="ds-tag"
                             title={c.customerStatus ? CUSTOMER_STATUS_LABEL[c.customerStatus] : ''}>
                             {c.customerName}
                           </button>
                         ))}
                       </div>
                     </td>
-                    <td className="px-3 py-3" style={td}>
+                    <td>
                       <div className="flex gap-1.5 flex-wrap">
                         {!hasGoods && <Button size="sm" onClick={() => startIntake(o)}>קליטת סחורה</Button>}
                         <Button size="sm" variant="outline" disabled={!hasGoods}
@@ -176,72 +175,68 @@ export default function OrdersHub({ userEmail, onOpenNote }: {
                   </tr>
                 )
               })}
-              {future.length === 0 && <tr><td colSpan={6} className="px-3 py-8 text-center text-gray-400">אין הזמנות פתוחות</td></tr>}
+              {future.length === 0 && <tr><td colSpan={6} className="ds-muted text-center" style={{ padding: '32px 12px' }}>אין הזמנות פתוחות</td></tr>}
             </tbody>
           </table>
         </div>
       )}
 
       {tab === 'intake' && narrow && (
-        <div className="space-y-2.5">
+        <div className="ds-surface-body space-y-2.5">
           {received.map(n => {
             const o = orderOfNote(n.id)
             return (
-              <div key={n.id} className="bg-white rounded-2xl border p-4 cursor-pointer" style={{ borderColor: HAIRLINE }}
-                onClick={() => setOpenNote(n.id)}>
+              <div key={n.id} className="ds-card cursor-pointer" style={card} onClick={() => setOpenNote(n.id)}>
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className="font-bold">{n.supplierName}</div>
-                    <div className="text-xs text-gray-500 mt-0.5">{n.date} · {intakeShort(n.intakeSource)} · {empName(n.employeeId)}</div>
+                    <div className="font-bold" style={{ fontSize: 15 }}>{n.supplierName}</div>
+                    <div className="ds-text-2 mt-0.5" style={{ fontSize: 13 }}>{n.date} · {intakeShort(n.intakeSource)} · {empName(n.employeeId)}</div>
                   </div>
-                  <span className="font-bold underline text-sm whitespace-nowrap" style={{ color: 'var(--brand-primary)' }}>תעודה {n.noteNumber || ''}</span>
+                  <span className="ds-link whitespace-nowrap" style={{ fontSize: 14 }}>תעודה {n.noteNumber || ''}</span>
                 </div>
-                <div className="text-sm mt-2">
-                  <span className="text-gray-500">הזמנה: </span>
-                  {o ? (o.description || o.date) : <span className="text-gray-400">בלי הזמנה</span>}
+                <div className="mt-2" style={{ fontSize: 15 }}>
+                  <span className="ds-text-2">הזמנה: </span>
+                  {o ? (o.description || o.date) : <span className="ds-muted">בלי הזמנה</span>}
                 </div>
-                {n.notes && <div className="text-sm text-gray-600 mt-1">{n.notes}</div>}
+                {n.notes && <div className="ds-text-2 mt-1" style={{ fontSize: 14 }}>{n.notes}</div>}
               </div>
             )
           })}
-          {received.length === 0 && <div className="bg-white rounded-2xl border px-3 py-8 text-center text-gray-400" style={{ borderColor: HAIRLINE }}>עוד לא נקלטה סחורה</div>}
+          {received.length === 0 && <div className="ds-muted text-center" style={{ padding: '32px 12px', fontSize: 15 }}>עוד לא נקלטה סחורה</div>}
         </div>
       )}
 
       {tab === 'intake' && !narrow && (
-        <div className="bg-white rounded-2xl border overflow-x-auto" style={{ borderColor: HAIRLINE }}>
-          <table className="w-full text-sm" style={{ borderCollapse: 'collapse', minWidth: 820 }}>
-            <thead><tr className="text-xs text-gray-500 text-right">
-              {['תאריך', 'ספק', 'איך נקלט', 'מי קלט', 'הזמנה', 'תעודה', 'הערות'].map(h =>
-                <th key={h} className="font-semibold px-3 py-2.5 whitespace-nowrap" style={{ borderBottom: `1px solid ${HAIRLINE}` }}>{h}</th>)}
+        <div className="overflow-x-auto">
+          <table className="ds-table" style={{ minWidth: 820 }}>
+            <thead><tr>
+              {['תאריך', 'ספק', 'איך נקלט', 'מי קלט', 'הזמנה', 'תעודה', 'הערות'].map(h => <th key={h}>{h}</th>)}
             </tr></thead>
             <tbody>
               {received.map(n => {
                 const o = orderOfNote(n.id)
                 return (
-                  <tr key={n.id} className="cursor-pointer hover:bg-gray-50" onClick={() => setOpenNote(n.id)}>
-                    <td className="px-3 py-3 whitespace-nowrap" style={td}>{n.date}</td>
-                    <td className="px-3 py-3 font-bold" style={td}>{n.supplierName}</td>
-                    <td className="px-3 py-3 whitespace-nowrap" style={td}>{intakeShort(n.intakeSource)}</td>
-                    <td className="px-3 py-3" style={td}>{empName(n.employeeId)}</td>
-                    <td className="px-3 py-3" style={td}>{o ? (o.description || o.date) : <span className="text-gray-400">בלי הזמנה</span>}</td>
-                    <td className="px-3 py-3" style={td}>
-                      <span className="font-bold underline" style={{ color: 'var(--brand-primary)' }}>תעודה {n.noteNumber || ''}</span>
-                    </td>
-                    <td className="px-3 py-3 text-gray-600" style={{ ...td, maxWidth: 220 }}>{n.notes || '—'}</td>
+                  <tr key={n.id} className="is-link" onClick={() => setOpenNote(n.id)}>
+                    <td className="whitespace-nowrap ds-text-2">{n.date}</td>
+                    <td className="font-bold">{n.supplierName}</td>
+                    <td className="whitespace-nowrap">{intakeShort(n.intakeSource)}</td>
+                    <td>{empName(n.employeeId)}</td>
+                    <td>{o ? (o.description || o.date) : <span className="ds-muted">בלי הזמנה</span>}</td>
+                    <td><span className="ds-link">תעודה {n.noteNumber || ''}</span></td>
+                    <td className="ds-text-2" style={{ maxWidth: 220 }}>{n.notes || '—'}</td>
                   </tr>
                 )
               })}
-              {received.length === 0 && <tr><td colSpan={7} className="px-3 py-8 text-center text-gray-400">עוד לא נקלטה סחורה</td></tr>}
+              {received.length === 0 && <tr><td colSpan={7} className="ds-muted text-center" style={{ padding: '32px 12px' }}>עוד לא נקלטה סחורה</td></tr>}
             </tbody>
           </table>
         </div>
       )}
 
       {tab === 'customers' && (
-        <CustomerOrdersBook orders={orders} onOpen={setOpenNote} onSetStatus={setCustomerStatus} onCancel={cancel} onUncancel={uncancel} onUpdate={updateOrder} />
+        <CustomerOrdersBook embedded orders={orders} onOpen={setOpenNote} onSetStatus={setCustomerStatus} onCancel={cancel} onUncancel={uncancel} onUpdate={updateOrder} />
       )}
-
+      </div>
 
       {newOrder && (
         <OrderForm

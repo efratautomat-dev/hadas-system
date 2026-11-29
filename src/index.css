@@ -169,3 +169,101 @@ textarea:focus {
 @media (pointer: coarse) {
   .touch-targets button:not([role="switch"]) { min-height: 44px; min-width: 44px; }
 }
+
+/* ════════════════════════════════════════════════════════════════════════════
+   DESIGN TOKENS v2 — approved 29.11.2026. THE place for every colour, radius,
+   shadow and type size of the new look. Screens read these (here as CSS vars,
+   in TS via src/theme/tokens.ts) — never a hex of their own.
+
+   Rolled out screen by screen inside a `.ds-v2` wrapper, so a screen changes
+   only when it is migrated (first: הזמנות וסחורה). The rule for every
+   migration: nothing moves, no text changes, status colours keep their meaning,
+   and the manager's desktop tables keep their density.
+   ════════════════════════════════════════════════════════════════════════════ */
+:root {
+  /* surfaces */
+  --ds-bg:            #F3F4F7;   /* page */
+  --ds-surface:       #FFFFFF;
+  --ds-border:        #ECEDF1;
+  --ds-row-line:      #F1F2F5;   /* between table rows */
+  --ds-th-bg:         #FAFAFB;   /* table header */
+  /* text */
+  --ds-text:          #1C1E24;
+  --ds-text-2:        #5A5E69;   /* secondary */
+  --ds-th-text:       #6B6F7A;   /* column headers */
+  --ds-muted:         #A3A7B0;
+  /* action */
+  --ds-action:        #8B1A36;
+  --ds-active-bg:     #F8EDF0;   /* active nav item */
+  --ds-btn2-border:   #D9B8C1;   /* secondary button */
+  /* tags & counters */
+  --ds-tag-bg:        #F3F4F6;
+  --ds-tag-text:      #3A3D46;
+  --ds-count-bg:      #EEEFF2;   /* inactive counter */
+  /* statuses — an 8px dot + the word, no fill */
+  --ds-st-wait:       #92400E;  --ds-st-wait-dot:  #D97706;   /* ממתין */
+  --ds-st-open:       #1E40AF;  --ds-st-open-dot:  #3B6FD8;   /* חלקי / פתוח */
+  --ds-st-done:       #166534;  --ds-st-done-dot:  #22A05A;   /* הושלם / שולם */
+  --ds-st-error:      #B42318;  --ds-st-error-dot: #D64535;   /* פער / שגיאה */
+  /* shape */
+  --ds-radius-surface: 22px;
+  --ds-radius-nav:     12px;
+  --ds-radius-pill:    999px;
+  --ds-shadow:        0 1px 2px rgba(20,22,30,.04), 0 6px 24px rgba(20,22,30,.05);
+  --ds-btn-h:         44px;
+  /* type */
+  --ds-fs-page:       30px;  --ds-fw-page: 700;
+  --ds-fs-th:         13px;  --ds-fw-th:   500;
+  --ds-fs-cell:       15px;
+  --ds-cell-pad:      18px 20px;
+}
+
+/* ── v2 building blocks (used only inside .ds-v2 until the rollout is done) ── */
+.ds-v2 { color: var(--ds-text); }
+.ds-v2 .ds-surface { background: var(--ds-surface); border-radius: var(--ds-radius-surface); box-shadow: var(--ds-shadow); overflow: hidden; }
+.ds-v2 .ds-surface-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 10px 20px 0; border-bottom: 1px solid var(--ds-border); }
+.ds-v2 .ds-surface-body { padding: 16px 20px; }
+
+.ds-v2 .ds-tab { background: none; border: none; border-bottom: 2px solid transparent; padding: 12px 14px; font: inherit; font-size: 14px; color: var(--ds-text-2); cursor: pointer; display: inline-flex; align-items: center; gap: 8px; margin-bottom: -1px; }
+.ds-v2 .ds-tab.is-active { color: var(--ds-action); font-weight: 700; border-bottom-color: var(--ds-action); }
+.ds-v2 .ds-count { font-size: 12px; font-weight: 600; min-width: 22px; padding: 1px 7px; border-radius: var(--ds-radius-pill); background: var(--ds-count-bg); color: var(--ds-text-2); text-align: center; }
+.ds-v2 .ds-tab.is-active .ds-count { background: var(--ds-action); color: #fff; }
+
+.ds-v2 .ds-table { width: 100%; border-collapse: collapse; }
+.ds-v2 .ds-table th { background: var(--ds-th-bg); color: var(--ds-th-text); font-size: var(--ds-fs-th); font-weight: var(--ds-fw-th); text-align: right; white-space: nowrap; padding: 12px 20px; border-bottom: 1px solid var(--ds-border); }
+.ds-v2 .ds-table td { font-size: var(--ds-fs-cell); color: var(--ds-text); padding: var(--ds-cell-pad); border-bottom: 1px solid var(--ds-row-line); vertical-align: top; }
+.ds-v2 .ds-table tbody tr:last-child td { border-bottom: none; }
+.ds-v2 .ds-table tbody tr.is-link { cursor: pointer; }
+.ds-v2 .ds-table tbody tr.is-link:hover td { background: var(--ds-th-bg); }
+
+.ds-v2 .ds-tag { display: inline-flex; align-items: center; font-size: 13px; padding: 3px 10px; border-radius: var(--ds-radius-pill); background: var(--ds-tag-bg); color: var(--ds-tag-text); border: none; cursor: pointer; font-family: inherit; }
+.ds-v2 .ds-link { color: var(--ds-action); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.ds-v2 .ds-muted { color: var(--ds-muted); }
+.ds-v2 .ds-text-2 { color: var(--ds-text-2); }
+
+.ds-v2 .ds-status { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; }
+.ds-v2 .ds-status::before { content: ''; width: 8px; height: 8px; border-radius: 999px; background: currentColor; flex: none; }
+.ds-v2 .ds-status.is-wait  { color: var(--ds-st-wait);  } .ds-v2 .ds-status.is-wait::before  { background: var(--ds-st-wait-dot); }
+.ds-v2 .ds-status.is-open  { color: var(--ds-st-open);  } .ds-v2 .ds-status.is-open::before  { background: var(--ds-st-open-dot); }
+.ds-v2 .ds-status.is-done  { color: var(--ds-st-done);  } .ds-v2 .ds-status.is-done::before  { background: var(--ds-st-done-dot); }
+.ds-v2 .ds-status.is-error { color: var(--ds-st-error); } .ds-v2 .ds-status.is-error::before { background: var(--ds-st-error-dot); }
+
+/* The shared <Button>, re-skinned inside v2: pill, 44px, the v2 action colour. */
+.ds-v2 .hds-btn { border-radius: var(--ds-radius-pill); min-height: var(--ds-btn-h); }
+.ds-v2 .hds-btn-primary { background: var(--ds-action); color: #fff; }
+.ds-v2 .hds-btn-primary:hover { background: #741630; }
+.ds-v2 .hds-btn-outline, .ds-v2 .hds-btn-secondary { background: var(--ds-surface); color: var(--ds-action); border-color: var(--ds-btn2-border); }
+.ds-v2 .hds-btn-outline:hover, .ds-v2 .hds-btn-secondary:hover { background: var(--ds-active-bg); }
+.ds-v2 .hds-btn:disabled { opacity: .45; cursor: not-allowed; }
+
+/* v2 radii. The app-wide "sharp corners" rule above (--ui-radius: 2px,
+   !important on every element) predates the approved v2 look, which is round:
+   pill buttons, a 22px surface, 12px nav items. Inside .ds-v2 the v2 radius
+   wins — same !important, more specific. When the rollout is complete the old
+   block is deleted, as its own comment says to. */
+.ds-v2 .ds-surface                          { border-radius: var(--ds-radius-surface) !important; }
+.ds-v2 .hds-btn, .ds-v2 .ds-count,
+.ds-v2 .ds-tag, .ds-v2 .ds-status::before,
+.ds-v2 .ds-pill                             { border-radius: var(--ds-radius-pill) !important; }
+.ds-v2 .ds-card                             { border-radius: 16px !important; }
+.ds-v2 .ds-nav-item                         { border-radius: var(--ds-radius-nav) !important; }
