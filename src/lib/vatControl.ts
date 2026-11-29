@@ -16,8 +16,12 @@
 // Six gap kinds: not reported, reported-but-missing, amount, duplicate, wrong
 // month, credit note not offset.
 
-import * as XLSX from 'xlsx'
-import ExcelJS from 'exceljs'
+// Loaded on first use, not with the app. These libraries are only needed for
+// an export or an upload, and statically imported they sat in the main bundle
+// that every tablet downloads on every start.
+import type { Worksheet } from 'exceljs'
+const loadXlsx    = () => import('xlsx')
+const loadExcelJS = async () => (await import('exceljs')).default
 
 export type GapKind = 'missing' | 'extra' | 'amount' | 'dup' | 'month' | 'credit'
 
@@ -128,6 +132,7 @@ export function autoMap(headers: string[]): Mapping {
 export interface Sheet { headers: string[]; rows: Record<string, unknown>[] }
 
 export async function readSheet(file: File): Promise<Sheet> {
+  const XLSX = await loadXlsx()
   const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true })
   const ws = wb.Sheets[wb.SheetNames[0]]
   const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: '' })
@@ -276,7 +281,8 @@ export function sampleCpaSheet(period: string, ourAll: OurDoc[], clean = false):
   return { headers: Object.values(H).map(c => c[0]), rows }
 }
 
-export function sheetToXlsx(sheet: Sheet, name = 'תשומות'): Blob {
+export async function sheetToXlsx(sheet: Sheet, name = 'תשומות'): Promise<Blob> {
+  const XLSX = await loadXlsx()
   const ws = XLSX.utils.json_to_sheet(sheet.rows, { header: sheet.headers })
   ws['!cols'] = sheet.headers.map(() => ({ wch: 16 }))
   const wb = XLSX.utils.book_new()
@@ -305,9 +311,10 @@ export async function buildReport(
   isOpen: (supplierKey: string, line: DocLine) => boolean,
   opts: { business: string; onlySupplier?: string; notes?: Record<string, string> },
 ): Promise<Blob> {
+  const ExcelJS = await loadExcelJS()
   const wb = new ExcelJS.Workbook()
   const sups = res.suppliers.filter(s => !opts.onlySupplier || s.key === opts.onlySupplier)
-  const head = (ws: ExcelJS.Worksheet) => {
+  const head = (ws: Worksheet) => {
     const r = ws.getRow(1)
     r.font = { bold: true }
     r.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF3F4F6' } }

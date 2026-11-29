@@ -58,8 +58,8 @@ interface Props {
 }
 
 export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
-  const { data: suppliers } = useSuppliers()
-  const { data: orders, markArrived, setCustomerStatus, create: createOrder } = useOrders()
+  const { data: suppliers, loading: suppliersLoading } = useSuppliers()
+  const { data: orders, loading: ordersLoading, markArrived, setCustomerStatus, create: createOrder } = useOrders()
 
   // The SAME panel the manager opens. The role difference is which props are
   // passed, not which component renders: no onDismantle here, and the amounts are
@@ -334,7 +334,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
           >
             <span aria-hidden style={{ fontSize: '11px', color: ACCENT, display: 'inline-block', transform: upcomingOpen ? 'rotate(-90deg)' : undefined, transition: 'transform .15s' }}>◀</span>
             <Truck className="w-5 h-5" style={{ color: ACCENT }} />
-            הזמנות מספקים קרובות · {upcomingOrders(orders).length}
+            הזמנות מספקים קרובות · {ordersLoading ? '…' : upcomingOrders(orders).length}
           </button>
           {!newCustomerOrder && (
             <button
@@ -361,6 +361,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
         {upcomingOpen && (
           <UpcomingOrders
             orders={orders}
+            loading={ordersLoading}
             onLike={likeArrived}
             onOpenSupplier={id => { setUpcomingOpen(false); openSupplier(id) }}
           />
@@ -386,6 +387,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
         )}
 
         <EmployeeSupplierPicker
+          loading={suppliersLoading}
           suppliers={suppliers.map(s => ({ id: s.id, name: s.name, hp: (s as { hp?: string }).hp }))}
           invoices={allInv}
           deliveryNotes={allNotes}
@@ -422,7 +424,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
               onCloseInvoice={back}
             onOpenPipeline={setOpenNoteId}
             userEmail={userEmail}
-            onArriveOrder={id => { void likeArrived(id) }}
+            onArriveOrder={id => likeArrived(id)}
             />
           </div>
         ) : null}

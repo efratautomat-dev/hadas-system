@@ -26,7 +26,9 @@ const ACCENT = 'var(--brand-primary)'
 const ACCENT_BG = 'var(--brand-active-bg)'
 const FIRST = 12
 
-export default function EmployeeSupplierPicker({ suppliers, invoices, deliveryNotes, orders, value, onChange }: {
+export default function EmployeeSupplierPicker({ suppliers, invoices, deliveryNotes, orders, value, onChange, loading = false }: {
+  /** First read still out: the list says so instead of rendering nothing. */
+  loading?: boolean
   suppliers: { id: string; name: string; hp?: string }[]
   invoices: Invoice[]
   deliveryNotes: DeliveryNote[]
@@ -108,6 +110,11 @@ export default function EmployeeSupplierPicker({ suppliers, invoices, deliveryNo
           <div className="border-b" style={{ padding: '12px 16px', borderColor: '#EEEEF2', background: '#FAFAFC' }}>
             <h2 className="font-bold text-gray-800" style={{ fontSize: '15px', margin: 0 }}>ספקים לפי פעילות אחרונה</h2>
           </div>
+          {listed.length === 0 && (
+            <p className="text-center text-gray-400" style={{ fontSize: '14px', padding: '24px 12px', margin: 0 }}>
+              {loading ? 'טוען…' : 'אין עדיין ספקים'}
+            </p>
+          )}
           {listed.map(s => {
             const d = dot(s.id)
             return (

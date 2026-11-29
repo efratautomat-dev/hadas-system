@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import type { OpenLedgerRow } from '../lib/ledgerOpen'
 import { Users, UserCheck, Wallet, Plus, Search, Pencil, ChevronLeft, ChevronRight, X, LayoutGrid, Table2, AlertTriangle, GitMerge, ArrowRightLeft, StickyNote } from 'lucide-react'
 import { useDeliveryNotes } from '../hooks/useDeliveryNotes'
@@ -435,6 +435,25 @@ export default function Suppliers({
   const { data: serverSuppliers, loading, error, invoiceCounts, create: createSupplier, update: updateSupplier, remove: removeSupplier, merge: mergeSuppliers } = useSuppliers()
   // Which cards carry something written about them — one query for the screen.
   const notedSuppliers = useSuppliersWithNotes()
+  // The attention dot on every card, computed from ONE read of the delivery
+  // notes. Each card used to call useDeliveryNotes() itself: with S suppliers
+  // that was S full reads of the same table on mount, and S more on every
+  // auto-refresh tick.
+  const { data: deliveryNotes } = useDeliveryNotes()
+  const attentionBySupplier = useMemo(() => {
+    const bySupplier = new Map<string, typeof deliveryNotes>()
+    for (const n of deliveryNotes) {
+      if (!n.supplierId) continue
+      const list = bySupplier.get(n.supplierId)
+      if (list) list.push(n)
+      else bySupplier.set(n.supplierId, [n])
+    }
+    const out = new Map<string, Attention>()
+    for (const [id, mine] of bySupplier) {
+      out.set(id, supplierAttention(mine.map(n => n.stage), pendingPairCount(mine)))
+    }
+    return out
+  }, [deliveryNotes])
 
   const [suppliers, setSuppliers]         = useState<Supplier[]>([])
   const [internalViewId, setInternalViewId] = useState<string | null>(null)
@@ -743,7 +762,7 @@ export default function Suppliers({
                               The manager was the one person who could NOT see at a
                               glance which suppliers had work waiting — she had to open
                               the goods screen and read it the other way round. */}
-                          <AttentionDot supplierId={sup.id} />
+                          <AttentionDot attention={attentionBySupplier.get(sup.id)} />
                           <StatusPill status={sup.status} />
                           {sup.paymentArrangement && <ArrangementPill />}
                           {sup.partialReturn && <PartialPill />}
@@ -1305,11 +1324,10 @@ function MergeSuppliersModal({
 // Reads the SAME rule as the employee's picker (src/lib/supplierAttention.ts) so
 // the two can never disagree about which supplier needs someone. Stages only —
 // how many and at which step, never how much.
-function AttentionDot({ supplierId }: { supplierId: string }) {
-  const { data: notes } = useDeliveryNotes()
-  const mine = notes.filter(n => n.supplierId === supplierId)
-  const a = supplierAttention(mine.map(n => n.stage), pendingPairCount(mine))
-  if (a.level === 'green') return null
+type Attention = ReturnType<typeof supplierAttention>
+
+function AttentionDot({ attention: a }: { attention: Attention | undefined }) {
+  if (!a || a.level === 'green') return null
   return (
     <span
       className="inline-flex items-center gap-1.5"

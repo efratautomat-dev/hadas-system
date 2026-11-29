@@ -1408,10 +1408,24 @@ function InvoicesScreen({
   // ── duplicate helpers ────────────────────────────────────────────────────
   // A blank number is not a number: two numberless invoices of one supplier are
   // not a pair, they are two invoices nobody could read the number of.
+  //
+  // Looked up through an index built once per invoice list. It used to be an
+  // `invoices.find` for every flagged invoice on every render — quadratic in the
+  // size of the table, and this screen renders on every search keystroke.
+  const byNumber = useMemo(() => {
+    const m = new Map<string, Invoice[]>()
+    for (const i of invoices) {
+      if (!i.invoiceNumber) continue
+      const k = `${i.supplierId}|${i.invoiceNumber}`
+      const list = m.get(k)
+      if (list) list.push(i)
+      else m.set(k, [i])
+    }
+    return m
+  }, [invoices])
   const getDupPair = (inv: Invoice): Invoice | undefined =>
     inv.invoiceNumber
-      ? invoices.find(i => i.id !== inv.id &&
-          i.invoiceNumber === inv.invoiceNumber && i.supplierId === inv.supplierId)
+      ? byNumber.get(`${inv.supplierId}|${inv.invoiceNumber}`)?.find(i => i.id !== inv.id)
       : undefined
 
   // Ingest flags only the one that arrived SECOND. The duplicates view has to show

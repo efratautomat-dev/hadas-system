@@ -26,8 +26,12 @@ import { notifyAll } from './dataBus'
 //     so a reload cannot eat a keystroke — but a list re-sorting under a cursor
 //     mid-sentence reads as a glitch, and the next tick is a minute away.
 
-/** How often, while the tab is open and in front. */
-export const AUTO_REFRESH_MS = 60_000
+/** How often, while the tab is open and in front.
+ *  Three minutes, not one (29.11.2026): every tick re-reads every mounted hook's
+ *  whole table — about 25 queries on the home screen alone — and new mail lands
+ *  at most every five minutes anyway. Returning to the tab still refreshes at
+ *  once (below), so a screen she comes back to is never stale. */
+export const AUTO_REFRESH_MS = 180_000
 
 /** Returning to the tab refreshes at once — unless it just did. */
 const MIN_GAP_MS = 20_000

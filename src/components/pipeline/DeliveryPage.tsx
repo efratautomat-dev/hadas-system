@@ -247,6 +247,14 @@ export default function DeliveryPage({
   const [candidates, setCandidates] = useState<InvoiceCandidate[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [confirm, setConfirm] = useState<'dismantle' | 'goodsWithInvoice' | null>(null)
+  // A failed action said nothing: act() had a finally and no catch, so a link,
+  // unlink, "arrived with the invoice" or pair answer that the server refused
+  // became an unhandled rejection and the page simply stayed as it was.
+  const [actErr, setActErr] = useState<string | null>(null)
+  // "ביטול קישור" was one tap on small grey text, on a page where a link is
+  // meant to be final. It now asks first — keyed by invoice, since a note can
+  // carry several.
+  const [unlinkAsk, setUnlinkAsk] = useState<string | null>(null)
   const [docView, setDocView] = useState<{ url: string; previewSrc?: string } | null>(null)
   // Shut until asked for. The block is the widest thing on the page and most
   // visits to a row are to READ it — what arrived, what it was billed against —
@@ -293,7 +301,13 @@ export default function DeliveryPage({
 
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true)
-    try { await fn() } finally { setBusy(false); setConfirm(null) }
+    setActErr(null)
+    try { await fn() }
+    catch (e) {
+      console.error('[delivery] action failed:', e)
+      setActErr(`הפעולה לא נשמרה — ${e instanceof Error ? e.message : String(e)}. אפשר לנסות שוב.`)
+    }
+    finally { setBusy(false); setConfirm(null); setUnlinkAsk(null) }
   }
 
   // A Storage path is not a URL — ingested notes carry only a path, signed here on
@@ -663,13 +677,26 @@ export default function DeliveryPage({
                             style={{ background: 'transparent', border: 'none', color: 'var(--brand-primary)', fontSize: '12px', cursor: 'pointer', padding: 0 }}
                           ><ExternalLink className="w-3.5 h-3.5" />פתיחה</button>
                         )}
-                        <button
-                          disabled={busy}
-                          onClick={() => act(() => onUnlink(note.id, inv.id))}
-                          className="inline-flex items-center gap-1.5"
-                          style={{ background: 'transparent', border: 'none', color: '#9CA3AF', fontSize: '12px', cursor: busy ? 'wait' : 'pointer', padding: 0 }}
-                        ><Unlink className="w-3.5 h-3.5" />ביטול קישור</button>
+                        {unlinkAsk !== inv.id && (
+                          <button
+                            disabled={busy}
+                            onClick={() => setUnlinkAsk(inv.id)}
+                            className="inline-flex items-center gap-1.5"
+                            style={{ background: 'transparent', border: 'none', color: '#9CA3AF', fontSize: '12px', cursor: busy ? 'wait' : 'pointer', padding: 0 }}
+                          ><Unlink className="w-3.5 h-3.5" />ביטול קישור</button>
+                        )}
                       </div>
+                      {unlinkAsk === inv.id && (
+                        <div className="flex items-center gap-2 flex-wrap" style={{ marginTop: '8px' }}>
+                          <span style={{ fontSize: '12.5px', color: '#4B5563' }}>לבטל את הקישור לחשבונית הזו?</span>
+                          <button
+                            disabled={busy}
+                            onClick={() => act(() => onUnlink(note.id, inv.id))}
+                            style={{ ...BTN_BASE, borderColor: '#B91C1C', color: '#B91C1C', fontWeight: 700 }}
+                          >כן, לבטל</button>
+                          <button onClick={() => setUnlinkAsk(null)} style={BTN_QUIET}>לא</button>
+                        </div>
+                      )}
                     </div>
                   ))
                 ) : (
@@ -819,6 +846,9 @@ export default function DeliveryPage({
                 is for and it should never be somewhere you scroll to find. */}
             <aside style={{ display: 'grid', gap: '7px', alignContent: 'start', position: 'sticky', top: '8px' }}>
               <span style={{ fontSize: '11px', fontWeight: 800, color: '#9CA3AF', letterSpacing: '.05em' }}>פעולות</span>
+              {actErr && (
+                <p role="alert" style={{ fontSize: '12.5px', color: '#B91C1C', margin: 0 }}>{actErr}</p>
+              )}
 
               {/* The shortcut the owner asked for, and the reason it is a BUTTON
                   and not a rule: the system cannot know whether the goods came

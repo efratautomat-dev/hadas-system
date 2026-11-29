@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useMemo } from 'react'
 import { supabase } from '../lib/supabase'
 import { subscribe } from '../lib/dataBus'
 
@@ -70,9 +70,20 @@ export function useDeliveryLinks() {
     [data])
 
   /** Delivery ids one invoice covers — the consolidated case. */
+  // Indexed once per load: the invoice list asks this twice per row, and a scan
+  // of every link per question made each render O(rows × links).
+  const byInvoice = useMemo(() => {
+    const m = new Map<string, string[]>()
+    for (const l of data) {
+      const list = m.get(l.invoiceId)
+      if (list) list.push(l.deliveryNoteId)
+      else m.set(l.invoiceId, [l.deliveryNoteId])
+    }
+    return m
+  }, [data])
   const deliveriesFor = useCallback(
-    (invoiceId: string) => data.filter(l => l.invoiceId === invoiceId).map(l => l.deliveryNoteId),
-    [data])
+    (invoiceId: string) => byInvoice.get(invoiceId) ?? [],
+    [byInvoice])
 
   return { data, loading, invoicesFor, deliveriesFor, linkFor, reload: load }
 }

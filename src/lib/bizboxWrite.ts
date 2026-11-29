@@ -13,7 +13,10 @@
 // part: the rows of the first worksheet. Everything else (validations, styles,
 // drawings, the other sheets, content types) is carried over byte-for-byte.
 
-import JSZip from 'jszip'
+// Loaded on first use, not with the app. These libraries are only needed for
+// an export or an upload, and statically imported they sat in the main bundle
+// that every tablet downloads on every start.
+import type JSZip from 'jszip'
 
 /** A cell value: text is written inline, numbers as numeric cells. */
 export type CellValue = string | number
@@ -118,7 +121,8 @@ export async function writeRowsIntoTemplate(
 ): Promise<Blob> {
   // createFolders:false — the template carries no directory entries and the
   // output must not gain any.
-  const zip = await JSZip.loadAsync(templateBytes, { createFolders: false })
+  const { default: JSZipLib } = await import('jszip')
+  const zip = await JSZipLib.loadAsync(templateBytes, { createFolders: false })
   const sheetPath = await firstSheetPath(zip)
   const sheetFile = zip.file(sheetPath)
   if (!sheetFile) throw new Error(`לא נמצא גיליון בטמפליט (${sheetPath})`)

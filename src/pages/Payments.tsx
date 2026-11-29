@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import { saveOrShareFile } from '../lib/native'
 import { Plus, Search, Pencil, X, RotateCcw, CreditCard, LayoutList, Table2, Download, Trash2, Wallet, CalendarDays, Clock, AlertTriangle } from 'lucide-react'
 import { SearchableSelect } from '../components/SearchableSelect'
@@ -477,7 +477,9 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
 
   // ── derived ──────────────────────────────────────────────────────────────
 
-  const filtered = payments
+  // Memoized (29.11.2026): every keystroke in the filters and every refresh tick
+  // re-filtered and re-sorted the whole payments table, four times over.
+  const filtered = useMemo(() => payments
     .filter((p) => {
       if (fltSupplier && !p.supplier.toLowerCase().includes(fltSupplier.toLowerCase())) return false
       if (fltType && p.type !== fltType) return false
@@ -495,18 +497,21 @@ export default function Payments({ initialSupplier, initialPaymentId, onCloseIni
       if (!da) return 1
       if (!db) return -1
       return db.localeCompare(da)
-    })
+    }), [payments, fltSupplier, fltType, fltMonth, fltStatus])
 
-  const futurePayments = payments
-    .filter((p) => p.status !== 'cancelled' && p.valueDate && daysFromToday(p.valueDate) > 0)
-    .sort((a, b) => new Date(a.valueDate!).getTime() - new Date(b.valueDate!).getTime())
-
-  const futureTotal = futurePayments.reduce((s, p) => s + (Number(p.amount) || 0), 0)
-  const activeTotal = payments
-    .filter((p) => p.status !== 'cancelled')
-    .reduce((s, p) => s + (Number(p.amount) || 0), 0)
-
-  const monthOptions = [...new Set(payments.map((p) => (p.date || '').slice(0, 7)).filter(Boolean))].sort().reverse()
+  const { futurePayments, futureTotal, activeTotal, monthOptions } = useMemo(() => {
+    const future = payments
+      .filter((p) => p.status !== 'cancelled' && p.valueDate && daysFromToday(p.valueDate) > 0)
+      .sort((a, b) => new Date(a.valueDate!).getTime() - new Date(b.valueDate!).getTime())
+    return {
+      futurePayments: future,
+      futureTotal: future.reduce((s, p) => s + (Number(p.amount) || 0), 0),
+      activeTotal: payments
+        .filter((p) => p.status !== 'cancelled')
+        .reduce((s, p) => s + (Number(p.amount) || 0), 0),
+      monthOptions: [...new Set(payments.map((p) => (p.date || '').slice(0, 7)).filter(Boolean))].sort().reverse(),
+    }
+  }, [payments])
 
   // Value date now applies to every payment method: the field is always shown,
   // and on save a blank value date defaults to the payment date (see submit),

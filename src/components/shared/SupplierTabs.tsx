@@ -95,7 +95,7 @@ export interface SupplierTabsProps {
   returns: ReturnEntry[]
   onOpenInvoice: (inv: Invoice) => void
   onOpenDelivery?: (deliveryNoteId: string) => void
-  onArriveOrder?: (orderId: string) => void
+  onArriveOrder?: (orderId: string) => void | Promise<unknown>
   /** "ביטול הגעה" — both roles, no confirmation (owner, 28.11). */
   onUnarriveOrder?: (orderId: string) => Promise<void>
   onOpenDoc: (driveLink?: string, storagePath?: string) => void
@@ -111,6 +111,8 @@ export interface SupplierTabsProps {
   children?: React.ReactNode
   tab: RecordTab | string
   onTab: (t: RecordTab | string) => void
+  /** The parent's data is still on its first read — empty lists say "טוען…". */
+  loading?: boolean
 }
 
 function TabButton({ label, count, alerts, selected, onClick }: { label: string; count?: number; alerts?: number; selected: boolean; onClick: () => void }) {
@@ -138,14 +140,21 @@ function TabButton({ label, count, alerts, selected, onClick }: { label: string;
   )
 }
 
-function ActionButton({ onClick, children, primary = false }: { onClick: () => void; children: React.ReactNode; primary?: boolean }) {
+function ActionButton({ onClick, children, primary = false, disabled = false }: {
+  onClick: () => void; children: React.ReactNode; primary?: boolean
+  /** While a save is in flight: the button is inert AND looks it, so a second tap
+   *  neither fires again nor leaves the person wondering whether the first did. */
+  disabled?: boolean
+}) {
   return (
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
       className="inline-flex items-center gap-1.5 font-bold"
       style={{
-        minHeight: MIN, padding: '0 16px', fontSize: '14px', fontFamily: 'inherit', cursor: 'pointer', borderRadius: '10px',
+        minHeight: MIN, padding: '0 16px', fontSize: '14px', fontFamily: 'inherit', cursor: disabled ? 'wait' : 'pointer', borderRadius: '10px',
+        opacity: disabled ? 0.6 : 1,
         border: primary ? 'none' : '1px solid var(--brand-primary)',
         background: primary ? 'var(--brand-primary)' : 'white',
         color: primary ? 'white' : 'var(--brand-primary)',
@@ -197,8 +206,10 @@ function Notes(props: React.ComponentProps<typeof RecordNotesThread>) {
   )
 }
 
-function Empty({ text }: { text: string }) {
-  return <p className="text-center text-gray-400" style={{ fontSize: '15px', padding: '36px 12px', margin: 0 }}>{text}</p>
+function Empty({ text, loading = false }: { text: string; loading?: boolean }) {
+  // While the first read is still out, "no invoices" is a false statement — the
+  // list is empty only because it has not arrived. Say that instead.
+  return <p className="text-center text-gray-400" style={{ fontSize: '15px', padding: '36px 12px', margin: 0 }}>{loading ? 'טוען…' : text}</p>
 }
 
 function Chips<K extends string>({ value, onChange, items }: { value: K; onChange: (k: K) => void; items: [K, string, number][] }) {
@@ -233,6 +244,14 @@ export default function SupplierTabs(p: SupplierTabsProps) {
   const [openKey, setOpenKey] = useState<string | null>(p.initialOpenKey ?? null)
   const [q, setQ] = useState('')
   const [orderView, setOrderView] = useState<'open' | 'arrived'>(p.initialOrderView ?? 'open')
+  // Which order's 👍 is saving. Home's list (UpcomingOrders) always tracked this;
+  // here it did not, so a double tap marked the same order arrived twice.
+  const [arriving, setArriving] = useState<string | null>(null)
+  const arrive = (id: string) => {
+    if (arriving || !p.onArriveOrder) return
+    setArriving(id)
+    void Promise.resolve(p.onArriveOrder(id)).finally(() => setArriving(null))
+  }
   // A later 👍 on the same card re-targets the row without remounting it —
   // adjusted during render when the target changes (React's documented
   // alternative to an effect that only copies a prop into state).
@@ -351,7 +370,7 @@ export default function SupplierTabs(p: SupplierTabsProps) {
               />
             </div>
           </div>
-          {shownInvoices.length === 0 && <Empty text="אין חשבוניות עבור ספק זה" />}
+          {shownInvoices.length === 0 && <Empty loading={p.loading} text="אין חשבוניות עבור ספק זה" />}
           {shownInvoices.map(inv => {
             const k = `inv:${inv.id}`
             const notes = deliveriesFor(inv.id).map(id => noteById.get(id)).filter(Boolean) as DeliveryNote[]
@@ -379,7 +398,7 @@ export default function SupplierTabs(p: SupplierTabsProps) {
 
       {tab === 'deliveries' && (
         <div className="bg-white rounded-2xl border overflow-hidden" style={{ borderColor: HAIR }}>
-          {deliveries.length === 0 && <Empty text="אין תעודות משלוח עבור ספק זה" />}
+          {deliveries.length === 0 && <Empty loading={p.loading} text="אין תעודות משלוח עבור ספק זה" />}
           {deliveries.map(n => {
             const k = `dn:${n.id}`
             const o = orderOfNote(n.id)
@@ -424,7 +443,7 @@ export default function SupplierTabs(p: SupplierTabsProps) {
           <Chips value={orderView} onChange={v => { setOrderView(v); setOpenKey(null) }}
             items={[['open', 'בדרך', openOrders.length], ['arrived', 'הזמנות שהגיעו', arrivedOrders.length]]} />
           {(orderView === 'open' ? openOrders : arrivedOrders).length === 0 && (
-            <Empty text={orderView === 'open' ? 'אין הזמנות פתוחות לספק זה' : 'עוד לא הגיעו הזמנות'} />
+            <Empty loading={p.loading} text={orderView === 'open' ? 'אין הזמנות פתוחות לספק זה' : 'עוד לא הגיעו הזמנות'} />
           )}
           {(orderView === 'open' ? openOrders : arrivedOrders).map(o => {
             const k = `ord:${o.id}`
@@ -443,7 +462,7 @@ export default function SupplierTabs(p: SupplierTabsProps) {
                   riders.length > 0 && `עבור ${riders.map(c => c.customerName).join(', ')}`,
                 ].filter(Boolean).join(' · ')}
                 badge={isOnTheWay(o) && p.onArriveOrder
-                  ? <LikeButton onClick={() => p.onArriveOrder!(o.id)} />
+                  ? <LikeButton busy={arriving === o.id} onClick={() => arrive(o.id)} />
                   : o.arrivedAt ? <span className="font-bold" style={{ fontSize: '12.5px', color: '#166534' }}>הגיעה {dayIso(o.arrivedAt)}</span> : undefined}
               >
                 <SupplierOrderBody
@@ -480,7 +499,7 @@ export default function SupplierTabs(p: SupplierTabsProps) {
 
       {tab === 'returns' && (
         <div className="bg-white rounded-2xl border overflow-hidden" style={{ borderColor: HAIR }}>
-          {returnsAndCredits.length === 0 && <Empty text="אין זיכויים או חזרות עבור ספק זה" />}
+          {returnsAndCredits.length === 0 && <Empty loading={p.loading} text="אין זיכויים או חזרות עבור ספק זה" />}
           {returnsAndCredits.map(item => {
             if (item.kind === 'credit') {
               const inv = item.inv
@@ -598,7 +617,7 @@ function SupplierOrderBody({ order: o, supplierId, arrived, hasGoods, riders, fo
         {hasGoods && onOpenDelivery && <ActionButton onClick={onOpenDelivery}>תעודת משלוח ←</ActionButton>}
         {riders > 0 && <ActionButton onClick={onCustomers}>להזמנות הלקוחות ←</ActionButton>}
         {arrived && onUnarrive && (
-          <ActionButton onClick={() => { if (!busy) void run(onUnarrive) }}><Undo2 className="w-4 h-4" />ביטול הגעה</ActionButton>
+          <ActionButton disabled={busy} onClick={() => { if (!busy) void run(onUnarrive) }}><Undo2 className="w-4 h-4" />{busy ? 'מבטלת…' : 'ביטול הגעה'}</ActionButton>
         )}
         {!editing && (
           <ActionButton onClick={() => { setDesc(o.description); setExpected(displayToIso(o.expectedDate)); setEditing(true) }}>
@@ -618,7 +637,7 @@ function SupplierOrderBody({ order: o, supplierId, arrived, hasGoods, riders, fo
             <input type="date" value={expected} onChange={e => setExpected(e.target.value)} style={input} />
           </label>
           <div className="flex items-end gap-2">
-            <ActionButton primary onClick={() => { if (!busy) void run(async () => {
+            <ActionButton primary disabled={busy} onClick={() => { if (!busy) void run(async () => {
               await onUpdate({ description: desc.trim(), customerName: o.customerName ?? '', customerPhone: o.customerPhone ?? '', expectedDate: expected })
               setEditing(false)
             }) }}>{busy ? 'שומרת…' : 'שמירה'}</ActionButton>
@@ -635,7 +654,7 @@ function SupplierOrderBody({ order: o, supplierId, arrived, hasGoods, riders, fo
             <p className="font-bold text-gray-800" style={{ fontSize: '16px', margin: 0 }}>בטוח לבטל את ההזמנה?</p>
             <p style={{ fontSize: '13.5px', color: '#6B7280', margin: 0 }}>{o.description || 'הזמנה'} · הוזמן {o.date}</p>
             <div className="flex gap-2">
-              <ActionButton primary onClick={() => { if (!busy) void run(async () => { await onCancel(); setConfirmCancel(false) }) }}>כן, לבטל</ActionButton>
+              <ActionButton primary disabled={busy} onClick={() => { if (!busy) void run(async () => { await onCancel(); setConfirmCancel(false) }) }}>{busy ? 'מבטלת…' : 'כן, לבטל'}</ActionButton>
               <ActionButton onClick={() => setConfirmCancel(false)}>לא</ActionButton>
             </div>
           </div>

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { ledgerRowProps, type OpenLedgerRow } from '../lib/ledgerOpen'
 import { SupplierInfoStrip } from './shared/SupplierInfoStrip'
 import SupplierTabs, { type RecordTab } from './shared/SupplierTabs'
@@ -210,15 +210,15 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
   }
   const { logoUrl } = useAppLogo()
   const [resetOpen, setResetOpen] = useState(false)
-  const { data: allInvoices } = useInvoices()
+  const { data: allInvoices, loading: invLoading } = useInvoices()
   const { data: allPayments } = usePayments()
-  const { data: allNotes, create: createDeliveryNote } = useDeliveryNotes()
+  const { data: allNotes, loading: dnLoading, create: createDeliveryNote } = useDeliveryNotes()
   const { data: deliveryLinks } = useDeliveryLinks()
   // Computed once per card, from the rows already in hand.
   const computedRows = computedAmountNotes(
     allNotes.filter(n => n.supplierId === supplier.id),
   )
-  const { data: allReturns, create: createReturn } = useReturns()
+  const { data: allReturns, loading: retLoading, create: createReturn } = useReturns()
   const { data: employees } = useEmployees()
   const { data: allSuppliers } = useSuppliers()
   const { data: allStatements } = useStatements()
@@ -230,14 +230,20 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
   // payments was oldest-first (the hook orders by value_date ascending for the
   // future-payments view). The owner asked whether the supplier card had been
   // checked too; it had not, and it was the worse of the two cases.
-  const invoices = allInvoices.filter((inv) => inv.supplierId === supplier.id).sort(newestFirst)
-  const payments = allPayments.filter((pay) => pay.supplier_id === supplier.id && pay.status !== 'cancelled').sort(newestFirst)
-  const notes      = allNotes.filter((n) => n.supplierId === supplier.id).sort(newestFirst)
+  //
+  // Memoized (29.11.2026): this screen re-renders on every keystroke and every
+  // refresh tick, and each render filtered and sorted the WHOLE invoice, payment,
+  // note, return and statement tables, then rebuilt the ledger from them. Now
+  // that happens only when one of those tables actually changes.
+  const sid = supplier.id
+  const invoices = useMemo(() => allInvoices.filter((inv) => inv.supplierId === sid).sort(newestFirst), [allInvoices, sid])
+  const payments = useMemo(() => allPayments.filter((pay) => pay.supplier_id === sid && pay.status !== 'cancelled').sort(newestFirst), [allPayments, sid])
+  const notes      = useMemo(() => allNotes.filter((n) => n.supplierId === sid).sort(newestFirst), [allNotes, sid])
   // Matched by id only — every order is created through the picker, so it always
   // carries one, and matching on name too would attach a namesake's order here.
   const orders     = openForSupplier(supplier.id)
-  const returns    = allReturns.filter((r) => r.supplierId === supplier.id).sort(newestFirst)
-  const statements = allStatements.filter((s) => s.supplier_id === supplier.id).sort(newestFirst)
+  const returns    = useMemo(() => allReturns.filter((r) => r.supplierId === sid).sort(newestFirst), [allReturns, sid])
+  const statements = useMemo(() => allStatements.filter((s) => s.supplier_id === sid).sort(newestFirst), [allStatements, sid])
   // No automatic verdict drives a badge here any more (28.11.2026): the check is manual.
   const statementAlerts = 0
 
@@ -257,8 +263,10 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
   // ledger screen and the suppliers list read the same hook and the same engine,
   // which is the only reason all three can agree about a reset supplier.
   const { asEngineInput: resets, create: createReset, remove: removeReset } = useLedgerResets()
-  const ledgerResult = buildLedger(supplier.id, invoices, payments, openingBalance,
-    { paymentArrangement, resets })
+  const ledgerResult = useMemo(
+    () => buildLedger(sid, invoices, payments, openingBalance, { paymentArrangement, resets }),
+    [sid, invoices, payments, openingBalance, paymentArrangement, resets],
+  )
   const currentBalance = ledgerResult.closingBalance
 
   // Σ invoices for the KPI card excludes flagged rows for the same reason — a
@@ -486,6 +494,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
           (shared/SupplierTabs) — the owner, 05.11: one system, every role. */}
       <SupplierTabs
         supplier={supplier}
+        loading={invLoading || dnLoading || retLoading}
         showAmounts
         before={[{ key: 'ledger', label: 'כרטסת' }]}
         after={[
@@ -503,7 +512,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
         onOpenInvoice={inv => onOpenInvoice?.(inv.id)}
         invoiceExtra={inv => <PaidCell invoice={inv} marks={paidMarks} compact />}
         onOpenDelivery={onOpenDelivery}
-        onArriveOrder={id => { void arrival.arrive(id) }}
+        onArriveOrder={id => arrival.arrive(id)}
         onUnarriveOrder={unarrive}
         onOpenDoc={(link, path) => { void openDoc(link, path) }}
         onIntake={() => setIntake(true)}

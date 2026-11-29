@@ -9,6 +9,7 @@ import { useSuppliers } from '../../hooks/useSuppliers'
 import { useOrders } from '../../hooks/useOrders'
 import { SearchableSelect } from '../SearchableSelect'
 import { PdfPreviewModal } from '../PdfPreviewModal'
+import { useFlash } from '../ui/Flash'
 import { supabase } from '../../lib/supabase'
 import {
   FormModal as ReturnFormModal,
@@ -56,7 +57,7 @@ interface Props {
   /** Who is capturing — stamped on the row for audit, as the camera path does. */
   userEmail?: string
   /** 👍 "הסחורה הגיעה" on a supplier order (the dashboard owns arrival). */
-  onArriveOrder?: (orderId: string) => void
+  onArriveOrder?: (orderId: string) => void | Promise<unknown>
 }
 
 
@@ -188,19 +189,26 @@ function ReceiptFormModal({ form, setForm, supplierName, employees, onSave, onCl
 }
 
 export default function EmployeeSupplierView({ supplier, tab, onTab, openKey, orderView, invoiceId, onOpenInvoice, onCloseInvoice, onOpenPipeline, userEmail, onArriveOrder }: Props) {
-  const { data: allInvoices, saveNotes: saveInvoiceNotes, saveLineItems: saveInvoiceLineItems } = useInvoices()
-  const { data: allDeliveries, create: createDeliveryNote } = useDeliveryNotes()
-  const { data: allReturns, create: createReturn } = useReturns()
+  const { data: allInvoices, loading: invLoading, saveNotes: saveInvoiceNotes, saveLineItems: saveInvoiceLineItems } = useInvoices()
+  const { data: allDeliveries, loading: dnLoading, create: createDeliveryNote } = useDeliveryNotes()
+  const { data: allReturns, loading: retLoading, create: createReturn } = useReturns()
   const { data: employees }        = useEmployees()
   const { data: suppliers }        = useSuppliers()
   const {
     data: allOrders, openForSupplier, create: createOrder,
     setCustomerStatus, cancel: cancelOrder, uncancel: uncancelOrder, update: updateOrder, unarrive,
+    loading: ordLoading,
   } = useOrders()
 
 
   const selectedInvoice = invoiceId ? allInvoices.find(i => i.id === invoiceId) ?? null : null
   const [showReturnForm, setShowReturnForm] = useState(false)
+  // A return save in flight, and why the last one failed — shown in the form,
+  // which now stays open until the server has answered.
+  const [returnSaving, setReturnSaving] = useState(false)
+  const [returnErr, setReturnErr] = useState<string | null>(null)
+  // "Saved" after a form that closes itself — see ui/Flash.
+  const [flash, showFlash] = useFlash()
   const [returnForm, setReturnForm] = useState<FormState>(emptyForm())
   const [showReceiptForm, setShowReceiptForm] = useState(false)
   const [newOrder, setNewOrder] = useState(false)
@@ -274,7 +282,11 @@ export default function EmployeeSupplierView({ supplier, tab, onTab, openKey, or
     if (!returnForm.supplierId || !returnForm.reason.trim() || !returnForm.dateIso) return
     const sup = suppliers.find((s) => s.id === returnForm.supplierId)
     const emp = employees.find((e) => e.id === returnForm.employeeId)
-    setShowReturnForm(false)
+    // The form used to close BEFORE the save, with the error "surfaced by the
+    // hook" — which nothing on this screen renders. A refused return vanished
+    // with the form. Now: save, then close; a failure keeps the form and says why.
+    setReturnSaving(true)
+    setReturnErr(null)
     try {
       await createReturn({
         date: isoToDisplay(returnForm.dateIso),
@@ -289,8 +301,12 @@ export default function EmployeeSupplierView({ supplier, tab, onTab, openKey, or
         employeeId: returnForm.employeeId || null,
         createdBy: emp?.name ?? '',
       } as Parameters<typeof createReturn>[0])
-    } catch {
-      // hook surfaces the error
+      setShowReturnForm(false)
+      showFlash('החזרה נשמרה')
+    } catch (e) {
+      setReturnErr(`החזרה לא נשמרה — ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setReturnSaving(false)
     }
   }
 
@@ -303,6 +319,7 @@ export default function EmployeeSupplierView({ supplier, tab, onTab, openKey, or
       lockedSupplier={{ id: supplier.id, name: supplier.name }}
       capturedBy={userEmail}
       onClose={() => setIntake(false)}
+      onSaved={() => showFlash('הסחורה נקלטה')}
       // The employee HAS the delivery page — it is the same one the row in the
       // list below opens. A photographed note that turns out to be on file
       // therefore lands on the delivery itself, exactly as it does for the
@@ -325,7 +342,8 @@ export default function EmployeeSupplierView({ supplier, tab, onTab, openKey, or
         customerStatus: o.customerStatus,
       }))}
       onClose={() => setNewOrder(false)}
-      onCreate={async d => { await createOrder(d) }}
+      // Closes itself on success, like the same form on the home screen does.
+      onCreate={async d => { await createOrder(d); setNewOrder(false); showFlash('ההזמנה נשמרה') }}
     />
   )
 
@@ -346,6 +364,7 @@ export default function EmployeeSupplierView({ supplier, tab, onTab, openKey, or
 
   return (
     <div className="space-y-5">
+      {flash}
       {/* Supplier name */}
       <div className="text-right">
         <h1 className="font-black text-gray-800" style={{ fontSize: '22px' }}>{supplier.name}</h1>
@@ -371,6 +390,7 @@ export default function EmployeeSupplierView({ supplier, tab, onTab, openKey, or
 
       <SupplierTabs
         supplier={supplier}
+        loading={invLoading || dnLoading || retLoading || ordLoading}
         tab={tab}
         onTab={t => { onTab(t); setIntake(false); setNewOrder(false) }}
         initialOpenKey={openKey}
@@ -417,7 +437,9 @@ export default function EmployeeSupplierView({ supplier, tab, onTab, openKey, or
           setForm={setReturnForm}
           isEdit={false}
           onSave={handleSaveReturn}
-          onClose={() => setShowReturnForm(false)}
+          saving={returnSaving}
+          saveError={returnErr}
+          onClose={() => { setShowReturnForm(false); setReturnErr(null) }}
           suppliers={suppliers}
           invoices={allInvoices}
           employees={employees}

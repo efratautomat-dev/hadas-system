@@ -16,7 +16,11 @@
 //   3. The copy bundled in `public/` is the fallback, so the export never breaks
 //      if Storage is empty or unreachable.
 
-import ExcelJS from 'exceljs'
+// Loaded on first use, not with the app. These libraries are only needed for
+// an export or an upload, and statically imported they sat in the main bundle
+// that every tablet downloads on every start.
+import type { Worksheet } from 'exceljs'
+const loadExcelJS = async () => (await import('exceljs')).default
 import { supabase } from './supabase'
 
 /** Storage bucket + path holding the owner-uploaded template. */
@@ -42,7 +46,7 @@ export interface LoadedTemplate {
 // these marks the header row, so a renamed column elsewhere doesn't break detection.
 const HEADER_MARKERS = ['סוג_פעולה', 'סוג פעולה', 'סוג_תשלום']
 
-function findHeaderRow(sheet: ExcelJS.Worksheet): { row: number; headers: string[] } {
+function findHeaderRow(sheet: Worksheet): { row: number; headers: string[] } {
   // Scan the first few rows — some templates carry a title or a blank line above
   // the headers.
   for (let r = 1; r <= Math.min(10, sheet.rowCount || 10); r++) {
@@ -87,6 +91,7 @@ export async function loadBizboxTemplate(): Promise<LoadedTemplate> {
   // ExcelJS is used to READ the header layout only. Writing goes through
   // lib/bizboxWrite, which edits the original bytes — an ExcelJS round-trip
   // corrupts the template's data-validation ranges and drops its drawings.
+  const ExcelJS = await loadExcelJS()
   const workbook = new ExcelJS.Workbook()
   await workbook.xlsx.load(buf.slice(0))
 
@@ -104,6 +109,7 @@ export async function loadBizboxTemplate(): Promise<LoadedTemplate> {
  * with an unusable file would break the export at the worst possible moment.
  */
 export async function inspectTemplateFile(file: File): Promise<{ headers: string[]; sheetName: string }> {
+  const ExcelJS = await loadExcelJS()
   const wb = new ExcelJS.Workbook()
   await wb.xlsx.load(await file.arrayBuffer())
   const sheet = wb.worksheets[0]

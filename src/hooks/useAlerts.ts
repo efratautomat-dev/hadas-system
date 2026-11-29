@@ -24,7 +24,12 @@ export function useAlerts() {
   const load = useCallback(async () => {
     try {
       const [{ data: rows, error }, disabled] = await Promise.all([
-        supabase.from('alerts').select('*').order('created_at', { ascending: false }),
+        // Handled alerts are filtered IN THE QUERY, not after it. They stay in the
+        // table forever, and PostgREST answers at most 1000 rows — so filtering in
+        // JS meant that once the table passed 1000, the oldest OPEN alerts fell
+        // off the screen, the counters and the badge. (`live` below still runs:
+        // the demo client treats .neq as a no-op.)
+        supabase.from('alerts').select('*').neq('status', 'resolved').order('created_at', { ascending: false }),
         loadDisabledAlertTypes(),
       ])
       // Tier AND her own switches (Settings → התראות) — one predicate, applied
@@ -37,7 +42,11 @@ export function useAlerts() {
       // one source, for the same reason the tier filter is.
       const live = (status: unknown) => status !== 'resolved'
 
-      if (!error && rows && rows.length > 0) {
+      // No open alerts is a real answer, not a reason to show sample data. With
+      // handled alerts filtered in the query, an empty result is the normal state
+      // of a tidy inbox — and the old `rows.length > 0` test would have put the
+      // FICTITIOUS mockAlerts on the production screen exactly then.
+      if (!error && rows) {
         setData(
           // Tier filter lives HERE, at the single source every consumer reads —
           // the dashboard feed, the alerts screen, its status counters and the
@@ -61,15 +70,13 @@ export function useAlerts() {
           }),
         )
       } else {
-        console.warn(
-          '[useAlerts] falling back to mockAlerts — supabase returned no rows or an error:',
-          error ?? '(no rows)',
-        )
-        setData(mockAlerts.filter((a) => shown(a.type) && live(a.status)))
+        // A failed read keeps whatever was last loaded. Sample data only in demo.
+        console.warn('[useAlerts] alerts read failed:', error)
+        if (DEMO_MODE) setData(mockAlerts.filter((a) => shown(a.type) && live(a.status)))
       }
     } catch (e) {
-      console.warn('[useAlerts] falling back to mockAlerts — exception thrown:', e)
-      setData(mockAlerts.filter((a) => a.status !== 'resolved'))
+      console.warn('[useAlerts] alerts read threw:', e)
+      if (DEMO_MODE) setData(mockAlerts.filter((a) => a.status !== 'resolved'))
     } finally {
       setLoading(false)
     }

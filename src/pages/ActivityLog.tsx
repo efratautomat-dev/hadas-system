@@ -48,6 +48,9 @@ const INTAKE: Record<Intake, { label: string; Icon: React.ComponentType<{ style?
   system: { label: 'אוטומטי',     Icon: Clock },
 }
 
+/** How many log rows the screen reads — the newest ones. */
+const ACTIVITY_LOG_LIMIT = 500
+
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
 
 function toEntry(r: RawLog): Entry {
@@ -135,7 +138,14 @@ export default function ActivityLog() {
   const load = useCallback(async () => {
     setLoading(true)
     setError(null)
-    const { data, error: err } = await supabase.from('system_logs').select('*')
+    // Newest first and capped, IN THE QUERY. With no order and no limit,
+    // PostgREST returned whichever 1000 rows Postgres reached first, so once the
+    // table passed 1000 rows the newest — the ones anybody opens this screen
+    // for — were the ones missing. Sorting afterwards could not bring them back.
+    const { data, error: err } = await supabase
+      .from('system_logs').select('*')
+      .order('timestamp', { ascending: false })
+      .limit(ACTIVITY_LOG_LIMIT)
     if (err) setError(err.message)
     setRows((data ?? []) as RawLog[])
     setLoading(false)

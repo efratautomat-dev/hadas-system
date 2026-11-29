@@ -130,7 +130,7 @@ export default function VatControlPanel() {
   }
 
   async function downloadSample() {
-    await saveOrShareFile(`תשומות_לדוגמה_${per}.xlsx`, sheetToXlsx(sampleCpaSheet(per, ourAll, sample === 'ok')))
+    await saveOrShareFile(`תשומות_לדוגמה_${per}.xlsx`, await sheetToXlsx(sampleCpaSheet(per, ourAll, sample === 'ok')))
   }
 
   function run(source = 'העלאה ידנית', f = file, map = mapping) {

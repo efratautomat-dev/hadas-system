@@ -23,7 +23,9 @@ const isoOf = (d: string) => {
   return m ? `${m[3]}-${m[2]}-${m[1]}` : ''
 }
 
-export default function UpcomingOrders({ orders, onLike, onOpenSupplier }: {
+export default function UpcomingOrders({ orders, onLike, onOpenSupplier, loading = false }: {
+  /** First read still out — "no orders on the way" would be a false statement. */
+  loading?: boolean
   /** Every order (any state); filtered here. */
   orders: Order[]
   onLike: (orderId: string) => Promise<void>
@@ -59,7 +61,7 @@ export default function UpcomingOrders({ orders, onLike, onOpenSupplier }: {
       </div>
 
       {upcoming.length === 0 && (
-        <p className="text-center text-gray-400" style={{ fontSize: '14px', padding: '24px 12px', margin: 0 }}>אין הזמנות בדרך</p>
+        <p className="text-center text-gray-400" style={{ fontSize: '14px', padding: '24px 12px', margin: 0 }}>{loading ? 'טוען…' : 'אין הזמנות בדרך'}</p>
       )}
 
       {listed.map(o => {
