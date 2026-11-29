@@ -46,6 +46,22 @@ async function isAuthorized(req: Request, supabase: SupabaseClient): Promise<boo
   return false;
 }
 
+// ─── Retry cap ─────────────────────────────────────────────────────────────────
+//
+// An email that fails used to be left unlabelled "to retry next run" with no
+// count, so it was retried forever. In production one empty Gmail DRAFT of the
+// payment template failed to parse every five minutes ~70,000 times. Now: count
+// attempts in `ingest_failures` (the table invoices-ingest already uses for the
+// same purpose), and on the MAX_PAYMENT_ATTEMPTS-th failure park the email behind
+// FAILED_LABEL_NAME, raise one alert, and stop. Removing the label re-queues it.
+//
+// The counter key is prefixed: both functions read the same mailbox, and an
+// unprefixed id could share a row with an invoices-ingest counter.
+const MAX_PAYMENT_ATTEMPTS = 3;
+const PROCESSED_LABEL_NAME = "תשלומים שנקלטו";
+const FAILED_LABEL_NAME    = "תשלומים שנכשלו";
+const failureKey = (msgId: string) => `payments:${msgId}`;
+
 // ─── Logger (writes to system_logs + console) ──────────────────────────────────
 
 type LogLevel = "debug" | "info" | "warn" | "error";
@@ -62,6 +78,11 @@ function makeLogger(supabase: SupabaseClient) {
     try { contextStr = context ? JSON.stringify(context) : ""; }
     catch { contextStr = "[unserializable context]"; }
     console.log(line, contextStr);
+    // `debug` goes to the function's own log (Supabase dashboard) and NEVER to
+    // system_logs. On a five-minute cron the debug lines were five of the ~8 rows
+    // every run wrote, and with one email stuck in a retry loop that grew the
+    // table to 203 MB of a 500 MB free-tier database (production, 29.11.2026).
+    if (level === "debug") return;
     try {
       // supabase-js v2 returns { data, error } — a DB error does NOT throw,
       // so the error must be inspected explicitly or the write fails silently.
@@ -118,6 +139,7 @@ interface GmailPart {
 
 interface GmailMessage {
   id: string;
+  threadId?: string;
   internalDate: string; // ms-since-epoch as string
   payload: GmailPart & {
     headers: Array<{ name: string; value: string }>;
@@ -125,9 +147,12 @@ interface GmailMessage {
 }
 
 async function listMessageIds(token: string, query: string): Promise<string[]> {
+  // `-in:drafts` on EVERY list: a draft is not mail that arrived. messages.list
+  // returns drafts like any other message, and an empty draft of the payment
+  // template was exactly the email that looped 70,000 times (29.11.2026).
   const url =
     `https://gmail.googleapis.com/gmail/v1/users/me/messages` +
-    `?q=${encodeURIComponent(query)}&maxResults=25`;
+    `?q=${encodeURIComponent(`${query} -in:drafts`)}&maxResults=25`;
   console.log("[listMessages] query:", query);
   const resp = await fetch(url, {
     headers: { Authorization: `Bearer ${token}` },
@@ -164,6 +189,43 @@ async function getLabelId(
     labels?: Array<{ id: string; name: string }>;
   };
   return data.labels?.find((l) => l.name === labelName)?.id ?? null;
+}
+
+/** The label's id, creating the label when it does not exist yet. Null on failure. */
+async function ensureLabelId(token: string, labelName: string): Promise<string | null> {
+  const existing = await getLabelId(token, labelName);
+  if (existing) return existing;
+  const resp = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/labels", {
+    method:  "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body:    JSON.stringify({
+      name: labelName, labelListVisibility: "labelShow", messageListVisibility: "show",
+    }),
+  });
+  if (!resp.ok) return null;
+  return ((await resp.json()) as { id?: string }).id ?? null;
+}
+
+/** The mailbox address, for the alert's link. Same lookup invoices-ingest uses. */
+async function getMailbox(token: string): Promise<string | null> {
+  try {
+    const resp = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/profile", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (resp.ok) {
+      const addr = ((await resp.json()) as { emailAddress?: string }).emailAddress;
+      if (addr) return addr;
+    }
+  } catch { /* fall back below */ }
+  return Deno.env.get("GMAIL_USER_EMAIL") || null;
+}
+
+// Copy of invoices-ingest's buildGmailLink — see the reasons there: the THREAD id
+// (always resolves), and the address in `?authuser=`, never in the path (404).
+function buildGmailLink(apiMsgId: string, mailbox: string | null, threadId: string | undefined): string {
+  const id = threadId || apiMsgId;
+  if (!mailbox) return `https://mail.google.com/mail/u/0/#all/${id}`;
+  return `https://mail.google.com/mail/?authuser=${encodeURIComponent(mailbox)}#all/${id}`;
 }
 
 async function modifyLabels(
@@ -501,6 +563,91 @@ interface IngestResult {
   ts:        string;
 }
 
+interface FailureMeta {
+  subject:  string;
+  from:     string;
+  emailFmt: string;
+  threadId?: string;
+}
+
+/**
+ * One email failed. Count it; under the cap leave it for the next run, at the cap
+ * park it behind FAILED_LABEL_NAME (out of the query), raise ONE alert and stop.
+ * Returns true when parked. Never throws — a failure to record a failure must not
+ * become a second, unrecorded one.
+ */
+async function recordFailureAndMaybePark(
+  supabase: SupabaseClient,
+  log:      Logger,
+  token:    string,
+  msgId:    string,
+  meta:     FailureMeta | null,
+  errorMsg: string,
+  detail?:  Record<string, unknown>,
+): Promise<boolean> {
+  try {
+    const key = failureKey(msgId);
+    const { data: row } = await supabase
+      .from("ingest_failures").select("attempts").eq("gmail_message_id", key).maybeSingle();
+    const attempts = (row?.attempts ?? 0) + 1;
+    await supabase.from("ingest_failures").upsert(
+      { gmail_message_id: key, attempts, last_error: errorMsg.slice(0, 500),
+        last_attempt_at: new Date().toISOString() },
+      { onConflict: "gmail_message_id" },
+    );
+
+    if (attempts < MAX_PAYMENT_ATTEMPTS) {
+      await log("warn", `${errorMsg} (attempt ${attempts}/${MAX_PAYMENT_ATTEMPTS}) — will retry next run`,
+        undefined, msgId);
+      return false;
+    }
+
+    const failedLabelId = await ensureLabelId(token, FAILED_LABEL_NAME);
+    if (failedLabelId) await modifyLabels(token, msgId, [failedLabelId], ["UNREAD"]);
+
+    const messageLink = buildGmailLink(msgId, await getMailbox(token), meta?.threadId);
+    // One alert per email: a re-queued email that fails again must not stack a
+    // second card on top of the first.
+    const { data: existing } = await supabase
+      .from("alerts").select("id")
+      .eq("type", "payment_ingest_failed")
+      .filter("payload->>gmailMessageId", "eq", msgId)
+      .limit(1);
+    if (!existing?.length) {
+      const subject = meta?.subject ?? "(לא ידוע)";
+      const { error: alertErr } = await supabase.from("alerts").insert({
+        type:    "payment_ingest_failed",
+        title:   "קליטת תשלום ממייל נכשלה — טיפול ידני",
+        message: `המייל "${subject}"${meta?.emailFmt ? ` מתאריך ${meta.emailFmt}` : ""} נכשל ` +
+                 `${attempts} פעמים ולא יעובד שוב אוטומטית. אם זה תשלום אמיתי — להזין ידנית. ` +
+                 `לניסיון חוזר: להסיר מהמייל את התווית "${FAILED_LABEL_NAME}".`,
+        payload: {
+          gmailMessageId: msgId, subject, from: meta?.from ?? "", emailDate: meta?.emailFmt ?? "",
+          messageLink, attempts, lastError: errorMsg.slice(0, 300),
+        },
+        status:  "unread",
+      });
+      if (alertErr) {
+        await log("error", "payment_ingest_failed alert insert failed",
+          { code: alertErr.code, message: alertErr.message }, msgId);
+      }
+    }
+    // The detail (e.g. the body preview) is written ONCE, here, not on every try.
+    await log("error",
+      `${errorMsg} — failed ${attempts}×, parked behind "${FAILED_LABEL_NAME}", will not retry`,
+      { ...(detail ?? {}), labelled: !!failedLabelId }, msgId);
+    return true;
+  } catch (e) {
+    console.error("[recordFailure] threw:", e instanceof Error ? e.message : String(e));
+    return false;
+  }
+}
+
+/** Success: the email is in (or already was). Its failure counter, if any, goes. */
+async function clearFailure(supabase: SupabaseClient, msgId: string): Promise<void> {
+  await supabase.from("ingest_failures").delete().eq("gmail_message_id", failureKey(msgId));
+}
+
 async function ingestPayments(
   supabase: SupabaseClient,
   log: Logger,
@@ -516,7 +663,7 @@ async function ingestPayments(
   const token = await getGmailAccessToken();
   await log("debug", "gmail token OK");
 
-  const processedLabelId = await getLabelId(token, "תשלומים שנקלטו");
+  const processedLabelId = await getLabelId(token, PROCESSED_LABEL_NAME);
   await log("debug", "resolved processed label", { processedLabelId });
 
   // Fetch payment emails not yet tagged as processed.
@@ -524,16 +671,19 @@ async function ingestPayments(
   // read immediately (and filed under Sent), so requiring unread silently
   // excluded the very payment emails we need. Idempotency is enforced via the
   // `-label:"תשלומים שנקלטו"` filter plus the `source_message_id` dedupe below.
+  // Parked emails (FAILED_LABEL_NAME) are excluded; drafts are excluded inside
+  // listMessageIds.
   const query =
-    'to:h8420785+payments@gmail.com -label:"תשלומים שנקלטו"';
+    `to:h8420785+payments@gmail.com -label:"${PROCESSED_LABEL_NAME}" -label:"${FAILED_LABEL_NAME}"`;
   const messageIds = await listMessageIds(token, query);
 
-  await log("info", `found ${messageIds.length} messages`, { query, messageIds });
-
+  // A run that found nothing writes NOTHING to system_logs. Every five minutes,
+  // forever, "found 0" + "done" was two rows a run of no information.
   if (messageIds.length === 0) {
-    await log("info", "no messages to process — done");
+    await log("debug", "no messages to process — done");
     return result;
   }
+  await log("info", `found ${messageIds.length} messages`, { messageIds });
 
   const { data: supplierRows } = await supabase
     .from("suppliers")
@@ -542,6 +692,9 @@ async function ingestPayments(
   await log("debug", `loaded ${suppliers.length} suppliers for matching`);
 
   for (const msgId of messageIds) {
+    // Filled once the message is fetched, so a failure after that point can name
+    // the email in its alert.
+    let meta: FailureMeta | null = null;
     try {
       await log("debug", "processing message", undefined, msgId);
 
@@ -569,6 +722,7 @@ async function ingestPayments(
         if (processedLabelId) {
           await modifyLabels(token, msgId, [processedLabelId], ["UNREAD"]);
         }
+        await clearFailure(supabase, msgId);
         result.skipped++;
         continue;
       }
@@ -576,7 +730,9 @@ async function ingestPayments(
       const message  = await getMessage(token, msgId);
 
       // Log subject and labels for this message
-      const subject = message.payload.headers.find(h => h.name.toLowerCase() === "subject")?.value ?? "(no subject)";
+      const header = (n: string) =>
+        message.payload.headers.find(h => h.name.toLowerCase() === n)?.value ?? "";
+      const subject = header("subject") || "(no subject)";
       const labelIds = (message as unknown as { labelIds?: string[] }).labelIds ?? [];
       await log("debug", "fetched message", { subject, labelIds }, msgId);
 
@@ -589,10 +745,13 @@ async function ingestPayments(
           year: "numeric",
         });
 
+      meta = { subject, from: header("from"), emailFmt, threadId: message.threadId };
+
       const parsed = parseEmailBody(body);
       if (!parsed) {
-        await log("warn", "parse failed — not labeled, will retry next run",
-          { bodyPreview: body.slice(0, 500) }, msgId);
+        const parked = await recordFailureAndMaybePark(supabase, log, token, msgId, meta,
+          "parse failed", { bodyPreview: body.slice(0, 500) });
+        if (parked) result.alerts++;
         result.errors.push(`Parse failed for message ${msgId}`);
         continue;
       }
@@ -659,8 +818,10 @@ async function ingestPayments(
               }
             }
             if (!supplierId) {
-              await log("error", "supplier auto-create failed — not labeled, will retry next run",
-                { code: supErr.code, message: supErr.message, details: supErr.details, typedName }, msgId);
+              const parked = await recordFailureAndMaybePark(supabase, log, token, msgId, meta,
+                "supplier auto-create failed",
+                { code: supErr.code, message: supErr.message, details: supErr.details, typedName });
+              if (parked) result.alerts++;
               result.errors.push(`Supplier create failed for ${msgId}: ${supErr.message}`);
               continue;
             }
@@ -691,10 +852,13 @@ async function ingestPayments(
       if (insErr) {
         if (insErr.code === "23505") {
           await log("info", "skip — unique constraint (already inserted by concurrent run)", undefined, msgId);
+          await clearFailure(supabase, msgId);
           result.skipped++;
         } else {
-          await log("error", "payment insert failed — not labeled, will retry next run",
-            { code: insErr.code, message: insErr.message, details: insErr.details }, msgId);
+          const parked = await recordFailureAndMaybePark(supabase, log, token, msgId, meta,
+            "payment insert failed",
+            { code: insErr.code, message: insErr.message, details: insErr.details });
+          if (parked) result.alerts++;
           result.errors.push(
             `DB insert failed for ${msgId}: ${insErr.message}`,
           );
@@ -740,10 +904,13 @@ async function ingestPayments(
       if (processedLabelId) {
         await modifyLabels(token, msgId, [processedLabelId], ["UNREAD"]);
       }
+      await clearFailure(supabase, msgId);
       result.processed++;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      await log("error", `unhandled error processing message: ${msg}`, undefined, msgId);
+      const parked = await recordFailureAndMaybePark(supabase, log, token, msgId, meta,
+        `unhandled error processing message: ${msg}`);
+      if (parked) result.alerts++;
       result.errors.push(`Error processing ${msgId}: ${msg}`);
     }
   }

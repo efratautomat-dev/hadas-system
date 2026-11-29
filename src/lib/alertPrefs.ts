@@ -47,6 +47,7 @@ export const ALERT_SETTING_GROUPS: AlertSettingGroup[] = [
     { types: ['statement_extract_failed', 'statement_ingest_failed'], label: 'פענוח כרטסת נכשל', desc: 'כרטסת שהמערכת לא הצליחה לקרוא.' },
     { types: ['delivery_note_ingest_failed'], label: 'פענוח תעודת משלוח נכשל', desc: 'תעודה שהמערכת לא הצליחה לקרוא.' },
     { types: ['return_ingest_failed'], label: 'פענוח זיכוי / חזרה נכשל', desc: 'מסמך זיכוי שהמערכת לא הצליחה לקרוא.' },
+    { types: ['payment_ingest_failed'], label: 'קליטת תשלום ממייל נכשלה', desc: 'מייל תשלום שנכשל 3 פעמים ולא ינוסה שוב — אם זה תשלום אמיתי, להזין ידנית.' },
     { types: ['backup_failed'], label: 'הגיבוי השבועי נכשל', desc: 'הגיבוי של ליל ראשון לא הושלם.' },
   ]},
   { bucket: 'action', title: 'פעולה', sub: 'צריך לעשות משהו, לא בהכרח עכשיו', rows: [

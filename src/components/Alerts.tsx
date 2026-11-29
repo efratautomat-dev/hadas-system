@@ -88,6 +88,10 @@ const ALERT_TYPE_CONFIG: Record<string, AlertTypeConf> = {
   delivery_note_ingest_failed: b('פענוח תעודת משלוח נכשל — טיפול ידני', Truck,    'urgent'),
   statement_ingest_failed:     b('פענוח כרטסת נכשל — טיפול ידני',       Scale,    'urgent'),
   return_ingest_failed:        b('פענוח זיכוי/חזרה נכשל — טיפול ידני',  Receipt,  'urgent'),
+  // payments-ingest's twin: a payment email failed MAX_PAYMENT_ATTEMPTS times and
+  // is parked behind the "תשלומים שנכשלו" label. Nothing was saved; the email is
+  // the only place the payment is.
+  payment_ingest_failed:       b('קליטת תשלום נכשלה — טיפול ידני',      Coins,    'urgent'),
 
   // ── Action (orange): a human action is required ──
   supplier_incomplete:         b('ספק – חסר פרטים',         UserPlus,      'action'),
@@ -474,7 +478,8 @@ export function resolveAlertDestination(
     t === 'invoice_no_attachment'  || t === 'invoice_no_valid_attachment' ||
     t === 'statement_no_file'      || t === 'delivery_note_no_file'       ||
     t === 'return_no_file'         || t === 'delivery_note_ingest_failed' ||
-    t === 'statement_ingest_failed'|| t === 'return_ingest_failed'
+    t === 'statement_ingest_failed'|| t === 'return_ingest_failed'        ||
+    t === 'payment_ingest_failed'
   ) {
     openSourceEmail()
     return
