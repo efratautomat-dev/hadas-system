@@ -60,10 +60,12 @@ const ils = (n: number) => '₪' + Math.round(Math.abs(n)).toLocaleString('he-IL
 
 function greeting(): string {
   const hour = new Date().getHours()
-  if (hour >= 5 && hour < 12) return `בוקר טוב ${brand.greetingName}`
-  if (hour >= 12 && hour < 17) return `צהריים טובים ${brand.greetingName}`
-  if (hour >= 17 && hour < 21) return `ערב טוב ${brand.greetingName}`
-  return `לילה טוב ${brand.greetingName}`
+  // No name configured → the greeting alone, without a dangling space.
+  const n = brand.greetingName ? ` ${brand.greetingName}` : ''
+  if (hour >= 5 && hour < 12) return `בוקר טוב${n}`
+  if (hour >= 12 && hour < 17) return `צהריים טובים${n}`
+  if (hour >= 17 && hour < 21) return `ערב טוב${n}`
+  return `לילה טוב${n}`
 }
 
 function longDate(iso: string): string {

@@ -1,4 +1,5 @@
 import { LogOut } from 'lucide-react'
+import { brand } from '../brand.config'
 
 interface Props {
   userEmail: string
@@ -38,14 +39,19 @@ export default function WaitingScreen({ userEmail, onSignOut }: Props) {
           בקרוב כאן יופיעו הפעולות שלך 💜
         </p>
 
+        {/* The manager's address comes from the build (VITE_BRAND_SUPPORT_EMAIL),
+            never from the code — the code is shared by every client. */}
         <p style={{ color: 'var(--ds-muted)', fontSize: '14px', marginBottom: '28px' }}>
-          לשאלות פנו למנהלת:{' '}
-          <a
-            href="mailto:h8420785@gmail.com"
-            style={{ color: 'var(--brand-primary-dark)', textDecoration: 'none' }}
-          >
-            h8420785@gmail.com
-          </a>
+          לשאלות פנו למנהלת
+          {brand.supportEmail && (<>
+            :{' '}
+            <a
+              href={`mailto:${brand.supportEmail}`}
+              style={{ color: 'var(--brand-primary-dark)', textDecoration: 'none' }}
+            >
+              {brand.supportEmail}
+            </a>
+          </>)}
         </p>
 
         <div

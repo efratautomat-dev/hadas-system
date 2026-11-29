@@ -13,10 +13,13 @@
 // ║  Auth: ?key=<AUTH_KEY>. Reuses the shared Drive layout config so no Hebrew  ║
 // ║  folder-name literal lives in this file (RTL-source hazard — see CLAUDE.md).║
 // ╚══════════════════════════════════════════════════════════════════════════╝
-import { DRIVE_ROOT_ID, DRIVE_SUBFOLDERS } from "../_shared/drive-filing.ts";
+import { driveRootId, DRIVE_SUBFOLDERS } from "../_shared/drive-filing.ts";
 
 // Static shared secret for invoking this ad-hoc utility (same pattern as drive-probe).
-const AUTH_KEY = "rc_4f9a2c7e1b8d40a6b3e5c9f27a1d6e0b";
+// From the environment, not the code (30.11.2026): a key written here was the
+// same key in every client's copy, and in the repository for anyone who reads it.
+// Unset = the tool is closed.
+const AUTH_KEY = (Deno.env.get("DRIVE_RECONCILE_KEY") ?? "").trim();
 
 // Safety backstop: never walk more than this many Drive folders (guards against
 // an unexpected cycle / runaway; the invoice tree is year/month/subfolder, tiny).
@@ -136,7 +139,7 @@ async function driveTrashFile(token: string, fileId: string): Promise<void> {
 
 Deno.serve(async (req) => {
   const url = new URL(req.url);
-  if (url.searchParams.get("key") !== AUTH_KEY) return new Response("unauthorized", { status: 401 });
+  if (!AUTH_KEY || url.searchParams.get("key") !== AUTH_KEY) return new Response("unauthorized", { status: 401 });
   const apply = url.searchParams.get("apply") === "1";
 
   try {
@@ -145,7 +148,7 @@ Deno.serve(async (req) => {
     // Scope strictly to the invoice subtree (root → חשבוניות). Delivery notes,
     // statements and returns live under other subfolders and other tables, so
     // walking only חשבוניות keeps this from false-flagging non-invoice files.
-    const invoiceRoot = await findChild(token, DRIVE_ROOT_ID, DRIVE_SUBFOLDERS.invoice);
+    const invoiceRoot = await findChild(token, driveRootId(), DRIVE_SUBFOLDERS.invoice);
     if (!invoiceRoot) {
       return new Response(JSON.stringify({ error: `invoice subfolder not found under root` }, null, 2),
         { status: 500, headers: { "Content-Type": "application/json; charset=utf-8" } });

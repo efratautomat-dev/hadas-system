@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
+import { brand } from '../brand.config'
 import { signedDocUrl } from '../lib/docUrl'
 import { ledgerRowProps, type OpenLedgerRow } from '../lib/ledgerOpen'
 import {
@@ -558,7 +559,7 @@ function DetailPage({
   const method = MATCH_METHOD_TEXT[stmt.match_method ?? 'unknown']
   const warn = method.tone === 'warn'
 
-  const subject = `אי-התאמה בכרטסת ${stmt.month} — חנות הדס`
+  const subject = `אי-התאמה בכרטסת ${stmt.month} — ${brand.appName}`
   const defaultMessage =
     `נמצאה אי-התאמה בכרטסת ${stmt.month}.\n\n` +
     `היתרה לפי הכרטסת שלכם: ${vendor == null ? '—' : formatILS(vendor)}\n` +

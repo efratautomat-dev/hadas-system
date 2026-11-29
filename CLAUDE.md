@@ -228,7 +228,14 @@ Two demo behaviours are worth knowing before you touch either: `app_settings` is
 table whose writes are real** in demo mode (`src/lib/demoSettings.ts`, sessionStorage-backed) —
 because the logo upload lands there and a demo that announces a save it discarded is worse
 than one without the button; and the standalone build **renames itself** via the four
-`VITE_BRAND_*` overrides in `src/brand.config.ts`. That is also why `brand` now separates
+`VITE_BRAND_*` overrides in `src/brand.config.ts`.
+**Since 30.11.2026 no client's identity lives in the code at all** — the defaults
+are the neutral product ("InControl"), and EVERY build, production included, names
+its client through `VITE_BRAND_*` (Vercel env for production). Server-side the same
+rule: the Drive root is `DRIVE_ROOT_FOLDER_ID`, the payments inbox
+`PAYMENTS_INBOX_ADDRESS` — Edge Function secrets, never constants. A client value
+written into the code ends up in every other client's copy. Full list:
+`spec/DEPLOY-PLAN.md §0.7`. That is also why `brand` now separates
 `appName` (the product) from `greetingName` (the person the dashboard greets) — they were the
 same string only because Hadas the system is named after Hadas the owner.
 

@@ -18,7 +18,18 @@
 // ╚══════════════════════════════════════════════════════════════════════════╝
 
 // ── Config (mirrors the live Drive layout) ──────────────────────────────────
-export const DRIVE_ROOT_ID = "1ocbxq5-ReY7WutAm48pKHDiaB8rBe6SM";
+/**
+ * The client's root Drive folder — from the environment, never from the code
+ * (30.11.2026). The code is copied per client; a folder id written here sent
+ * every copy's documents into ONE client's Drive. Set `DRIVE_ROOT_FOLDER_ID` on
+ * each Supabase project (Edge Functions → Secrets). Missing = a loud error, not a
+ * silent write somewhere else.
+ */
+export function driveRootId(): string {
+  const id = (Deno.env.get("DRIVE_ROOT_FOLDER_ID") ?? "").trim();
+  if (!id) throw new Error("DRIVE_ROOT_FOLDER_ID is not set — no Drive folder to file into (set it in the project's Edge Function secrets)");
+  return id;
+}
 export const DRIVE_SUBFOLDERS = {
   invoice:      "חשבוניות",
   partialReturn:"החזר חלקי",
@@ -176,7 +187,7 @@ export async function resolveInvoiceFolder(
 ): Promise<FolderTarget> {
   let plan = planInvoiceFolder(invoiceDate, now, partialReturn);
 
-  const invoiceRoot = await driveEnsureFolder(token, DRIVE_ROOT_ID, DRIVE_SUBFOLDERS.invoice);
+  const invoiceRoot = await driveEnsureFolder(token, driveRootId(), DRIVE_SUBFOLDERS.invoice);
 
   // No folder is ever OPENED for a year that is over, or one that has not begun
   // (owner, 29.11.2026). A year folder that already exists is used as before — a

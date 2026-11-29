@@ -1,4 +1,5 @@
 import { hex } from '../../theme/palette'
+import { brand } from '../../brand.config'
 import { PDF_BASE_CSS, getPdfLogoUrl, todayHebrew, escHtml, openPrintWindow } from './pdfConfig'
 
 export interface ReturnPDFData {
@@ -39,7 +40,7 @@ export function printReturnPDF(data: ReturnPDFData): void {
   <div class="hdr">
     <div>
       <p class="doc-title">מסמך חזרה</p>
-      <p class="doc-sub">הדס - ניהול ספקים</p>
+      <p class="doc-sub">${escHtml(brand.appName)} - ניהול ספקים</p>
     </div>
     <img src="${logoUrl}" class="logo" alt="לוגו" onerror="this.style.display='none'"/>
   </div>
@@ -103,7 +104,7 @@ export function printReturnPDF(data: ReturnPDFData): void {
   </div>
 
   <!-- Footer -->
-  <div class="footer">מסמך זה הופק אוטומטית ממערכת הדס בתאריך ${today}</div>
+  <div class="footer">מסמך זה הופק אוטומטית ממערכת ${escHtml(brand.appName)} בתאריך ${today}</div>
 
   <script>
     document.fonts.ready.then(function() { setTimeout(function() { window.print() }, 400) })

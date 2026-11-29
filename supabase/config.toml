@@ -25,7 +25,7 @@ verify_jwt = false
 entrypoint = "./functions/invoices-ingest/index.ts"
 
 # One-off reconciliation utility. verify_jwt = false so it's callable with just
-# its own ?key= secret (no Supabase JWT), same pattern as the drive-probe helper.
+# its own ?key= secret (DRIVE_RECONCILE_KEY env; no Supabase JWT).
 [functions.drive-reconcile]
 enabled = true
 verify_jwt = false

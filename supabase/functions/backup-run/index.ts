@@ -44,7 +44,7 @@
 
 import { createClient, SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
-  DRIVE_ROOT_ID,
+  driveRootId,
   driveEnsureFolder,
   driveFindFolder,
   driveGetFolderLink,
@@ -525,7 +525,7 @@ async function runWeeklyBackup(
   try {
     token = await getGoogleAccessToken();
 
-    const backupsRoot = await driveEnsureFolder(token, DRIVE_ROOT_ID, BACKUP_ROOT_FOLDER);
+    const backupsRoot = await driveEnsureFolder(token, driveRootId(), BACKUP_ROOT_FOLDER);
     const yearFolder  = await driveEnsureFolder(token, backupsRoot, plan.year);
     const monthFolder = await driveEnsureFolder(token, yearFolder, plan.monthName);
 
@@ -703,7 +703,7 @@ async function promoteQuarterAnchor(
   const closed = previousQuarter(current);
   const name   = quarterFolderName(closed);
 
-  const backupsRoot = await driveEnsureFolder(token, DRIVE_ROOT_ID, BACKUP_ROOT_FOLDER);
+  const backupsRoot = await driveEnsureFolder(token, driveRootId(), BACKUP_ROOT_FOLDER);
   // The year of the CLOSED quarter, not of the run: the January run anchors Q4 of
   // the previous year, and the anchor belongs under that year so a year can be
   // pruned as one unit.
@@ -792,7 +792,7 @@ async function runYearEndCleanup(
 
   try {
     const token       = await getGoogleAccessToken();
-    const backupsRoot = await driveEnsureFolder(token, DRIVE_ROOT_ID, BACKUP_ROOT_FOLDER);
+    const backupsRoot = await driveEnsureFolder(token, driveRootId(), BACKUP_ROOT_FOLDER);
     const yearFolder  = await driveFindFolder(token, backupsRoot, String(year));
     if (!yearFolder) throw new Error(`there is no backup folder for ${year}`);
 
@@ -918,7 +918,7 @@ async function backupStorageOnlyFiles(
   if (todo.length === 0) return { copied: 0, pending: 0, failed: [] };
 
   // 3. Copy, up to the per-run cap.
-  const backupsRoot = await driveEnsureFolder(token, DRIVE_ROOT_ID, BACKUP_ROOT_FOLDER);
+  const backupsRoot = await driveEnsureFolder(token, driveRootId(), BACKUP_ROOT_FOLDER);
   const filesRoot   = await driveEnsureFolder(token, backupsRoot, STORAGE_FILES_FOLDER);
   const bucketDirs  = new Map<string, string>();
   const failed: string[] = [];

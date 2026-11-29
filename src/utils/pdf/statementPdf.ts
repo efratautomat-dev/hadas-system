@@ -1,4 +1,5 @@
 import { hex } from '../../theme/palette'
+import { brand } from '../../brand.config'
 import { PDF_BASE_CSS, PDF_BRAND, PDF_BRAND_LIGHT, getPdfLogoUrl, fmtILS, todayHebrew, escHtml, openPrintWindow } from './pdfConfig'
 
 export interface StatementActivityRow {
@@ -169,7 +170,7 @@ export function printStatementPDF(data: StatementPDFData): void {
     : ''}
 
   <!-- Footer -->
-  <div class="footer">מסמך זה הופק אוטומטית ממערכת הדס בתאריך ${today}</div>
+  <div class="footer">מסמך זה הופק אוטומטית ממערכת ${escHtml(brand.appName)} בתאריך ${today}</div>
 
   <script>
     document.fonts.ready.then(function() { setTimeout(function() { window.print() }, 400) })

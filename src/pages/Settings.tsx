@@ -653,8 +653,8 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const [profile, setProfile] = useState<ProfileState>({
-    businessName: 'הדס ניהול ספקים',
-    contactName: 'הדס כהן',
+    businessName: '',
+    contactName: '',
     phone: '052-0000000',
     email: 'hadas@example.com',
     companyNumber: '515000000',

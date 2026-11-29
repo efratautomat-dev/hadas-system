@@ -699,8 +699,17 @@ async function ingestPayments(
   // `-label:"תשלומים שנקלטו"` filter plus the `source_message_id` dedupe below.
   // Parked emails (FAILED_LABEL_NAME) are excluded; drafts are excluded inside
   // listMessageIds.
+  // The address payment orders are sent TO — the client's own, from the
+  // environment (30.11.2026). It was written into the code, so every copy of
+  // the system read ONE client's mailbox. Unset = this client has no payments
+  // inbox, and the run does nothing at all.
+  const inbox = (Deno.env.get("PAYMENTS_INBOX_ADDRESS") ?? "").trim();
+  if (!inbox) {
+    await log("debug", "PAYMENTS_INBOX_ADDRESS not set — payments-ingest has nothing to read");
+    return result;
+  }
   const query =
-    `to:h8420785+payments@gmail.com -label:"${PROCESSED_LABEL_NAME}" -label:"${FAILED_LABEL_NAME}"`;
+    `to:${inbox} -label:"${PROCESSED_LABEL_NAME}" -label:"${FAILED_LABEL_NAME}"`;
   const messageIds = await listMessageIds(token, query);
 
   // A run that found nothing writes NOTHING to system_logs. Every five minutes,
