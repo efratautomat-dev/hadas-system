@@ -1529,17 +1529,12 @@ function InvoicesScreen({
       await removeInvoice(victim.id)
       deleted = true
     } catch (e) {
-      console.warn('[dup delete] hadas-api delete unavailable, trying direct delete:', e)
+      // No fallback any more (29.11.2026). The direct table delete that stood
+      // here skipped everything the server does around a deletion — the Drive
+      // file, the Storage copy, the alerts, the delivery links and the record in
+      // deletion_log — and then reported success. A refused delete now SAYS so.
+      console.warn('[dup delete] hadas-api delete failed:', e)
       reason = e instanceof Error ? e.message : String(e)
-      // `.select()` so a delete that RLS silently filtered to zero rows counts as
-      // a failure — supabase-js reports that as success with an empty list.
-      const { data, error } = await supabase.from('invoices').delete().eq('id', victim.id).select('id')
-      if (error) {
-        console.warn('[dup delete] direct delete failed (needs invoices-delete RLS policy):', error.message)
-        reason = error.message
-      } else if (data && data.length > 0) {
-        deleted = true
-      }
     }
     setDupBusy(false)
     if (!deleted) {

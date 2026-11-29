@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, type ReactNode } from 'react'
+import { readAll } from '../../lib/readAll'
 import { supabase } from '../../lib/supabase'
 import { subscribe } from '../../lib/dataBus'
 import { useInvoices } from '../../hooks/useInvoices'
@@ -28,7 +29,7 @@ export interface ListActivity {
 function useAllSupplierNotes() {
   const [rows, setRows] = useState<{ supplierId: string; createdAt: string }[]>([])
   const load = useCallback(async () => {
-    const { data, error } = await supabase.from('supplier_notes').select('supplier_id, created_at')
+    const { data, error } = await readAll(() => supabase.from('supplier_notes').select('supplier_id, created_at').order('id'))
     if (error) { console.warn('[SupplierListActivity] supplier_notes read failed:', error.message); return }
     setRows(((data ?? []) as Record<string, unknown>[]).map(r => ({
       supplierId: String(r.supplier_id ?? ''), createdAt: String(r.created_at ?? ''),

@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
+import { reportRead } from '../lib/readHealth'
+import { readAll } from '../lib/readAll'
 import { supabase } from '../lib/supabase'
 import { api, captureDocument, type CaptureDocType } from '../lib/api'
 import { subscribe } from '../lib/dataBus'
@@ -59,9 +61,10 @@ export function useStatements() {
         // Newest arrival first. `uploaded_at` is DEFAULT now() and never written
         // by ingest, so it is the moment the row was created. Without an explicit
         // order Postgres hands back heap order, which looked arbitrary to the owner.
-        supabase.from('vendor_statements')
+        readAll(() => supabase.from('vendor_statements')
           .select('*')
-          .order('uploaded_at', { ascending: false }),
+          .order('uploaded_at', { ascending: false })
+          .order('id')),
         supabase.from('suppliers_v').select('id, name'),
       ])
 
@@ -97,12 +100,14 @@ export function useStatements() {
         mapped.sort((a, b) => (b.uploaded_at || '').localeCompare(a.uploaded_at || ''))
         setData(mapped)
         setError(null)
+        reportRead('statements', null)
       } else {
-        setData([])
+        // Keep the last good rows: an empty list would read as "none".
+        reportRead('statements', err?.message ?? 'read failed')
         setError(err?.message ?? 'שגיאה בטעינת הכרטסות')
       }
     } catch (e) {
-      setData([])
+      reportRead('statements', e instanceof Error ? e.message : String(e))
       setError(e instanceof Error ? e.message : 'שגיאה בטעינת הכרטסות')
     } finally {
       setLoading(false)

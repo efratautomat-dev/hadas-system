@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
+import { reportRead } from '../lib/readHealth'
 import { supabase } from '../lib/supabase'
+import { DEMO_MODE } from '../lib/demo'
 import { readAll } from '../lib/readAll'
 import { api } from '../lib/api'
 import { mockDeliveryNotes, type DeliveryNote, type InvoiceCandidate, type PipelineStage } from '../data/mockData'
@@ -17,7 +19,13 @@ export function useDeliveryNotes() {
     try {
       // Every row (readAll): a plain select stops at 1000 without a word.
       const { data: rows, error: err } = await readAll(() => supabase.from('delivery_notes_v').select('*').order('id'))
-      if (!err && rows && rows.length > 0) {
+      // An empty table is a real answer, and a failed read is an ERROR — neither
+      // is a reason to show sample data. Until 29.11.2026 this branch put the
+      // FICTITIOUS demo rows on the production screen whenever the read came
+      // back empty or failed. Sample data exists only in demo mode now; outside
+      // it, a failure keeps what was last loaded and says so (`error`).
+      if (!err && rows) {
+        reportRead('delivery_notes', null)
         setData(rows.map(r => {
           // The door the row came through — ONE derivation, which `source` below
           // is read off. They were derived separately and disagreed on exactly
@@ -71,16 +79,16 @@ export function useDeliveryNotes() {
         }) as DeliveryNote[])
         setError(null)
       } else {
-        console.warn(
-          '[useDeliveryNotes] falling back to mockDeliveryNotes — supabase returned no rows or an error:',
-          err ?? '(no rows)',
-        )
-        setData(mockDeliveryNotes)
-        if (err) setError(err.message)
+        console.warn('[useDeliveryNotes] read failed:', err)
+        reportRead('delivery_notes', err?.message ?? 'read failed')
+        if (DEMO_MODE) setData(mockDeliveryNotes)
+        else setError(`לא ניתן לטעון את הנתונים — ${err?.message ?? 'שגיאה לא ידועה'}`)
       }
     } catch (e) {
-      console.warn('[useDeliveryNotes] falling back to mockDeliveryNotes — exception thrown:', e)
-      setData(mockDeliveryNotes)
+      console.warn('[useDeliveryNotes] read threw:', e)
+      reportRead('delivery_notes', e instanceof Error ? e.message : String(e))
+      if (DEMO_MODE) setData(mockDeliveryNotes)
+      else setError(`לא ניתן לטעון את הנתונים — ${e instanceof Error ? e.message : String(e)}`)
     } finally {
       setLoading(false)
     }

@@ -1,4 +1,5 @@
 import { createClient, SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { jobOk, jobFailed } from "../_shared/job-health.ts";
 
 // ─── CORS ──────────────────────────────────────────────────────────────────────
 
@@ -234,7 +235,10 @@ async function modifyLabels(
   addLabelIds: string[],
   removeLabelIds: string[],
 ): Promise<void> {
-  await fetch(
+  // The answer is READ (29.11.2026). A label that did not land used to pass in
+  // silence: the email stayed in the query and was read again every five
+  // minutes, while the log said it was labelled.
+  const resp = await fetch(
     `https://gmail.googleapis.com/gmail/v1/users/me/messages/${messageId}/modify`,
     {
       method: "POST",
@@ -245,6 +249,7 @@ async function modifyLabels(
       body: JSON.stringify({ addLabelIds, removeLabelIds }),
     },
   );
+  if (!resp.ok) throw new Error(`gmail modify(${messageId}) failed: ${resp.status} ${await resp.text()}`);
 }
 
 // ─── Email body extraction ──────────────────────────────────────────────────────
@@ -590,20 +595,31 @@ async function recordFailureAndMaybePark(
     const { data: row } = await supabase
       .from("ingest_failures").select("attempts").eq("gmail_message_id", key).maybeSingle();
     const attempts = (row?.attempts ?? 0) + 1;
-    await supabase.from("ingest_failures").upsert(
+    const { error: upErr } = await supabase.from("ingest_failures").upsert(
       { gmail_message_id: key, attempts, last_error: errorMsg.slice(0, 500),
         last_attempt_at: new Date().toISOString() },
       { onConflict: "gmail_message_id" },
     );
+    // A counter that cannot be written never reaches the cap — the exact loop
+    // this function exists to stop. So: say so, and park NOW rather than retry
+    // forever on an attempt count nobody is keeping.
+    const parkNow = !!upErr;
+    if (upErr) {
+      await log("error", `failure counter not written — parking now: ${upErr.message}`, undefined, msgId);
+    }
 
-    if (attempts < MAX_PAYMENT_ATTEMPTS) {
+    if (attempts < MAX_PAYMENT_ATTEMPTS && !parkNow) {
       await log("warn", `${errorMsg} (attempt ${attempts}/${MAX_PAYMENT_ATTEMPTS}) — will retry next run`,
         undefined, msgId);
       return false;
     }
 
     const failedLabelId = await ensureLabelId(token, FAILED_LABEL_NAME);
-    if (failedLabelId) await modifyLabels(token, msgId, [failedLabelId], ["UNREAD"]);
+    let labelled = false;
+    if (failedLabelId) {
+      try { await modifyLabels(token, msgId, [failedLabelId], ["UNREAD"]); labelled = true }
+      catch (e) { await log("error", `could not park behind "${FAILED_LABEL_NAME}": ${e instanceof Error ? e.message : String(e)}`, undefined, msgId) }
+    }
 
     const messageLink = buildGmailLink(msgId, await getMailbox(token), meta?.threadId);
     // One alert per email: a re-queued email that fails again must not stack a
@@ -635,7 +651,7 @@ async function recordFailureAndMaybePark(
     // The detail (e.g. the body preview) is written ONCE, here, not on every try.
     await log("error",
       `${errorMsg} — failed ${attempts}×, parked behind "${FAILED_LABEL_NAME}", will not retry`,
-      { ...(detail ?? {}), labelled: !!failedLabelId }, msgId);
+      { ...(detail ?? {}), labelled }, msgId);
     return true;
   } catch (e) {
     console.error("[recordFailure] threw:", e instanceof Error ? e.message : String(e));
@@ -693,10 +709,15 @@ async function ingestPayments(
   }
   await log("info", `found ${messageIds.length} messages`, { messageIds });
 
-  const { data: supplierRows } = await supabase
-    .from("suppliers")
-    .select("id, name");
-  const suppliers: SupplierRow[] = supplierRows ?? [];
+  // Every supplier, paged; a failed read STOPS the run instead of matching
+  // against an empty list (which created a duplicate card per payment).
+  const suppliers: SupplierRow[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from("suppliers").select("id, name").order("id").range(from, from + 999);
+    if (error) throw new Error(`suppliers read failed — run stopped: ${error.message}`);
+    suppliers.push(...((data ?? []) as SupplierRow[]));
+    if (!data || data.length < 1000) break;
+  }
   await log("debug", `loaded ${suppliers.length} suppliers for matching`);
 
   for (const msgId of messageIds) {
@@ -954,12 +975,15 @@ Deno.serve(async (req: Request) => {
 
   try {
     const result = await ingestPayments(supabase, log);
+    await jobOk(supabase, "payments-ingest");
     return json(result);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     // Record top-level failures in system_logs too — the per-message catch only
     // covers individual messages, not setup (token, label, supplier load).
     await log("error", `ingest run aborted: ${msg}`);
+    // …and in job_health (alert after six in a row; Google-auth at once).
+    await jobFailed(supabase, "payments-ingest", msg, { threshold: 6 });
     return json({ error: msg }, 500);
   }
 });

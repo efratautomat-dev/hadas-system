@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import DataHealthBanner from './ui/DataHealthBanner'
 import { ledgerRowOpens, type OpenLedgerRow } from '../lib/ledgerOpen'
 import { useNotesTargetValue } from '../lib/notesTargetContext'
 import { SupplierNotesPanel, NOTES_PANEL_WIDTH } from './SupplierNotesPanel'
@@ -756,6 +757,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
               </button>
             </div>
           )}
+          <DataHealthBanner />
           {renderPage()}
         </main>
       </div>

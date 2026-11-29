@@ -37,6 +37,9 @@ export const ALWAYS_SHOWN_ALERTS: readonly string[] = [
   // one, and one switch must mean one thing.
   'statement_extract_failed',
   'payment_ingest_failed',
+  // Operations: the system itself has stopped doing its job. Muted, nothing
+  // would say so — these were added precisely because nothing did.
+  'job_failing', 'job_stale', 'google_auth_failed', 'db_size_warning',
 ]
 const withoutLocked = (s: Set<string>) => {
   for (const t of ALWAYS_SHOWN_ALERTS) s.delete(t)
@@ -71,6 +74,8 @@ export const ALERT_SETTING_GROUPS: AlertSettingGroup[] = [
     { types: ['return_ingest_failed'], label: 'פענוח זיכוי / חזרה נכשל', desc: 'מסמך זיכוי שהמערכת לא הצליחה לקרוא.' },
     { types: ['payment_ingest_failed'], label: 'קליטת תשלום ממייל נכשלה', desc: 'מייל תשלום שנכשל 3 פעמים ולא ינוסה שוב — אם זה תשלום אמיתי, להזין ידנית.' },
     { types: ['backup_failed'], label: 'הגיבוי היומי נכשל', desc: 'הגיבוי הלילי לא הושלם.' },
+    { types: ['job_failing', 'job_stale'], label: 'משימה אוטומטית נכשלת או הפסיקה', desc: 'קליטה מהמייל, גיבוי או התאמות שנכשלים שוב ושוב, או שהפסיקו לרוץ.' },
+    { types: ['google_auth_failed'], label: 'החיבור לגוגל נותק', desc: 'גוגל דחתה את ההרשאה — אין קליטה מהמייל ואין שמירה בדרייב עד לחידוש.' },
     { types: ['db_size_warning'], label: 'המסד מתקרב למגבלת האחסון', desc: 'גודל המסד עבר 400MB מתוך 500MB בתוכנית החינמית.' },
   ]},
   { bucket: 'action', title: 'פעולה', sub: 'צריך לעשות משהו, לא בהכרח עכשיו', rows: [
@@ -110,6 +115,19 @@ export function parseDisabled(value: string | null | undefined): Set<string> {
     // fall through
   }
   return new Set(DEFAULT_DISABLED)
+}
+
+/**
+ * For the SETTINGS screen: throws when the stored choice cannot be read. The
+ * lenient loader below falls back to the defaults (right for the feed — never
+ * mute on a bad read), but a settings screen that showed those defaults as if
+ * they were her choice would overwrite her real choice on the next save.
+ */
+export async function loadDisabledAlertTypesStrict(): Promise<Set<string>> {
+  const { data, error } = await supabase
+    .from('app_settings').select('value').eq('key', ALERT_PREFS_KEY).maybeSingle()
+  if (error) throw new Error(error.message)
+  return withoutLocked(parseDisabled(data?.value as string | null | undefined))
 }
 
 export async function loadDisabledAlertTypes(): Promise<Set<string>> {

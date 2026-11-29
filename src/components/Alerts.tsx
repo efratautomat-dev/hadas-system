@@ -142,6 +142,11 @@ const ALERT_TYPE_CONFIG: Record<string, AlertTypeConf> = {
   // 400 MB of the free tier's 500. Urgent: at the limit the database stops
   // taking writes, and every ingest fails at once.
   db_size_warning:             b('המסד מתקרב למגבלת האחסון', DatabaseBackup,  'urgent'),
+  // Operations health (29.11.2026, _shared/job-health.ts + job-health-watch):
+  // a job that keeps failing, one that stopped, and Google refusing the token.
+  job_failing:                 b('משימה אוטומטית נכשלת',     AlertOctagon,    'urgent'),
+  job_stale:                   b('משימה אוטומטית הפסיקה',    AlertOctagon,    'urgent'),
+  google_auth_failed:          b('החיבור לגוגל נותק',        AlertOctagon,    'urgent'),
   invoice_low_confidence:      b('וודאות נמוכה',            AlertTriangle, 'check'),
   document_misclassified:      b('מסמך לא חשבונית',         FileX,         'check'),
   backup_table_unlisted:       b('טבלה חדשה אינה מגובה',    TableProperties, 'check'),

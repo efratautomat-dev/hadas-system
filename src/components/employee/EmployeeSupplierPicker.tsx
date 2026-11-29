@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { readAll } from '../../lib/readAll'
 import { Search, ChevronLeft, Users } from 'lucide-react'
 import { SearchableSelect } from '../SearchableSelect'
 import { supabase } from '../../lib/supabase'
@@ -43,7 +44,7 @@ export default function EmployeeSupplierPicker({ suppliers, invoices, deliveryNo
   const [supplierNotes, setSupplierNotes] = useState<{ supplier_id: string; created_at: string }[]>([])
   useEffect(() => {
     let cancelled = false
-    void supabase.from('supplier_notes').select('supplier_id, created_at').then(({ data, error }) => {
+    void readAll(() => supabase.from('supplier_notes').select('supplier_id, created_at').order('id')).then(({ data, error }) => {
       if (!cancelled && !error) setSupplierNotes((data ?? []) as { supplier_id: string; created_at: string }[])
     })
     return () => { cancelled = true }

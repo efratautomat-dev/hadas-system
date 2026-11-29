@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
+import { reportRead } from '../lib/readHealth'
+import { readAll } from '../lib/readAll'
 import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
 import { isoToDisplay } from '../lib/dates'
@@ -57,7 +59,7 @@ export function useReturns() {
         { data: suppRows },
         { data: empRows },
       ] = await Promise.all([
-        supabase.from('returns').select('*'),
+        readAll(() => supabase.from('returns').select('*').order('id')),
         supabase.from('suppliers_v').select('id, name'),
         supabase.from('employees').select('id, name'),
       ])
@@ -98,12 +100,14 @@ export function useReturns() {
           openedByCredit:            !!r.opened_by_credit,
         })) as ReturnEntry[])
         setError(null)
+        reportRead('returns', null)
       } else {
-        setData([])
+        // Keep the last good rows: an empty list would read as "none".
+        reportRead('returns', err?.message ?? 'read failed')
         setError(err?.message ?? 'שגיאה בטעינת ההחזרות')
       }
     } catch (e) {
-      setData([])
+      reportRead('returns', e instanceof Error ? e.message : String(e))
       setError(e instanceof Error ? e.message : 'שגיאה בטעינת ההחזרות')
     } finally {
       setLoading(false)

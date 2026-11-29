@@ -100,6 +100,12 @@ export const BACKUP_EXCLUDED: { table: string; why: string }[] = [
          "something to a process which is not running is worse than no state.",
   },
   {
+    table: "job_health",
+    why: "Each scheduled job's last success and failure streak — live operational " +
+         "state, rewritten every five minutes. A restored copy would describe runs " +
+         "that happened before the restore, which is worse than starting empty.",
+  },
+  {
     table: "storage_backup_files",
     why: "The backup's index of which Storage files it already copied to Drive. " +
          "Restoring it would tell the next run that files are safe in Drive " +

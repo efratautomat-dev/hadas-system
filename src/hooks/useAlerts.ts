@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
+import { reportRead } from '../lib/readHealth'
+import { readAll } from '../lib/readAll'
 import { supabase } from '../lib/supabase'
 import type { Alert, AlertType, AlertStatus } from '../data/mockData'
 import { mockAlerts } from '../data/mockData'
@@ -29,7 +31,7 @@ export function useAlerts() {
         // JS meant that once the table passed 1000, the oldest OPEN alerts fell
         // off the screen, the counters and the badge. (`live` below still runs:
         // the demo client treats .neq as a no-op.)
-        supabase.from('alerts').select('*').neq('status', 'resolved').order('created_at', { ascending: false }),
+        readAll(() => supabase.from('alerts').select('*').neq('status', 'resolved').order('created_at', { ascending: false }).order('id')),
         loadDisabledAlertTypes(),
       ])
       // Tier AND her own switches (Settings → התראות) — one predicate, applied
@@ -47,6 +49,7 @@ export function useAlerts() {
       // of a tidy inbox — and the old `rows.length > 0` test would have put the
       // FICTITIOUS mockAlerts on the production screen exactly then.
       if (!error && rows) {
+        reportRead('alerts', null)
         setData(
           // Tier filter lives HERE, at the single source every consumer reads —
           // the dashboard feed, the alerts screen, its status counters and the
@@ -72,10 +75,12 @@ export function useAlerts() {
       } else {
         // A failed read keeps whatever was last loaded. Sample data only in demo.
         console.warn('[useAlerts] alerts read failed:', error)
+        reportRead('alerts', error?.message ?? 'read failed')
         if (DEMO_MODE) setData(mockAlerts.filter((a) => shown(a.type) && live(a.status)))
       }
     } catch (e) {
       console.warn('[useAlerts] alerts read threw:', e)
+      reportRead('alerts', e instanceof Error ? e.message : String(e))
       if (DEMO_MODE) setData(mockAlerts.filter((a) => a.status !== 'resolved'))
     } finally {
       setLoading(false)

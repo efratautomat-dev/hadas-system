@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
+import { reportRead } from '../lib/readHealth'
+import { readAll } from '../lib/readAll'
 import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
 import { isoToDisplay } from '../lib/dates'
@@ -106,11 +108,12 @@ export function useOrders() {
       // `orders` carries no money columns, so unlike invoices/suppliers/delivery
       // notes there is no masking view to read through — the base table is the
       // whole story and employees are meant to see it.
-      const { data: rows, error: err } = await supabase
-        .from('orders').select('*').order('date', { ascending: false })
+      const { data: rows, error: err } = await readAll(() => supabase
+        .from('orders').select('*').order('date', { ascending: false }).order('id'))
       if (err) {
+        // Keep the last good orders — an empty list would read as "no orders".
         setError(err.message)
-        setData([])
+        reportRead('orders', err.message)
       } else {
         setData((rows ?? []).map(r => ({
           id:             String(r.id),
@@ -131,6 +134,7 @@ export function useOrders() {
           carriedBy:      r.carried_by    ?? null,
         })))
         setError(null)
+        reportRead('orders', null)
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))

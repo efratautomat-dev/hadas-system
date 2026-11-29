@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
+import { reportRead } from '../lib/readHealth'
+import { readAll } from '../lib/readAll'
 import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
 import { subscribe } from '../lib/dataBus'
@@ -13,8 +15,10 @@ export function useInvoicePayments() {
   const [links, setLinks] = useState<InvoicePaymentLink[]>([])
 
   const load = useCallback(async () => {
-    const { data, error } = await supabase.from('invoice_payments').select('*')
-    if (error) { console.warn('[useInvoicePayments] read failed:', error.message); return }
+    // Every row: past row 1000, invoices would read as unpaid.
+    const { data, error } = await readAll(() => supabase.from('invoice_payments').select('*').order('id'))
+    if (error) { console.warn('[useInvoicePayments] read failed:', error.message); reportRead('invoice_payments', error.message); return }
+    reportRead('invoice_payments', null)
     setLinks(((data ?? []) as Record<string, unknown>[]).map(r => ({
       invoice_id: String(r.invoice_id),
       payment_id: r.payment_id == null ? null : String(r.payment_id),

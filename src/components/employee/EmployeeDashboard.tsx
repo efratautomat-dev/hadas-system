@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import DataHealthBanner from '../ui/DataHealthBanner'
 import UpdateBanner from '../UpdateBanner'
 import { Camera, X, LogOut, Truck, ChevronRight, Plus, Search } from 'lucide-react'
 import GlobalSearch, { type SearchTarget } from '../GlobalSearch'
@@ -202,6 +203,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
           <GlobalSearch mode="employee" onClose={() => setSearchOpen(false)} onSelect={openSearchResult} />
         )}
         <main style={{ padding: '20px 16px', margin: '0 auto', maxWidth: '1420px' }}>
+          <DataHealthBanner />
           <DeliveryPage
             note={openNote}
             stage={openNote.stage ?? 'awaiting_invoice'}
@@ -305,6 +307,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
           display: 'grid', gap: '20px', alignItems: 'start', gridTemplateColumns: '1fr',
         }}
       >
+        <DataHealthBanner />
         {/* Hidden outright rather than shrunk: a board with no width is not a
             smaller board, it is a column of clipped text. */}
         {/* ── On a tablet the board sits ON TOP of the screen, so it opens SHUT ──

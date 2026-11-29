@@ -198,6 +198,29 @@ for (const pair of PAIRS) {
   }
 }
 
+// ── Sample data only in demo mode ───────────────────────────────────────────
+// Five hooks used to put the FICTITIOUS demo rows (mockData / FALLBACK_*) on the
+// production screen whenever a read came back empty or failed (fixed 29.11.2026).
+// Any line in src/ that hands sample rows to state must carry DEMO_MODE on the
+// same line — `if (DEMO_MODE) setData(mockX)` — or the build fails.
+{
+  const walk = (dir) => readdirSync(resolve(ROOT, dir), { withFileTypes: true }).flatMap(d =>
+    d.isDirectory() ? walk(`${dir}/${d.name}`) : /\.(ts|tsx)$/.test(d.name) ? [`${dir}/${d.name}`] : [])
+  const bad = []
+  for (const f of walk('src')) {
+    if (f.startsWith('src/data/') || /\/demo[A-Z][A-Za-z]*\.ts$/.test(f)) continue
+    readFileSync(resolve(ROOT, f), 'utf8').split('\n').forEach((line, i) => {
+      if (/set[A-Z]\w*\(\s*(mock[A-Z]\w*|FALLBACK_\w+)/.test(line) && !line.includes('DEMO_MODE')) bad.push(`${f}:${i + 1}  ${line.trim()}`)
+    })
+  }
+  if (bad.length) {
+    failed++
+    say('')
+    say('  DEMO DATA  sample rows reach state without a DEMO_MODE guard:')
+    for (const l of bad) say(`            ${l}`)
+  }
+}
+
 if (failed) {
   say(`check-twins: ${failed} twin pair(s) out of sync.`)
   process.exit(1)

@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
+import { reportRead } from '../lib/readHealth'
 import { supabase } from '../lib/supabase'
+import { DEMO_MODE } from '../lib/demo'
 import { readAll } from '../lib/readAll'
 import { api } from '../lib/api'
 import { mockInvoices, type Invoice } from '../data/mockData'
@@ -21,7 +23,13 @@ export function useInvoices() {
         .order('invoice_date', { ascending: false, nullsFirst: false })
         .order('received_at', { ascending: false, nullsFirst: false })
         .order('id'))
-      if (!err && rows && rows.length > 0) {
+      // An empty table is a real answer, and a failed read is an ERROR — neither
+      // is a reason to show sample data. Until 29.11.2026 this branch put the
+      // FICTITIOUS demo rows on the production screen whenever the read came
+      // back empty or failed. Sample data exists only in demo mode now; outside
+      // it, a failure keeps what was last loaded and says so (`error`).
+      if (!err && rows) {
+        reportRead('invoices', null)
         setData(rows.map(r => ({
           // Spread raw DB row first so any extra N8N fields are preserved
           ...r,
@@ -67,16 +75,16 @@ export function useInvoices() {
         })) as Invoice[])
         setError(null)
       } else {
-        console.warn(
-          '[useInvoices] falling back to mockInvoices — supabase returned no rows or an error:',
-          err ?? '(no rows)',
-        )
-        setData(mockInvoices)
-        if (err) setError(err.message)
+        console.warn('[useInvoices] read failed:', err)
+        reportRead('invoices', err?.message ?? 'read failed')
+        if (DEMO_MODE) setData(mockInvoices)
+        else setError(`לא ניתן לטעון את הנתונים — ${err?.message ?? 'שגיאה לא ידועה'}`)
       }
     } catch (e) {
-      console.warn('[useInvoices] falling back to mockInvoices — exception thrown:', e)
-      setData(mockInvoices)
+      console.warn('[useInvoices] read threw:', e)
+      reportRead('invoices', e instanceof Error ? e.message : String(e))
+      if (DEMO_MODE) setData(mockInvoices)
+      else setError(`לא ניתן לטעון את הנתונים — ${e instanceof Error ? e.message : String(e)}`)
     } finally {
       setLoading(false)
     }

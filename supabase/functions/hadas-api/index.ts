@@ -1,6 +1,7 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { resolveInvoiceFolder, driveMoveFile, driveGetFolderLink, driveTrashFile,
          driveEnsureFolder, driveFindFolder, driveListChildren, isDriveFolder } from "../_shared/drive-filing.ts";
+import { jobOk, jobFailed } from "../_shared/job-health.ts";
 import { getGoogleAccessToken, googleConfigured } from "../_shared/google-auth.ts";
 import { round2 } from "../_shared/vat.ts";
 // The supplier ledger engine — byte-locked twin of src/lib/ledgerEngine.ts (see
@@ -2608,6 +2609,25 @@ interface StatementLedgerResult {
  * Returns null when a read failed — the caller then leaves the statement's status
  * alone rather than filing a verdict it could not compute.
  */
+/**
+ * Every row of one supplier from `table`, paged by id. PostgREST answers at most
+ * 1000 rows: a supplier past that had its statement compared against a balance
+ * built from part of its history — a false mismatch, or a false "תואם", with no
+ * tolerance band to hide it (29.11.2026).
+ */
+async function pagedForSupplier(
+  supabase: SupabaseClient, table: string, columns: string, supplierId: string,
+): Promise<{ data: Record<string, unknown>[] | null; error: { message: string } | null }> {
+  const out: Record<string, unknown>[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from(table).select(columns)
+      .eq("supplier_id", supplierId).order("id").range(from, from + 999);
+    if (error) return { data: null, error };
+    out.push(...((data ?? []) as unknown as Record<string, unknown>[]));
+    if (!data || data.length < 1000) return { data: out, error: null };
+  }
+}
+
 async function computeStatementLedger(
   supabase:   SupabaseClient,
   supplierId: string,
@@ -2626,12 +2646,8 @@ async function computeStatementLedger(
       .select("name, opening_balance, payment_arrangement")
       .eq("id", supplierId)
       .maybeSingle(),
-    supabase.from("invoices")
-      .select("id, supplier_id, total_amount, invoice_date, invoice_number, is_duplicate, has_error")
-      .eq("supplier_id", supplierId),
-    supabase.from("payments")
-      .select("id, supplier_id, amount, payment_date, payment_type, status, receipt_settled_at")
-      .eq("supplier_id", supplierId),
+    pagedForSupplier(supabase, "invoices", "id, supplier_id, total_amount, invoice_date, invoice_number, is_duplicate, has_error", supplierId),
+    pagedForSupplier(supabase, "payments", "id, supplier_id, amount, payment_date, payment_type, status, receipt_settled_at", supplierId),
     // A statement is compared against OUR balance, so it has to be the same
     // balance the screens show. Reading the ledger here without the resets would
     // reconcile against a figure nobody sees any more and raise a mismatch alert
@@ -3963,10 +3979,13 @@ async function runMatching(supabase: SupabaseClient, auth: AuthResult): Promise<
       action: `ריצת התאמות — ${paid} תשלומים, ${delivered} תעודות, ${credits} זיכויים נסגרו`,
       doc_type: "—", intake: "system", ok: true, by, ambiguousCredits: ambiguous,
     });
+    await jobOk(supabase, "matching-run");
     return json({ linked: paid + delivered + credits, ...run, ambiguousCredits: ambiguous });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     await log("error", "matching run failed", { action: "ריצת התאמות נכשלה", doc_type: "—", intake: "system", ok: false, by, error: msg });
+    // A weekly job: one failure is already a week without matching — alert at once.
+    await jobFailed(supabase, "matching-run", msg, { threshold: 1 });
     return json({ error: "Matching run failed", details: msg }, 500);
   }
 }
@@ -4113,9 +4132,15 @@ function employeeMayAccess(method: string, path: string): boolean {
 // (Settings screen); DB role enforcement is the deferred RLS audit.
 
 async function repointCategory(supabase: SupabaseClient, oldName: string, newName: string): Promise<void> {
-  await supabase.from("invoices").update({ category: newName }).eq("category", oldName);
-  await supabase.from("suppliers").update({ category: newName }).eq("category", oldName);
-  await supabase.from("supplier_categories").update({ category: newName }).eq("category", oldName);
+  // Each update is CHECKED and a failure THROWS (29.11.2026). Unchecked, a failed
+  // re-point was followed by deleting the old category (merge) or renaming it,
+  // leaving records tagged with a category that no longer exists — reported as
+  // success. Throwing stops the caller before its delete; the route's catch
+  // turns it into a 500 the screen shows.
+  for (const table of ["invoices", "suppliers", "supplier_categories"]) {
+    const { error } = await supabase.from(table).update({ category: newName }).eq("category", oldName);
+    if (error) throw new Error(`category re-point failed on ${table}: ${error.message}`);
+  }
 }
 
 async function categoryUsage(supabase: SupabaseClient, name: string): Promise<number> {

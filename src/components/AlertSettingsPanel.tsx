@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
-  ALERT_SETTING_GROUPS, DEFAULT_DISABLED, loadDisabledAlertTypes, saveDisabledAlertTypes,
+  ALERT_SETTING_GROUPS, DEFAULT_DISABLED, loadDisabledAlertTypesStrict, saveDisabledAlertTypes,
   type AlertSettingRow,
   ALWAYS_SHOWN_ALERTS,
 } from '../lib/alertPrefs'
@@ -28,16 +28,25 @@ export default function AlertSettingsPanel() {
   const [saved, setSaved]       = useState<string>('')
   const [busy, setBusy]         = useState(false)
   const [msg, setMsg]           = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  const [loadErr, setLoadErr]   = useState<string | null>(null)
 
   useEffect(() => {
     let alive = true
-    void loadDisabledAlertTypes().then(d => {
+    void loadDisabledAlertTypesStrict().then(d => {
       if (!alive) return
       setDisabled(d)
       setSaved(JSON.stringify([...d].sort()))
+    }, (e: unknown) => {
+      if (alive) setLoadErr(e instanceof Error ? e.message : String(e))
     })
     return () => { alive = false }
   }, [])
+
+  // Unreadable: say so and offer nothing to save — saving the defaults shown in
+  // place of her real choice would overwrite it.
+  if (loadErr) {
+    return <div className="text-sm text-right p-6" style={{ color: 'var(--ds-st-error)' }}>לא ניתן לקרוא את הגדרות ההתראות ({loadErr}). רענני את הדף ונסי שוב — שום שינוי לא נשמר.</div>
+  }
 
   if (!disabled) {
     return <div className="text-sm text-gray-400 text-right p-6">טוען…</div>

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { readAll } from '../lib/readAll'
 import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
 import { subscribe } from '../lib/dataBus'
@@ -60,9 +61,10 @@ export function useOpenNotes() {
       })(),
       (async () => {
         try {
-          const { data, error } = await supabase
+          const { data, error } = await readAll(() => supabase
             .from('supplier_notes')
             .select('id, supplier_id, body, tag, created_at')
+            .order('id'))
           if (error) throw error
           for (const r of data ?? []) {
             const body = String(r.body ?? '').trim()

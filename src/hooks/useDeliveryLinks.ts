@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import { reportRead } from '../lib/readHealth'
+import { readAll } from '../lib/readAll'
 import { supabase } from '../lib/supabase'
 import { subscribe } from '../lib/dataBus'
 
@@ -42,9 +44,19 @@ export function useDeliveryLinks() {
   const [loading, setLoading] = useState(true)
 
   const load = useCallback(async () => {
-    const { data: rows } = await supabase
+    // Every row (readAll) — past row 1000 a linked note would read as unlinked.
+    // And the error is read: a failed read used to look exactly like "no links".
+    const { data: rows, error } = await readAll(() => supabase
       .from('delivery_note_invoices')
       .select(COLUMNS)
+      .order('delivery_note_id').order('invoice_id'))
+    if (error) {
+      console.warn('[useDeliveryLinks] read failed — keeping the last links:', error.message)
+      reportRead('delivery_links', error.message)
+      setLoading(false)
+      return
+    }
+    reportRead('delivery_links', null)
     setData(((rows ?? []) as unknown as Record<string, unknown>[]).map(r => ({
       deliveryNoteId: String(r.delivery_note_id),
       invoiceId:      String(r.invoice_id),

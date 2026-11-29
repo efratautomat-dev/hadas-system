@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
+import { reportRead } from '../lib/readHealth'
+import { readAll } from '../lib/readAll'
 import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
 import { mockSuppliers } from '../data/mockData'
@@ -119,7 +121,8 @@ export function useSuppliers() {
         supabase.from('suppliers_v').select('*'),
         fetchServerBalances(),
       ])
-      if (server && !serverErr && serverRows && serverRows.length > 0) {
+      if (server && !serverErr && serverRows) {
+        reportRead('suppliers', null)
         setInvoiceCounts(server.invoiceCounts)
         setData(serverRows.map(r => shapeRow(r, server.balances[r.id as string] ?? 0)) as SupplierRow[])
         setError(null)
@@ -137,8 +140,10 @@ export function useSuppliers() {
         // reset zeroes the balance AS OF A DAY, so the list can no longer answer
         // "what is owed" from undated sums. `id` comes along because the engine
         // keys rows by it.
-        supabase.from('invoices_v').select('id, supplier_id, total_amount, invoice_date, is_duplicate, has_error, awaiting_approval, ledger_approved_at'),
-        supabase.from('payments').select('id, supplier_id, amount, payment_date, status, receipt_settled_at'),
+        // Every row (readAll): this path builds balances, and a 1000-row cut
+        // builds them from an arbitrary subset.
+        readAll(() => supabase.from('invoices_v').select('id, supplier_id, total_amount, invoice_date, is_duplicate, has_error, awaiting_approval, ledger_approved_at').order('id')),
+        readAll(() => supabase.from('payments').select('id, supplier_id, amount, payment_date, status, receipt_settled_at').order('id')),
         supabase.from('ledger_resets').select('id, supplier_id, reset_on, reason'),
       ])
 
@@ -152,7 +157,13 @@ export function useSuppliers() {
         return
       }
 
-      if (!err && rows && rows.length > 0) {
+      // An empty table is a real answer, and a failed read is an ERROR — neither
+      // is a reason to show sample data. Until 29.11.2026 this branch put the
+      // FICTITIOUS demo rows on the production screen whenever the read came
+      // back empty or failed. Sample data exists only in demo mode now; outside
+      // it, a failure keeps what was last loaded and says so (`error`).
+      if (!err && rows) {
+        reportRead('suppliers', null)
         // Group invoices/payments per supplier by SUPPLIER_ID (the business-number
         // -derived FK), never by name (spec/06-RULES.md §2b). Count ALL invoices per
         // supplier — the card's invoice count is unchanged — while the BALANCE is
@@ -201,16 +212,16 @@ export function useSuppliers() {
         }) as SupplierRow[])
         setError(null)
       } else {
-        console.warn(
-          '[useSuppliers] falling back to mockSuppliers — supabase returned no rows or an error:',
-          err ?? '(no rows)',
-        )
-        setData(mockSuppliers)
-        if (err) setError(err.message)
+        console.warn('[useSuppliers] read failed:', err)
+        reportRead('suppliers', err?.message ?? 'read failed')
+        if (DEMO_MODE) setData(mockSuppliers)
+        else setError(`לא ניתן לטעון את הספקים — ${err?.message ?? 'שגיאה לא ידועה'}`)
       }
     } catch (e) {
-      console.warn('[useSuppliers] falling back to mockSuppliers — exception thrown:', e)
-      setData(mockSuppliers)
+      console.warn('[useSuppliers] read threw:', e)
+      reportRead('suppliers', e instanceof Error ? e.message : String(e))
+      if (DEMO_MODE) setData(mockSuppliers)
+      else setError(`לא ניתן לטעון את הספקים — ${e instanceof Error ? e.message : String(e)}`)
     } finally {
       setLoading(false)
     }

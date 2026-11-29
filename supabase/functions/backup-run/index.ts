@@ -55,6 +55,7 @@ import {
   isDriveFolder,
 } from "../_shared/drive-filing.ts";
 import { getGoogleAccessToken } from "../_shared/google-auth.ts";
+import { jobOk, jobFailed } from "../_shared/job-health.ts";
 import {
   readTable,
   IncompleteReadError,
@@ -322,6 +323,15 @@ async function runWeeklyBackup(
     .select("id");
   if (swept?.length) {
     await log("warn", `swept ${swept.length} dead backup lease(s)`, { ids: (swept as RunRow[]).map(r => r.id) });
+    // A run killed by the wall clock never reached its own failure handler, so
+    // it raised nothing. It does now, here, where it is found.
+    await raiseAlertOnce(supabase, log, {
+      type:     "backup_failed",
+      title:    "הגיבוי היומי נכשל",
+      message:  `ריצת גיבוי קודמת נקטעה באמצע ולא הסתיימה (ככל הנראה חרגה מזמן הריצה). הריצה הנוכחית ממשיכה כרגיל.`,
+      severity: "high",
+      payload:  { stage: "lease", sweptIds: (swept as RunRow[]).map(r => r.id) },
+    }, "stage");
   }
 
   // ── 1 · already done today? ───────────────────────────────────────────────
@@ -385,6 +395,9 @@ async function runWeeklyBackup(
       ? { table: err.table, expected: err.expected, collected: err.collected }
       : {};
     await log("error", `backup failed at ${stage}: ${message}`, { stage, ...counts });
+    // job_health: the backup raises its own backup_failed below, so no job_failing
+    // here — but a Google refusal gets the shared google_auth_failed alert.
+    await jobFailed(supabase, "backup-run", message, { raiseFailing: false });
     if (runId) {
       await supabase.from("backup_runs").update({
         status:      "failed",
@@ -623,7 +636,7 @@ async function runWeeklyBackup(
       : null,
     pruned,
   };
-  await supabase.from("backup_runs").update({
+  const { error: okErr } = await supabase.from("backup_runs").update({
     status:              "ok",
     finished_at:         new Date().toISOString(),
     duration_ms:         Date.now() - started,
@@ -637,6 +650,10 @@ async function runWeeklyBackup(
     readable_format:     readableFormat,
     summary,
   }).eq("id", runId!);
+  // Unchecked, a good backup stayed `running` and was swept tomorrow as "lease
+  // expired" — a success recorded as a failure.
+  if (okErr) await log("error", `backup finished but its row could not be closed: ${okErr.message}`);
+  await jobOk(supabase, "backup-run");
 
   await log("info", `backup ok: ${totalRows} rows, ${artifacts.length + 1} files, ${bytes} bytes`, {
     durationMs: Date.now() - started, readableFormat, quarterAnchor,
@@ -839,6 +856,10 @@ Deno.serve(async (req: Request) => {
     // Last resort. A throw that escaped the per-stage handling must still answer
     // in the shape every caller parses.
     console.error("[backup-run] unhandled:", e);
+    // It used to stop at console.error: no backup_runs row, no alert, nothing she
+    // could see. Now the shared health record and one alert.
+    const msg = e instanceof Error ? e.message : String(e)
+    await jobFailed(supabase, "backup-run", msg, { threshold: 1 });
     return json({ ok: false, error: e instanceof Error ? e.message : String(e), stage: "unhandled" }, 500);
   }
 });

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { readAll } from '../lib/readAll'
 import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
 import { subscribe } from '../lib/dataBus'
@@ -148,10 +149,12 @@ export function useSupplierNotes(supplierId: string | null) {
     if (!supplierId) { setDerived([]); return }
     const perSource = await Promise.all(NOTE_SOURCES.map(async (src) => {
       try {
-        const { data, error: err } = await supabase
+        // Every row of this supplier (readAll): a note on row 1001 is still a note.
+        const { data, error: err } = await readAll(() => supabase
           .from(src.table)
           .select(src.columns)
           .eq(src.supplierColumn, supplierId)
+          .order('id'))
         if (err) throw err
         const out: FeedNote[] = []
         for (const raw of await enrichRows(src, (data ?? []) as unknown as SourceRow[])) {

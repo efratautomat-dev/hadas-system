@@ -8,6 +8,7 @@
 // ╚══════════════════════════════════════════════════════════════════════════╝
 import { createClient, SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveInvoiceFolder, driveGetFolderLink, driveUploadFile } from "../_shared/drive-filing.ts";
+import { jobOk, jobFailed, isGoogleAuthError } from "../_shared/job-health.ts";
 import { judgeDocDate, filingDay, driveDay, suspicionText, type JudgedDate } from "../_shared/doc-date.ts";
 import { vatRateFor, completeAmounts, round2 } from "../_shared/vat.ts";
 // The supplier ledger engine — byte-locked twin of src/lib/ledgerEngine.ts (see
@@ -362,7 +363,10 @@ async function gmailModifyLabels(
   addLabelIds: string[],
   removeLabelIds: string[],
 ): Promise<void> {
-  await fetch(
+  // The answer is READ (29.11.2026): a label that did not land was a silent
+  // success — markProcessed then deleted the email's failure row, and an email
+  // still in the source label, with no retry record, was never finished.
+  const resp = await fetch(
     `https://gmail.googleapis.com/gmail/v1/users/me/messages/${messageId}/modify`,
     {
       method:  "POST",
@@ -370,6 +374,7 @@ async function gmailModifyLabels(
       body:    JSON.stringify({ addLabelIds, removeLabelIds }),
     },
   );
+  if (!resp.ok) throw new Error(`gmail modify(${messageId}) failed: ${resp.status} ${await resp.text()}`);
 }
 
 async function gmailSendAlertEmail(
@@ -1728,13 +1733,22 @@ async function recordFailureAndMaybePark(
   // honest default when nothing identified the document.
   docType:  DocType = "unknown",
 ): Promise<boolean> {
+  // An OUTAGE is not this document's fault (29.11.2026). With a cap of 2 and a
+  // five-minute tick, ten minutes of Anthropic "overloaded" / 429 / 5xx parked
+  // every email in the window — one alert and one manual requeue each. Those
+  // answers do not count toward the cap; the next tick simply tries again.
+  // (A timeout still counts: a document can be the reason a call times out.)
+  if (/\b(429|500|502|503|504|529)\b|overloaded|rate.?limit/i.test(errorMsg)) {
+    await log("warn", "transient upstream error — not counted toward the retry cap", { error: errorMsg.slice(0, 300) }, msgId);
+    return false;
+  }
   const { data: row } = await supabase
     .from("ingest_failures")
     .select("attempts")
     .eq("gmail_message_id", msgId)
     .maybeSingle();
   const attempts = (row?.attempts ?? 0) + 1;
-  await supabase.from("ingest_failures").upsert(
+  const { error: upErr } = await supabase.from("ingest_failures").upsert(
     {
       gmail_message_id: msgId,
       attempts,
@@ -1743,16 +1757,23 @@ async function recordFailureAndMaybePark(
     },
     { onConflict: "gmail_message_id" },
   );
+  // A counter that cannot be written never reaches the cap — retry forever.
+  // Say so and park now instead.
+  if (upErr) {
+    await log("error", `failure counter not written — parking now: ${upErr.message}`, undefined, msgId);
+  }
 
-  if (attempts < MAX_INGEST_ATTEMPTS) {
+  if (attempts < MAX_INGEST_ATTEMPTS && !upErr) {
     await log("warn",
       `ingest failed (attempt ${attempts}/${MAX_INGEST_ATTEMPTS}) — leaving unlabeled for retry`,
       { error: errorMsg }, msgId);
     return false;
   }
 
-  // Cap reached → park out of the query and surface it.
-  await gmailModifyLabels(token, msgId, [failedLabelId], ["UNREAD"]);
+  // Cap reached → park out of the query and surface it. A park that fails is
+  // logged and the alert still goes out: the email is the one thing she must see.
+  try { await gmailModifyLabels(token, msgId, [failedLabelId], ["UNREAD"]) }
+  catch (e) { await log("error", `could not park behind "${FAILED_LABEL_NAME}": ${e instanceof Error ? e.message : String(e)}`, undefined, msgId) }
   const failedAlert = FAILED_ALERT[docType] ??
     { type: "invoice_ingest_failed", title: "פענוח חשבונית נכשל — דורש טיפול ידני" };
   await insertAlertOnce(supabase, log, msgId, {
@@ -1938,6 +1959,24 @@ async function loadExcludedSenders(supabase: SupabaseClient, log: Logger): Promi
   }
   return String(data?.value ?? "")
     .split(/[\n,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+}
+
+/**
+ * Every supplier, for matching. Paged (PostgREST stops at 1000 rows), and a
+ * failed read THROWS: an empty list used to stand in for an unreadable one, and
+ * then every document of the run matched nobody — a duplicate supplier card each,
+ * and a queue of "supplier incomplete" alerts. Aborting is the honest answer;
+ * nothing is labelled, so the next tick retries.
+ */
+async function loadAllSuppliers(supabase: SupabaseClient): Promise<SupplierRow[]> {
+  const out: SupplierRow[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from("suppliers")
+      .select("id, name, category, hp, alt_names, email").order("id").range(from, from + 999);
+    if (error) throw new Error(`suppliers read failed — run stopped before matching anything: ${error.message}`);
+    out.push(...((data ?? []) as SupplierRow[]));
+    if (!data || data.length < 1000) return out;
+  }
 }
 
 /** "YYYY-MM-DD…" → the date; anything else → null. */
@@ -3208,7 +3247,8 @@ async function ingestInvoices(
   if (messageIds.length === 0) return result;
 
   // Load suppliers + categories once
-  const { data: supplierRows } = await supabase.from("suppliers").select("id, name, category, hp, alt_names, email");
+  // Every supplier, paged, and a failed read STOPS the run (loadAllSuppliers).
+  const supplierRows = await loadAllSuppliers(supabase);
   const suppliers: SupplierRow[] = supplierRows ?? [];
   const { data: catRows } = await supabase.from("categories").select("name");
   const categoryNames: string[] = (catRows ?? []).map((r: { name: string }) => r.name);
@@ -4079,6 +4119,25 @@ interface StatementLedgerResult {
  * Returns null when a read failed — the caller then leaves the statement at
  * `needs_review` rather than filing a verdict it could not compute.
  */
+/**
+ * Every row of one supplier from `table`, paged by id. PostgREST answers at most
+ * 1000 rows: a supplier past that had its statement compared against a balance
+ * built from part of its history — a false mismatch, or a false "תואם", with no
+ * tolerance band to hide it (29.11.2026).
+ */
+async function pagedForSupplier(
+  supabase: SupabaseClient, table: string, columns: string, supplierId: string,
+): Promise<{ data: Record<string, unknown>[] | null; error: { message: string } | null }> {
+  const out: Record<string, unknown>[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from(table).select(columns)
+      .eq("supplier_id", supplierId).order("id").range(from, from + 999);
+    if (error) return { data: null, error };
+    out.push(...((data ?? []) as unknown as Record<string, unknown>[]));
+    if (!data || data.length < 1000) return { data: out, error: null };
+  }
+}
+
 async function computeStatementLedger(
   supabase:   SupabaseClient,
   log:        Logger,
@@ -4098,12 +4157,8 @@ async function computeStatementLedger(
       .select("opening_balance, payment_arrangement")
       .eq("id", supplierId)
       .maybeSingle(),
-    supabase.from("invoices")
-      .select("id, supplier_id, total_amount, invoice_date, invoice_number, is_duplicate, has_error")
-      .eq("supplier_id", supplierId),
-    supabase.from("payments")
-      .select("id, supplier_id, amount, payment_date, payment_type, status, receipt_settled_at")
-      .eq("supplier_id", supplierId),
+    pagedForSupplier(supabase, "invoices", "id, supplier_id, total_amount, invoice_date, invoice_number, is_duplicate, has_error", supplierId),
+    pagedForSupplier(supabase, "payments", "id, supplier_id, amount, payment_date, payment_type, status, receipt_settled_at", supplierId),
     // The statement is compared against OUR balance, which means the balance the
     // screens actually show. Omitting the resets here would reconcile against a
     // figure nobody sees any more and raise a mismatch for every zeroed ledger.
@@ -5216,8 +5271,25 @@ async function handleCapture(supabase: SupabaseClient, body: CaptureRequest, emp
   await log("info", "capture received", { docType, filename, bytes: bytes.length, from }, captureId);
 
   // Google token (for Drive — generic OAuth, not Gmail-specific) + reference data.
-  const token = await getGoogleAccessToken();
-  const { data: supplierRows } = await supabase.from("suppliers").select("id, name, category, hp, alt_names, email");
+  // A refused token used to escape as a generic 500, and the person holding the
+  // paper read "קליטה נכשלה" with no idea that nothing she could do would help.
+  let token: string;
+  try {
+    token = await getGoogleAccessToken();
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    await log("error", `capture: Google token refused: ${msg}`, { docType }, captureId);
+    if (isGoogleAuthError(msg)) await jobFailed(supabase, "invoices-ingest", msg, { raiseFailing: false });
+    return json({
+      ok: false, outcome: "error", docType, captureId, code: captureCode(captureId),
+      error: isGoogleAuthError(msg)
+        ? "החיבור לחשבון הגוגל של המערכת נותק, ולכן אי אפשר לשמור את הצילום עכשיו. המנהלת קיבלה התראה — נסי שוב אחרי שהחיבור יחודש."
+        : "השירות של גוגל לא זמין כרגע. נסי שוב בעוד כמה דקות.",
+      details: msg,
+    }, 503);
+  }
+  // Every supplier, paged, and a failed read STOPS the run (loadAllSuppliers).
+  const supplierRows = await loadAllSuppliers(supabase);
   const suppliers: SupplierRow[] = supplierRows ?? [];
   const { data: catRows } = await supabase.from("categories").select("name");
   const categoryNames: string[] = (catRows ?? []).map((r: { name: string }) => r.name);
@@ -5387,6 +5459,9 @@ Deno.serve(async (req: Request) => {
           Math.min(20, Math.max(1, Number((body as { limit?: number } | null)?.limit) || 8)),
         )
       : await ingestInvoices(supabase);
+    // The run came back: the job is healthy (streak reset, its open
+    // job_failing / google_auth_failed alerts resolved). See _shared/job-health.ts.
+    if (source !== "reparse") await jobOk(supabase, "invoices-ingest");
     return json(result);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -5395,6 +5470,9 @@ Deno.serve(async (req: Request) => {
     try {
       await makeLogger(supabase)("error", `ingest run aborted: ${msg}`);
     } catch { /* logger self-guards; nothing more we can do */ }
+    // …and in job_health: six aborts in a row (half an hour) raise ONE alert;
+    // Google refusing the token raises one at once.
+    await jobFailed(supabase, "invoices-ingest", msg, { threshold: 6 });
     return json({ error: msg }, 500);
   }
 });

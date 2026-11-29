@@ -845,13 +845,17 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
   const [thresholdSaved, setThresholdSaved] = useState('')
   const [thresholdBusy, setThresholdBusy]   = useState(false)
   const [thresholdMsg, setThresholdMsg]     = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  const [thresholdLoadErr, thresholdLoadErrSet] = useState<string | null>(null)
 
   useEffect(() => {
     let alive = true
     void (async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('app_settings').select('value').eq('key', 'invoice_approval_threshold').maybeSingle()
       if (!alive) return
+      // Unreadable is NOT empty: an empty field here means "off", and saving it
+      // would switch off what she set. So: say so, and keep Save disabled.
+      if (error) { thresholdLoadErrSet(error.message); return }
       const v = (data?.value ?? '').trim()
       setThreshold(v)
       setThresholdSaved(v)
@@ -892,13 +896,17 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
   const [excludedSaved, setExcludedSaved] = useState('')
   const [excludedBusy, setExcludedBusy]   = useState(false)
   const [excludedMsg, setExcludedMsg]     = useState<{ type: 'success' | 'error'; text: string } | null>(null)
+  const [excludedLoadErr, excludedLoadErrSet] = useState<string | null>(null)
 
   useEffect(() => {
     let alive = true
     void (async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('app_settings').select('value').eq('key', 'ingest_excluded_senders').maybeSingle()
       if (!alive) return
+      // Unreadable is NOT empty: an empty field here means "off", and saving it
+      // would switch off what she set. So: say so, and keep Save disabled.
+      if (error) { excludedLoadErrSet(error.message); return }
       const v = String(data?.value ?? '')
       setExcluded(v)
       setExcludedSaved(v)
@@ -1019,7 +1027,7 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
                 dir="ltr"
               />
             </div>
-            <Button onClick={handleSaveThreshold} disabled={thresholdBusy || threshold.trim() === thresholdSaved}>
+            <Button onClick={handleSaveThreshold} disabled={!!thresholdLoadErr || thresholdBusy || threshold.trim() === thresholdSaved}>
               {thresholdBusy ? 'שומר…' : 'שמירה'}
             </Button>
           </div>
@@ -1028,6 +1036,11 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
               ? `כרגע פעיל: כל חשבונית מעל ₪${Number(thresholdSaved).toLocaleString('he-IL')} לפני מע״מ תמתין לאישור.`
               : 'כרגע כבוי — שדה ריק פירושו שאין שער, וכל החשבוניות נכנסות כרגיל.'}
           </p>
+          {thresholdLoadErr && (
+            <p className="text-xs mt-2 font-semibold" style={{ color: 'var(--ds-st-error)' }}>
+              לא ניתן לקרוא את הסף השמור ({thresholdLoadErr}). השמירה נעולה כדי לא לדרוס אותו — רענני את הדף.
+            </p>
+          )}
           {thresholdMsg && (
             <p className="text-xs mt-2 font-semibold" style={{ color: thresholdMsg.type === 'error' ? 'var(--ds-st-error)' : 'var(--ds-st-done)' }}>
               {thresholdMsg.text}
@@ -1051,9 +1064,14 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
             style={{ borderColor: 'var(--ds-border)', fontFamily: 'inherit', textAlign: 'left' }}
           />
           <div className="flex items-center gap-3 mt-2">
-            <Button onClick={handleSaveExcluded} disabled={excludedBusy || excluded === excludedSaved}>
+            <Button onClick={handleSaveExcluded} disabled={!!excludedLoadErr || excludedBusy || excluded === excludedSaved}>
               {excludedBusy ? 'שומר…' : 'שמירה'}
             </Button>
+            {excludedLoadErr && (
+              <p className="text-xs font-semibold" style={{ margin: 0, color: 'var(--ds-st-error)' }}>
+                לא ניתן לקרוא את הרשימה השמורה ({excludedLoadErr}). השמירה נעולה — רענני את הדף.
+              </p>
+            )}
             {excludedMsg && (
               <p className="text-xs font-semibold" style={{ margin: 0, color: excludedMsg.type === 'error' ? 'var(--ds-st-error)' : 'var(--ds-st-done)' }}>
                 {excludedMsg.text}

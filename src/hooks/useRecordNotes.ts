@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { readAll } from '../lib/readAll'
 import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
 import { subscribe } from '../lib/dataBus'
@@ -49,11 +50,15 @@ export function useRecordNotes(filter: { supplierId?: string | null; recordType?
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
-    let q = supabase.from('record_notes').select('*')
-    if (supplierId) q = q.eq('supplier_id', supplierId)
-    if (recordType) q = q.eq('record_type', recordType)
-    if (recordId) q = q.eq('record_id', recordId)
-    const { data, error: err } = await q.order('created_at', { ascending: true })
+    // Built fresh per page (readAll): a thread read with no filter is every note.
+    const build = () => {
+      let q = supabase.from('record_notes').select('*')
+      if (supplierId) q = q.eq('supplier_id', supplierId)
+      if (recordType) q = q.eq('record_type', recordType)
+      if (recordId) q = q.eq('record_id', recordId)
+      return q.order('created_at', { ascending: true }).order('id')
+    }
+    const { data, error: err } = await readAll(build)
     if (err) { console.warn('[useRecordNotes] read failed:', err.message); return }
     setNotes(((data ?? []) as Record<string, unknown>[]).map(toNote)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt)))

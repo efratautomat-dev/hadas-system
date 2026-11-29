@@ -59,6 +59,15 @@
   כל ה-hex שנשארו ב-`components/pages/lib/hooks` → טוקנים (פלטת קטגוריות `--ds-cat-*` / `dsCategory`;
   לפי משמעות, ואחרת הגוון הקרוב). `theme/status.ts` מפנה לטוקנים. hex נשאר רק ב-`index.css` (ההגדרות),
   `brand.config.ts` (נכתב ל-CSS בזמן ריצה) ו-`utils/pdf/*` (jsPDF לא קורא CSS).
+- **פלטה:** `src/theme/palette.ts` = המקור לכל צבע קבוע; applyBrand כותב ל-`--ds-*`, ה-PDF מייבא (`hex()`);
+  `index.css` רק fallback, ו-check-twins נכשל אם הוא סוטה.
+- **שלב 6 (תקלות שקטות):** נתוני דוגמה רק ב-DEMO_MODE (5 hooks; check-twins אוכף); `readAll` בכל קריאה
+  שעלולה לעבור 1000 + עמוד השוואת כרטסת בשרת; באנר "חלק מהנתונים לא נטענו" (`lib/readHealth` +
+  `DataHealthBanner`); תוויות ג'ימייל נבדקות (`resp.ok`); מונה ניסיונות שלא נכתב → חונה מיד; 429/עומס לא
+  נספר; קריאת ספקים כושלת עוצרת את הריצה; `job_health` (מיגרציה `20261129040000`) + התראות `job_failing`,
+  `google_auth_failed`, `job_stale` (job-health-watch ב-SCHEDULE-LOG-RETENTION.sql) + ניקוי היסטוריית cron;
+  גיבוי: התראה על ריצה שנקטעה; הגדרות לא נשמרות על קריאה כושלת; מחיקה ישירה שעקפה את deletion_log הוסרה;
+  מיזוג קטגוריות עוצר לפני מחיקה אם העדכון נכשל.
 
 **29.11.2026 — ענף `fix/payments-ingest-loop` (מ-`origin/main`), טרם נדחף, טרם נפרס:**
 - **לולאה ב-`payments-ingest`:** טיוטה ריקה של "תבנית תשלום הדס" בתיבת הקליטה נכשלה בפענוח
