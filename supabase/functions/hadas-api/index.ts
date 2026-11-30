@@ -3918,8 +3918,9 @@ async function supplierBalances(supabase: SupabaseClient): Promise<Response> {
   const balances: Record<string, number> = {};
   for (const s of suppliers) {
     const id = String(s.id);
-    // deno-lint-ignore no-explicit-any
-    balances[id] = buildLedger(id, (invBy.get(id) ?? []) as any, (payBy.get(id) ?? []) as any,
+    balances[id] = buildLedger(id,
+      (invBy.get(id) ?? []) as unknown as Parameters<typeof buildLedger>[1],
+      (payBy.get(id) ?? []) as unknown as Parameters<typeof buildLedger>[2],
       Number(s.opening_balance ?? 0),
       { paymentArrangement: !!s.payment_arrangement, resets: resets as unknown as ResetLike[] },
     ).closingBalance;
