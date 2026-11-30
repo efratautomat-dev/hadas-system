@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useShowMore } from '../hooks/useShowMore'
-import { FileText, Search, ChevronRight, ChevronDown, ExternalLink, Eye, Save, AlertTriangle, X, Trash2, Wallet, CheckCircle, Copy, RotateCcw, FolderOpen, StickyNote, Pencil } from 'lucide-react'
+import { FileText, Search, ChevronRight, ChevronDown, ExternalLink, Eye, Save, AlertTriangle, Trash2, Wallet, CheckCircle, Copy, RotateCcw, FolderOpen, StickyNote, Pencil } from 'lucide-react'
 import { type Invoice, type PipelineStage } from '../data/mockData'
 import { useInvoices } from '../hooks/useInvoices'
 import { useDeliveryNotes } from '../hooks/useDeliveryNotes'
@@ -31,6 +31,7 @@ import { RecordNotesThread } from './shared/RecordNotesThread'
 import { paymentRow } from '../hooks/usePayments'
 import { unmatchedPayments, type PaidState, type PaymentDecision } from '../lib/matching'
 import { PaidCell } from './shared/PaidMark'
+import { DuplicateCompareDialog } from './shared/DuplicateCompareDialog'
 import { usePaidMarks, PRE_TRACKING_BG, type PaidMarks } from '../hooks/usePaidMarks'
 import { invoiceRow } from '../lib/dnSuggest'
 import { LIVE_FEATURES } from '../lib/features'
@@ -1326,15 +1327,8 @@ function InvoicesScreen({
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<Filter>(initialFilter)
   const [dupModal, setDupModal] = useState<DupModal | null>(null)
-  // Which side of the duplicate pair the user chose to delete (null = no pending delete).
-  const [deleteTarget, setDeleteTarget] = useState<'invoice' | 'pair' | null>(null)
-  // Source-document preview shown INSIDE the duplicate popup (in-app modal, not a new tab).
-  const [dupDocPreview, setDupDocPreview] = useState<{ url: string; previewSrc?: string } | null>(null)
-  // A pair decision in flight (blocks a second click) and its failure. The modal
-  // stays open until the write lands: closing first and swallowing the error is
-  // how a failed decision used to vanish with the alerts already marked resolved.
-  const [dupBusy, setDupBusy] = useState(false)
-  const [dupError, setDupError] = useState<string | null>(null)
+  // The decision itself — busy, errors, which side to delete — lives in
+  // DuplicateCompareDialog, shared with the supplier card (DOC-04, 30.11).
 
   useEffect(() => {
     setInvoices(serverInvoices)
@@ -1453,8 +1447,6 @@ function InvoicesScreen({
     const pair = getDupPair(inv)
     if (!pair) return
     setDupModal({ invoice: inv, pair })
-    setDeleteTarget(null)
-    setDupError(null)
   // getDupPair closes over invoices, so listing invoices is enough
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialDuplicateInvoiceId, invoices])
@@ -1464,22 +1456,6 @@ function InvoicesScreen({
     const pair = getDupPair(inv)
     if (!pair) return
     setDupModal({ invoice: inv, pair })
-    setDeleteTarget(null)
-    setDupError(null)
-  }
-
-  // Open the ACTUAL source document (PDF/image) for one invoice of the pair in the
-  // app's in-page preview modal (NOT a new browser tab). Prefer a signed Storage
-  // URL (private "documents" bucket), else the Drive file. Raw scan, not the parsed page.
-  const openInvoiceSource = async (inv: Invoice) => {
-    const path = (inv.storage_url ?? '').trim()
-    if (path && !/^https?:\/\//i.test(path)) {
-      const { data, error } = await supabase.storage.from('documents').createSignedUrl(path, 120)
-      if (!error && data?.signedUrl) { setDupDocPreview({ url: data.signedUrl, previewSrc: data.signedUrl }); return }
-    }
-    const url = path && /^https?:\/\//i.test(path) ? path : (inv.driveFileLink ?? '').trim()
-    if (url) { setDupDocPreview({ url }); return }
-    alert('לא ניתן לפתוח את הקובץ כעת')
   }
 
   // Close the modal without resolving (X / cancel / backdrop). When we got here
@@ -1487,10 +1463,7 @@ function InvoicesScreen({
   // instead of leaving the user stranded on the invoices list. When the modal
   // was opened by the user browsing invoices, just close it and stay put.
   const closeDupModal = () => {
-    if (dupBusy) return
     setDupModal(null)
-    setDupError(null)
-    setDeleteTarget(null)
     if (initialDuplicateInvoiceId) onDuplicateDismissed?.()
   }
 
@@ -1504,77 +1477,6 @@ function InvoicesScreen({
     // We only auto-navigate back when the modal was deep-linked from an alert.
     fromAlert:     !!initialDuplicateInvoiceId,
   })
-
-  // Delete the invoice the user chose to discard. resolutionInfo carries BOTH ids
-  // so the parent resolves every alert pointing at the pair.
-  //
-  // Row deletion path:
-  //   1. hadas-api DELETE /invoices/:id — the production path (Drive-aware; Drive
-  //      is now skipped gracefully when unconfigured).
-  //   2. Fallback: if that fails (e.g. hadas-api not deployed in dev), delete the
-  //      row directly via the Supabase client. This requires the manager
-  //      invoices-DELETE RLS policy (migration *_invoices_manager_delete_rls.sql);
-  //      without it the row can't be removed from the browser.
-  // The paired alerts are resolved ONLY once the row is actually gone — resolving
-  // them after a failed delete left a live duplicate with no alert pointing at it.
-  const handleDeleteDuplicate = async () => {
-    if (!dupModal || !deleteTarget || dupBusy) return
-    const saved  = dupModal
-    const victim = deleteTarget === 'pair' ? saved.pair : saved.invoice
-    setDupBusy(true)
-    setDupError(null)
-    let deleted = false
-    let reason  = ''
-    try {
-      await removeInvoice(victim.id)
-      deleted = true
-    } catch (e) {
-      // No fallback any more (29.11.2026). The direct table delete that stood
-      // here skipped everything the server does around a deletion — the Drive
-      // file, the Storage copy, the alerts, the delivery links and the record in
-      // deletion_log — and then reported success. A refused delete now SAYS so.
-      console.warn('[dup delete] hadas-api delete failed:', e)
-      reason = e instanceof Error ? e.message : String(e)
-    }
-    setDupBusy(false)
-    if (!deleted) {
-      setDupError(`המחיקה נכשלה — שתי החשבוניות נשארו במקומן.${reason ? ` (${reason})` : ''}`)
-      return
-    }
-    setInvoices(prev => prev.filter(i => i.id !== victim.id))
-    setDupModal(null)
-    setDeleteTarget(null)
-    setDupDocPreview(null)
-    // Resolve BOTH paired alerts — the alerts-domain outcome the super-rule requires.
-    onDuplicateResolved?.(resolutionInfo(saved))
-  }
-
-  const handleApproveAll = async () => {
-    if (!dupModal || dupBusy) return
-    const saved = dupModal
-    setDupBusy(true)
-    setDupError(null)
-    // isDuplicate, not duplicateFlag: duplicateFlag is derived on read and the API
-    // has no column for it, so this used to send an empty update, get a 400, and
-    // leave both rows flagged with the alerts still open.
-    try {
-      await Promise.all([
-        // Both rows carry duplicate_ok IN THE SAME UPDATE that clears the flag:
-        // two unflagged rows with one number is exactly what the database's
-        // one-number-per-supplier index refuses (migration 20261129000000).
-        updateInvoice(saved.invoice.id, { isDuplicate: false, duplicateOk: true }),
-        updateInvoice(saved.pair.id,    { isDuplicate: false, duplicateOk: true }),
-      ])
-    } catch (e) {
-      // Shown in the modal, which stays open; the alerts stay open with it.
-      setDupError(`האישור נכשל — הכפילות לא סומנה כתקינה. (${e instanceof Error ? e.message : String(e)})`)
-      return
-    } finally {
-      setDupBusy(false)
-    }
-    setDupModal(null)
-    onDuplicateResolved?.(resolutionInfo(saved))
-  }
 
   // "הצג עוד 100" — before the early return below, as every hook must be.
   const pager = useShowMore(`${search}|${filter}|${payFilter ?? ''}`)
@@ -2097,133 +1999,31 @@ function InvoicesScreen({
 
       {/* Duplicate comparison modal — drops below the doc preview (z-50) when it opens */}
       {dupModal && (
-        <div
-          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: dupDocPreview ? 40 : 100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}
-          onClick={closeDupModal}
-        >
-          <div
-            style={{ background: 'white', borderRadius: '20px', width: '100%', maxWidth: '540px', maxHeight: '90vh', overflowY: 'auto' }}
-            onClick={e => e.stopPropagation()}
-          >
-            {/* Modal header */}
-            <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--ds-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <button
-                onClick={closeDupModal}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ds-muted)', padding: '4px', borderRadius: '8px' }}
-              >
-                <X className="w-5 h-5" />
-              </button>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <h2 style={{ fontSize: '17px', fontWeight: 600, color: 'var(--ds-text)', margin: 0 }}>השוואת חשבוניות כפולות</h2>
-                <AlertTriangle className="w-5 h-5" style={{ color: 'var(--ds-st-wait-dot)' }} />
-              </div>
-            </div>
-
-            {/* Column sub-headers — each side gets an eye (open the real source
-                document) and a trash (choose this one to delete). */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '6px', padding: '14px 24px 8px' }}>
-              <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--ds-text-2)', textAlign: 'right' }}>שדה</span>
-              {([
-                // Titled by which one arrived when — not by which row was clicked,
-                // which said "this invoice" about whichever side the alert opened.
-                { title: dupModal.invoice.duplicateFlag ? 'הגיעה שנייה — סומנה ככפולה' : 'הגיעה ראשונה', inv: dupModal.invoice, color: 'var(--brand-primary)', key: 'invoice' as const },
-                { title: dupModal.pair.duplicateFlag    ? 'הגיעה שנייה — סומנה ככפולה' : 'הגיעה ראשונה', inv: dupModal.pair,    color: 'var(--ds-muted)', key: 'pair'    as const },
-              ]).map(({ title, inv, color, key }) => (
-                <div key={key} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
-                  <span style={{ fontSize: '11px', fontWeight: 700, color, textAlign: 'center' }}>{title}</span>
-                  <div style={{ display: 'flex', gap: '6px' }}>
-                    <button
-                      onClick={() => openInvoiceSource(inv)}
-                      title="פתח את מסמך המקור"
-                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '30px', height: '30px', borderRadius: '8px', background: 'var(--ds-tag-bg)', color: 'var(--ds-text)', border: 'none', cursor: 'pointer' }}
-                    >
-                      <Eye className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={() => setDeleteTarget(key)}
-                      title="בחר למחיקה"
-                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '30px', height: '30px', borderRadius: '8px', background: 'var(--ds-tint-error)', color: 'var(--ds-st-error)', border: '1px solid var(--ds-tint-error-line)', cursor: 'pointer' }}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Comparison rows */}
-            <div style={{ padding: '0 24px 16px' }}>
-              {([
-                { label: 'ספק',              a: dupModal.invoice.supplier,      b: dupModal.pair.supplier },
-                { label: 'מס׳ חשבונית ספק', a: dupModal.invoice.invoiceNumber, b: dupModal.pair.invoiceNumber },
-                { label: 'מס׳ פנימי',        a: dupModal.invoice.id,            b: dupModal.pair.id },
-                { label: 'תאריך',             a: dupModal.invoice.date,          b: dupModal.pair.date },
-                { label: 'סכום',              a: formatILS(dupModal.invoice.amount), b: formatILS(dupModal.pair.amount) },
-                { label: 'שולח',              a: dupModal.invoice.senderName,    b: dupModal.pair.senderName },
-                { label: 'תאריך העלאה',       a: dupModal.invoice.uploadDate,    b: dupModal.pair.uploadDate },
-              ] as { label: string; a: string; b: string }[]).map(({ label, a, b }) => {
-                const diff = a !== b
-                return (
-                  <div
-                    key={label}
-                    style={{
-                      display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '6px',
-                      padding: '9px 10px', borderRadius: '8px', marginBottom: '3px',
-                      background: diff ? 'var(--ds-tint-wait)' : 'var(--ds-th-bg)',
-                    }}
-                  >
-                    <span style={{ fontSize: '12px', color: 'var(--ds-text-2)', textAlign: 'right' }}>{label}</span>
-                    <span style={{ fontSize: '13px', fontWeight: 700, color: diff ? 'var(--ds-st-wait-dot)' : 'var(--ds-text)', textAlign: 'center' }}>{a || '—'}</span>
-                    <span style={{ fontSize: '13px', fontWeight: 600, color: diff ? 'var(--ds-muted)' : 'var(--ds-text)', textAlign: 'center' }}>{b || '—'}</span>
-                  </div>
-                )
-              })}
-            </div>
-
-            {dupError && (
-              <p role="alert" style={{ margin: '0 24px 12px', padding: '10px 12px', borderRadius: '10px', background: 'var(--ds-tint-error)', border: '1px solid var(--ds-tint-error-line)', color: 'var(--ds-st-error)', fontSize: '13px', textAlign: 'right' }}>
-                {dupError}
-              </p>
-            )}
-
-            {/* Delete confirmation — names WHICH side is being deleted */}
-            {deleteTarget && (
-              <div style={{ margin: '0 24px 16px', padding: '16px', borderRadius: '12px', background: 'var(--ds-tint-error)', border: '1px solid var(--ds-tint-error-line)' }}>
-                <p style={{ fontSize: '14px', fontWeight: 600, color: 'var(--ds-st-error)', textAlign: 'right', margin: '0 0 12px' }}>
-                  למחוק את {deleteTarget === 'invoice' ? 'החשבונית הזו' : 'הכפילות האפשרית'}? פעולה זו בלתי הפיכה ותמחק גם את הקובץ מ-Drive.
-                </p>
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <Button variant="danger" size="sm" className="flex-1" onClick={handleDeleteDuplicate} disabled={dupBusy}>
-                    כן, מחק
-                  </Button>
-                  <Button variant="ghost" size="sm" className="flex-1" onClick={() => setDeleteTarget(null)} disabled={dupBusy}>
-                    ביטול
-                  </Button>
-                </div>
-              </div>
-            )}
-
-            {/* Keep-both action — deleting is done per-side via the trash icons above */}
-            {!deleteTarget && (
-              <div style={{ padding: '0 24px 24px' }}>
-                <p style={{ fontSize: '12px', color: 'var(--ds-muted)', textAlign: 'right', margin: '0 0 10px' }}>
-                  השווה בעזרת 👁, ובחר איזו חשבונית למחוק — או השאר את שתיהן.
-                </p>
-                <Button variant="primary" className="w-full" onClick={handleApproveAll} disabled={dupBusy}>
-                  התעלם – שתיהן תקינות
-                </Button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Source-document preview inside the duplicate popup (in-app modal) */}
-      {dupDocPreview && (
-        <PdfPreviewModal
-          url={dupDocPreview.url}
-          previewSrc={dupDocPreview.previewSrc}
-          onClose={() => setDupDocPreview(null)}
+        <DuplicateCompareDialog
+          key={`${dupModal.invoice.id}|${dupModal.pair.id}`}
+          invoice={dupModal.invoice}
+          pair={dupModal.pair}
+          onClose={closeDupModal}
+          onDelete={async (id) => {
+            // No direct-table fallback (29.11): a refused delete says so.
+            await removeInvoice(id)
+            setInvoices(prev => prev.filter(i => i.id !== id))
+          }}
+          onKeepBoth={async (a, b) => {
+            // Both rows carry duplicate_ok IN THE SAME UPDATE that clears the flag:
+            // two unflagged rows with one number is exactly what the database's
+            // one-number-per-supplier index refuses (migration 20261129000000).
+            await Promise.all([
+              updateInvoice(a.id, { isDuplicate: false, duplicateOk: true }),
+              updateInvoice(b.id, { isDuplicate: false, duplicateOk: true }),
+            ])
+          }}
+          onResolved={() => {
+            const saved = dupModal
+            setDupModal(null)
+            // Resolve BOTH paired alerts — the alerts-domain outcome the super-rule requires.
+            onDuplicateResolved?.(resolutionInfo(saved))
+          }}
         />
       )}
     </div>

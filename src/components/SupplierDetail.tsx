@@ -13,6 +13,10 @@ import { useEmployees } from '../hooks/useEmployees'
 import { useSuppliers } from '../hooks/useSuppliers'
 import { FileText, CreditCard, Pencil, BookOpen, Trash2, AlertCircle, AlertTriangle, Power, GitMerge, RotateCcw } from 'lucide-react'
 import { useInvoices } from '../hooks/useInvoices'
+import { useAlerts } from '../hooks/useAlerts'
+import type { Invoice } from '../data/mockData'
+import { DuplicateCompareDialog } from './shared/DuplicateCompareDialog'
+import { duplicateAlertsFor } from '../lib/duplicateAlerts'
 import { computedAmountNotes } from '../lib/computedAmount'
 import { useDeliveryLinks } from '../hooks/useDeliveryLinks'
 import { useOrders } from '../hooks/useOrders'
@@ -210,7 +214,11 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
   }
   const { logoUrl } = useAppLogo()
   const [resetOpen, setResetOpen] = useState(false)
-  const { data: allInvoices, loading: invLoading } = useInvoices()
+  const { data: allInvoices, loading: invLoading, update: updateInvoice, remove: removeInvoice } = useInvoices()
+  const { data: alertRows, markResolved } = useAlerts()
+  // DOC-04 (30.11): a duplicate is settled from the supplier card too, in the
+  // same window as on the invoices screen.
+  const [dupPair, setDupPair] = useState<{ invoice: Invoice; pair: Invoice } | null>(null)
   const { data: allPayments } = usePayments()
   const { data: allNotes, loading: dnLoading, create: createDeliveryNote } = useDeliveryNotes()
   const { data: deliveryLinks } = useDeliveryLinks()
@@ -237,6 +245,9 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
   // that happens only when one of those tables actually changes.
   const sid = supplier.id
   const invoices = useMemo(() => allInvoices.filter((inv) => inv.supplierId === sid).sort(newestFirst), [allInvoices, sid])
+  // The other invoice with the same number — for a row flagged as a duplicate.
+  const pairOf = (inv: Invoice): Invoice | undefined =>
+    inv.invoiceNumber ? invoices.find(o => o.id !== inv.id && o.invoiceNumber === inv.invoiceNumber) : undefined
   const payments = useMemo(() => allPayments.filter((pay) => pay.supplier_id === sid && pay.status !== 'cancelled').sort(newestFirst), [allPayments, sid])
   const notes      = useMemo(() => allNotes.filter((n) => n.supplierId === sid).sort(newestFirst), [allNotes, sid])
   // Matched by id only — every order is created through the picker, so it always
@@ -510,7 +521,20 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
         orders={allOrders.filter(o => o.supplierId === supplier.id)}
         returns={returns}
         onOpenInvoice={inv => onOpenInvoice?.(inv.id)}
-        invoiceExtra={inv => <PaidCell invoice={inv} marks={paidMarks} compact />}
+        invoiceExtra={inv => {
+          const pair = inv.duplicateFlag === 'כפילות אפשרית' ? pairOf(inv) : undefined
+          return (<>
+            {pair && (
+              <button type="button" title="השוואה עם החשבונית בעלת אותו מספר"
+                onClick={e => { e.stopPropagation(); setDupPair({ invoice: inv, pair }) }}
+                className="inline-flex items-center gap-1"
+                style={{ minHeight: 36, padding: '0 10px', fontSize: '12px', fontWeight: 700, borderRadius: '8px', cursor: 'pointer', fontFamily: 'inherit', background: 'var(--ds-tint-wait)', color: 'var(--ds-st-wait)', border: '1px solid var(--ds-tint-wait-line, var(--ds-border))' }}>
+                <AlertTriangle className="w-3.5 h-3.5" /> השוואה
+              </button>
+            )}
+            <PaidCell invoice={inv} marks={paidMarks} compact />
+          </>)
+        }}
         onOpenDelivery={onOpenDelivery}
         onArriveOrder={id => arrival.arrive(id)}
         onUnarriveOrder={unarrive}
@@ -830,6 +854,26 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
             }))}
           onClose={() => setNewOrder(false)}
           onCreate={async d => { await createOrder(d) }}
+        />
+      )}
+      {dupPair && (
+        <DuplicateCompareDialog
+          key={`${dupPair.invoice.id}|${dupPair.pair.id}`}
+          invoice={dupPair.invoice}
+          pair={dupPair.pair}
+          onClose={() => setDupPair(null)}
+          onDelete={async (id) => { await removeInvoice(id) }}
+          onKeepBoth={async (a, b) => {
+            await Promise.all([
+              updateInvoice(a.id, { isDuplicate: false, duplicateOk: true }),
+              updateInvoice(b.id, { isDuplicate: false, duplicateOk: true }),
+            ])
+          }}
+          onResolved={() => {
+            const { invoice, pair } = dupPair
+            for (const id of duplicateAlertsFor(alertRows, { ids: [invoice.id, pair.id], invoiceNumber: invoice.invoiceNumber || pair.invoiceNumber || '', supplierId: sid })) void markResolved(id)
+            setDupPair(null)
+          }}
         />
       )}
     </div>

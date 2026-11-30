@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
+import { SearchTrigger } from './ui/SearchTrigger'
+import { duplicateAlertsFor } from '../lib/duplicateAlerts'
 import ServerWarnings from './ui/ServerWarnings'
 import DataHealthBanner from './ui/DataHealthBanner'
 import { ledgerRowOpens, type OpenLedgerRow } from '../lib/ledgerOpen'
@@ -6,7 +8,7 @@ import { useNotesTargetValue } from '../lib/notesTargetContext'
 import { SupplierNotesPanel, NOTES_PANEL_WIDTH } from './SupplierNotesPanel'
 import type { NoteTag } from '../hooks/useSupplierNotes'
 import type { NoteOpenIntent } from '../lib/noteSources'
-import { Bell, Search, Menu, ArrowRight } from 'lucide-react'
+import { Bell, Menu, ArrowRight } from 'lucide-react'
 import { alertsCountOnly } from '../lib/native'
 import { AlertsCountOnly } from './ui/AlertsCountOnly'
 import Sidebar from './Sidebar'
@@ -259,21 +261,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
   // same pair — is marked RESOLVED (not deleted, so it stays auditable and drops
   // off the active queue). Then, if we came from a duplicate alert, go back.
   const handleDuplicateResolved = (info: DuplicateResolution) => {
-    for (const a of alerts) {
-      const t = a.type as string
-      if (t !== 'duplicate_invoice' && t !== 'invoice_duplicate') continue
-      if (a.status === 'resolved') continue
-      const p = (a.payload ?? {}) as Record<string, unknown>
-      // By invoice id only (invoiceId, existingInvoiceId, duplicateInvoiceId,
-      // relatedId). NOT by Gmail message id, which alertRefersToInvoice also
-      // accepts: one email can carry two invoices, each with its own duplicate
-      // alert, and settling one pair must not close the other undecided.
-      const ids = [p.invoiceId, p.existingInvoiceId, p.duplicateInvoiceId, a.relatedId]
-      const matchesId   = info.invoices.some(inv => !!inv.id && ids.includes(inv.id))
-      const matchesPair = !!info.invoiceNumber &&
-        p.invoiceNumber === info.invoiceNumber && p.supplierId === info.supplierId
-      if (matchesId || matchesPair) markResolved(a.id)
-    }
+    for (const id of duplicateAlertsFor(alerts, { ids: info.invoices.map(inv => inv.id), invoiceNumber: info.invoiceNumber, supplierId: info.supplierId })) markResolved(id)
     if (info.fromAlert) goBack()
   }
 
@@ -625,19 +613,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
                 <Menu className="w-5 h-5" />
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => setSearchOpen(true)}
-              aria-label="חיפוש"
-              title="חיפוש (Ctrl+K)"
-              className="flex items-center gap-2 rounded-xl text-gray-400 border transition-all"
-              style={{ borderColor: 'var(--ds-border)', minHeight: '44px', minWidth: '44px', padding: '0 12px', fontSize: '14px', background: 'white', cursor: 'pointer' }}
-              onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.borderColor = 'var(--brand-primary)')}
-              onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.borderColor = 'var(--ds-border)')}
-            >
-              {!isMobile && <span>חיפוש...</span>}
-              <Search className="w-4 h-4 flex-shrink-0" />
-            </button>
+            <SearchTrigger onOpen={() => setSearchOpen(true)} />
             {/* Demo-only, like the home screen it was designed with. */}
             {DEMO_MODE && (
               <WishButton

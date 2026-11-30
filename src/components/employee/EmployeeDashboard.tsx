@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef } from 'react'
+import { SearchTrigger } from '../ui/SearchTrigger'
 import ServerWarnings from '../ui/ServerWarnings'
 import DataHealthBanner from '../ui/DataHealthBanner'
 import UpdateBanner from '../UpdateBanner'
-import { Camera, X, LogOut, Truck, ChevronRight, Plus, Search } from 'lucide-react'
+import { Camera, X, LogOut, Truck, ChevronRight, Plus } from 'lucide-react'
 import GlobalSearch, { type SearchTarget } from '../GlobalSearch'
 import { useSearchHotkey } from '../../lib/searchHotkey'
 import CaptureDocument from '../CaptureDocument'
@@ -194,11 +195,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
           </button>
           <span className="font-semibold" style={{ fontSize: '16px', marginInlineStart: '12px' }}>תעודת משלוח</span>
           <span style={{ flex: 1 }} />
-          <button type="button" onClick={() => setSearchOpen(true)} aria-label="חיפוש" title="חיפוש"
-            className="flex items-center justify-center rounded-xl"
-            style={{ minHeight: '44px', minWidth: '44px', background: 'rgba(255,255,255,0.18)', color: 'var(--ds-surface)', border: 'none', cursor: 'pointer' }}>
-            <Search className="w-4 h-4" />
-          </button>
+          <SearchTrigger tone="onColor" onOpen={() => setSearchOpen(true)} />
         </header>
         {searchOpen && (
           <GlobalSearch mode="employee" onClose={() => setSearchOpen(false)} onSelect={openSearchResult} />
@@ -268,16 +265,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
 
         {/* Last child → LEFT in RTL: search, then logout */}
         <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setSearchOpen(true)}
-          aria-label="חיפוש"
-          title="חיפוש"
-          className="flex items-center justify-center gap-2 rounded-xl font-medium"
-          style={{ minHeight: '44px', minWidth: '44px', padding: '0 12px', background: 'rgba(255,255,255,0.18)', color: 'var(--ds-surface)', border: 'none', cursor: 'pointer', fontSize: '14px' }}
-        >
-          <Search className="w-4 h-4" />
-        </button>
+        <SearchTrigger tone="onColor" onOpen={() => setSearchOpen(true)} />
         <button
           onClick={onLogout}
           className="flex items-center gap-2 rounded-xl font-medium transition-colors"

@@ -1,4 +1,6 @@
 import { useState, useLayoutEffect, useRef } from 'react'
+import { DocDecisionDialog, ConfirmBox } from './shared/DocDecisionDialog'
+import { decisionBtn } from './shared/decisionButtons'
 import { signedDocUrl } from '../lib/docUrl'
 import { useShowMore } from '../hooks/useShowMore'
 import { listSurface } from './ui/tableStyles'
@@ -11,7 +13,6 @@ import {
 import type { Alert, AlertStatus } from '../data/mockData'
 import { openStoredFile } from '../lib/storage'
 import { openEmail, emailOpenNote, externalLinkProps, type EmailOpen } from '../lib/native'
-import { DocumentBody } from './PdfPreviewModal'
 import { supabase } from '../lib/supabase'
 import { ReclassifyModal } from './ReclassifyModal'
 import { api } from '../lib/api'
@@ -949,140 +950,72 @@ function ApprovalModal({
     ['קטגוריה',        String(p.category ?? '') || '—'],
   ]
 
-  return (
-    <div
-      onClick={onClose}
-      style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.45)', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        dir="rtl"
-        style={{ background: 'white', borderRadius: '20px', width: '100%', maxWidth: '720px', maxHeight: '92vh', overflowY: 'auto' }}
-      >
-        {/* Header */}
-        <div style={{ padding: '18px 22px', borderBottom: '1px solid var(--ds-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ds-muted)', padding: '4px' }}>
-            <X className="w-5 h-5" />
-          </button>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <h2 style={{ fontSize: '17px', fontWeight: 600, color: 'var(--ds-text)', margin: 0 }}>
-              {isDateGate ? 'תאריך חשוד — נדרש אישור' : 'חשבונית גדולה — נדרש אישור'}
-            </h2>
-            <ShieldCheck className="w-5 h-5" style={{ color: 'var(--ds-st-wait)' }} />
-          </div>
-        </div>
-
-        <div style={{ padding: '16px 22px 0' }}>
-          <p style={{ fontSize: '13px', color: 'var(--ds-text-2)', margin: '0 0 12px', lineHeight: 1.6 }}>
-            {isDateGate
-              ? alert.description
-              : <>הסכום לפני מע״מ עבר את סף האישור{p.threshold != null ? ` (${ils(p.threshold)})` : ''}.
-                  {' '}החשבונית כבר נשמרה ונספרת ביתרת הספק — נותרה ההכרעה.</>}
-          </p>
-        </div>
-
-        {/* Figures + document, side by side */}
-        <div style={{ padding: '0 22px', display: 'flex', gap: '14px', flexWrap: 'wrap' }}>
-          <div style={{ flex: '1 1 260px', minWidth: 0 }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13.5px' }}>
-              <tbody>
-                {rows.map(([k, v]) => (
-                  <tr key={k}>
-                    <td style={{ padding: '7px 0', color: 'var(--ds-text-2)', whiteSpace: 'nowrap' }}>{k}</td>
-                    <td style={{ padding: '7px 0', fontWeight: 600, color: 'var(--ds-text)', textAlign: 'left', fontVariantNumeric: 'tabular-nums' }}>{v}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {(driveLink || mailLink) && (
-              <div style={{ display: 'flex', gap: '10px', marginTop: '8px', flexWrap: 'wrap' }}>
-                {driveLink && (
-                  <a {...externalLinkProps(driveLink)} style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--brand-primary)' }}>
-                    פתיחה ב-Drive ↗
-                  </a>
-                )}
-                {mailLink && (
-                  <a href={mailLink} onClick={(e) => { e.preventDefault(); void openEmail(mailLink, p.subject as string | undefined).then((how) => { if (how !== 'opened') window.alert(emailOpenNote(how)) }) }} style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--brand-primary)' }}>
-                    פתיחת המייל ↗
-                  </a>
-                )}
-              </div>
-            )}
-          </div>
-
-          <div style={{ flex: '1 1 280px', minWidth: 0 }}>
-            {docUrl ? (
-              <div style={{ height: '300px', border: '1px solid var(--ds-border)', borderRadius: '12px', background: 'var(--ds-th-bg)', overflow: 'hidden' }}>
-                <DocumentBody url={docUrl} previewSrc={docUrl} />
-              </div>
-            ) : (
-              <div style={{ height: '300px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--ds-border)', borderRadius: '12px', background: 'var(--ds-th-bg)', color: 'var(--ds-muted)', fontSize: '13px', textAlign: 'center', padding: '12px' }}>
-                {storagePath ? 'טוען את המסמך…' : 'אין תצוגת מסמך — אפשר לפתוח ב-Drive'}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Decision */}
-        <div style={{ padding: '18px 22px 22px' }}>
-          {!confirming ? (
-            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-              <button
-                onClick={() => { setBusy(true); onDecide('approve') }}
-                disabled={busy}
-                style={{
-                  flex: '1 1 200px', height: '46px', borderRadius: '12px', border: 'none', fontWeight: 700,
-                  fontSize: '15px', fontFamily: 'inherit', cursor: busy ? 'wait' : 'pointer',
-                  background: 'var(--brand-primary)', color: 'white', opacity: busy ? 0.6 : 1,
-                }}
-              >אישור החשבונית</button>
-              <button
-                onClick={() => setConfirming(true)}
-                disabled={busy}
-                style={{
-                  flex: '1 1 200px', height: '46px', borderRadius: '12px', fontWeight: 700,
-                  fontSize: '15px', fontFamily: 'inherit', cursor: 'pointer',
-                  background: 'white', color: 'var(--ds-st-error)', border: '1.5px solid var(--ds-tint-error-line)',
-                }}
-              >דחייה ומחיקה</button>
-            </div>
-          ) : (
-            <div style={{ border: '1.5px solid var(--ds-tint-error-line)', background: 'var(--ds-tint-error)', borderRadius: '14px', padding: '14px 16px' }}>
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', marginBottom: '10px' }}>
-                <AlertOctagon className="w-5 h-5" style={{ color: 'var(--ds-st-error)', flexShrink: 0, marginTop: '1px' }} />
-                <div>
-                  <p style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: 'var(--ds-st-error)' }}>למחוק את החשבונית?</p>
-                  <p style={{ margin: '4px 0 0', fontSize: '13px', color: 'var(--ds-st-error)', lineHeight: 1.6 }}>
-                    השורה תימחק מהמערכת, היתרה של {String(p.supplierName ?? 'הספק')} תרד ב-{ils(p.totalAmount)},
-                    והקובץ יעבור ל<b>אשפת ה-Drive</b> (משם אפשר לשחזר). גם התראות אחרות מאותו מייל ייסגרו.
-                  </p>
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                <button
-                  onClick={() => { setBusy(true); onDecide('reject') }}
-                  disabled={busy}
-                  style={{
-                    flex: '1 1 180px', height: '44px', borderRadius: '12px', border: 'none', fontWeight: 700,
-                    fontSize: '14.5px', fontFamily: 'inherit', cursor: busy ? 'wait' : 'pointer',
-                    background: 'var(--ds-st-error)', color: 'white', opacity: busy ? 0.6 : 1,
-                  }}
-                >כן, למחוק</button>
-                <button
-                  onClick={() => setConfirming(false)}
-                  disabled={busy}
-                  style={{
-                    flex: '1 1 120px', height: '44px', borderRadius: '12px', fontWeight: 700,
-                    fontSize: '14.5px', fontFamily: 'inherit', cursor: 'pointer',
-                    background: 'white', color: 'var(--ds-text-2)', border: '1.5px solid var(--ds-border)',
-                  }}
-                >ביטול</button>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
+  // DOC-04 (30.11): the same frame as the duplicate comparison — document on
+  // the right, figures on the left, the decision in the bottom row.
+  const links = (driveLink || mailLink) ? (
+    <div style={{ display: 'flex', gap: '12px', marginTop: '10px', flexWrap: 'wrap' }}>
+      {driveLink && (
+        <a {...externalLinkProps(driveLink)} style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--brand-primary)' }}>
+          פתיחה ב-Drive ↗
+        </a>
+      )}
+      {mailLink && (
+        <a href={mailLink} onClick={(e) => { e.preventDefault(); void openEmail(mailLink, p.subject as string | undefined).then((how) => { if (how !== 'opened') window.alert(emailOpenNote(how)) }) }} style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--brand-primary)' }}>
+          פתיחת המייל ↗
+        </a>
+      )}
     </div>
+  ) : null
+
+  return (
+    <DocDecisionDialog
+      title={isDateGate ? 'תאריך חשוד — נדרש אישור' : 'חשבונית גדולה — נדרש אישור'}
+      icon={<ShieldCheck className="w-5 h-5" style={{ color: 'var(--ds-st-wait)' }} />}
+      lead={isDateGate
+        ? alert.description
+        : <>הסכום לפני מע״מ עבר את סף האישור{p.threshold != null ? ` (${ils(p.threshold)})` : ''}.
+            {' '}החשבונית כבר נשמרה ונספרת ביתרת הספק — נותרה ההכרעה.</>}
+      docs={[{
+        key: 'doc', label: 'החשבונית',
+        url: docUrl ?? (storagePath ? null : (driveLink ?? null)),
+        previewSrc: docUrl ?? undefined,
+        loading: !!storagePath && !docUrl,
+        emptyText: 'אין תצוגת מסמך — אפשר לפתוח ב-Drive',
+      }]}
+      details={(
+        <div>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13.5px' }}>
+            <tbody>
+              {rows.map(([k, v]) => (
+                <tr key={k} style={{ borderBottom: '1px solid var(--ds-row-line)' }}>
+                  <td style={{ padding: '9px 0', color: 'var(--ds-text-2)', whiteSpace: 'nowrap' }}>{k}</td>
+                  <td style={{ padding: '9px 0', fontWeight: 700, color: 'var(--ds-text)', textAlign: 'left', fontVariantNumeric: 'tabular-nums' }}>{v}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {links}
+        </div>
+      )}
+      busy={busy}
+      onClose={onClose}
+      actions={(
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <button type="button" onClick={() => { setBusy(true); onDecide('approve') }} disabled={busy} style={decisionBtn.keep(busy)}>אישור החשבונית</button>
+          <button type="button" onClick={() => setConfirming(true)} disabled={busy} style={decisionBtn.destroy()}>דחייה ומחיקה</button>
+        </div>
+      )}
+      confirm={confirming ? (
+        <ConfirmBox
+          title="למחוק את החשבונית?"
+          body={<>השורה תימחק מהמערכת, היתרה של {String(p.supplierName ?? 'הספק')} תרד ב-{ils(p.totalAmount)},
+            והקובץ יעבור ל<b>אשפת ה-Drive</b> (משם אפשר לשחזר). גם התראות אחרות מאותו מייל ייסגרו.</>}
+        >
+          <button type="button" onClick={() => { setBusy(true); onDecide('reject') }} disabled={busy} style={decisionBtn.confirmYes(busy)}>כן, למחוק</button>
+          <button type="button" onClick={() => setConfirming(false)} disabled={busy} style={decisionBtn.confirmNo()}>ביטול</button>
+        </ConfirmBox>
+      ) : null}
+    />
   )
 }
 
