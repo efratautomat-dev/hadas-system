@@ -20,6 +20,7 @@
 //     and allowed_users is served live from the role switcher.
 
 import { demoTables } from '../data/demoData'
+import { forgetDnSeen } from './dnSeen'
 import { demoHandled } from './demoWrites'
 
 type Row = Record<string, unknown>
@@ -81,6 +82,7 @@ export function resetDemo(): void {
     sessionStorage.removeItem(KEY)
     for (const k of SETTINGS_KEYS) sessionStorage.removeItem(k)
   } catch { /* nothing stored, nothing to clear */ }
+  forgetDnSeen()
   window.location.reload()
 }
 

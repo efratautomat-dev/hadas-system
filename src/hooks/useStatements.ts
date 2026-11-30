@@ -97,7 +97,9 @@ export function useStatements() {
         // the mapped rows so the screen shows the same order on every transport —
         // the demo client's `.order()` is a no-op stub. A row with no `uploaded_at`
         // (predates the column / never set) sorts LAST rather than to the top.
-        mapped.sort((a, b) => (b.uploaded_at || '').localeCompare(a.uploaded_at || ''))
+        // Full timestamps, newest first (ST-05, 30.11): two statements from the same
+        // day must still come out in arrival order, not by id.
+        mapped.sort((a, b) => (b.uploaded_at || '').localeCompare(a.uploaded_at || '') || b.id.localeCompare(a.id))
         setData(mapped)
         setError(null)
         reportRead('statements', null)

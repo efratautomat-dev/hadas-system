@@ -93,20 +93,6 @@ function SaveToast({ visible }: { visible: boolean }) {
 // (never rendered) so no handler/state is deleted — flip to true to restore them.
 const SHOW_LEGACY = false
 
-function NotAvailable() {
-  return (
-    <div
-      className="bg-white rounded-2xl shadow-sm border flex flex-col items-center justify-center text-center"
-      style={{ borderColor: 'var(--ds-border)', padding: '48px 24px', direction: 'rtl' }}
-    >
-      <div className="rounded-2xl flex items-center justify-center mb-4" style={{ width: '56px', height: '56px', background: 'var(--brand-active-bg)' }}>
-        <Settings2 className="w-7 h-7" style={{ color: 'var(--brand-primary)' }} />
-      </div>
-      <p className="font-semibold text-gray-700" style={{ fontSize: '16px' }}>אפשרות זו אינה זמינה כרגע</p>
-      <p className="text-gray-400 mt-1" style={{ fontSize: '14px' }}>התכונה תתווסף בהמשך</p>
-    </div>
-  )
-}
 
 // SectionCard / FieldLabel / TextInput moved to ../components/ui/form so the
 // supplier form uses the SAME components, not a look-alike copy.
@@ -950,7 +936,10 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
   const tabContent: Record<Tab, React.ReactNode> = {
     profile: (
       <div className="space-y-5">
-        <NotAvailable />
+        {/* SET-01 (30.11): the monthly task lives where she looks for it. This tab
+            used to hold only "אפשרות זו אינה זמינה כרגע" — read as the task itself
+            being unavailable. */}
+        <MonthlyAccountantPanel />
         {SHOW_LEGACY && (<>
         <SectionCard title="לוגו עסקי">
           <div className="flex items-center gap-5" style={{ flexDirection: 'row-reverse' }}>
@@ -1014,7 +1003,6 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
 
     preferences: (
       <div className="space-y-5">
-        <MonthlyAccountantPanel />
         <SectionCard title="סף אישור לחשבונית גדולה">
           <p className="text-sm text-gray-500 mb-3">
             חשבונית שסכומה <b>לפני מע״מ</b> עובר את הסף לא תאושר אוטומטית: היא נכנסת
@@ -1199,7 +1187,6 @@ export default function Settings({ onNavigate, initialTab, onTabChange, matching
           </SectionCard>
         )}
 
-        <NotAvailable />
         {SHOW_LEGACY && (<>
         <SectionCard title="שפה ומטבע">
           <div className="grid grid-cols-1 gap-4" style={{ gridTemplateColumns: isTablet ? '1fr' : '1fr 1fr' }}>

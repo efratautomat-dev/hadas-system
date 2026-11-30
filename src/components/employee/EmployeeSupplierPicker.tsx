@@ -68,16 +68,28 @@ export default function EmployeeSupplierPicker({ suppliers, invoices, deliveryNo
   }
 
   // The owner (03.11): "לספק זה קיימות הזמנות מלקוחות" — by supplier only.
-  const waiting = useMemo(() => {
+  const { waiting, newestWaiting } = useMemo(() => {
     const m = new Map<string, number>()
-    for (const o of orders) if (isWaitingCustomerOrder(o)) m.set(o.supplierId, (m.get(o.supplierId) ?? 0) + 1)
-    return m
+    const newest = new Map<string, string>()
+    for (const o of orders) {
+      if (!isWaitingCustomerOrder(o)) continue
+      m.set(o.supplierId, (m.get(o.supplierId) ?? 0) + 1)
+      // When the order was written; the order date for rows that predate the column.
+      const at = o.createdAt || o.isoDate || ''
+      if (at > (newest.get(o.supplierId) ?? '')) newest.set(o.supplierId, at)
+    }
+    return { waiting: m, newestWaiting: newest }
   }, [orders])
   // A supplier with customers waiting is never cut off below the fold (CU-01,
   // 28.11): the activity order counts documents, not orders, so a customer
   // order just written left its supplier outside the first six — and the flag
   // she was told to look for was on a row the list did not show.
-  const listedAll = [...ordered.filter(s => waiting.has(s.id)), ...ordered.filter(s => !waiting.has(s.id))]
+  // Among those, the supplier of the customer order written LAST comes first
+  // (CU-01, 30.11): the document-activity order put another waiting supplier
+  // above the order she had just created.
+  const waitingFirst = ordered.filter(s => waiting.has(s.id))
+    .sort((a, b) => (newestWaiting.get(b.id) ?? '').localeCompare(newestWaiting.get(a.id) ?? ''))
+  const listedAll = [...waitingFirst, ...ordered.filter(s => !waiting.has(s.id))]
   const listed = showAll ? listedAll : listedAll.slice(0, Math.max(FIRST, waiting.size))
 
   return (

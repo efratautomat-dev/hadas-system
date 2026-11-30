@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { RefreshCw, ExternalLink } from 'lucide-react'
 import { SectionCard } from '../ui/form'
 import { Button } from '../ui/Button'
@@ -75,6 +75,11 @@ function nextSunday(today: string, lastRunAt: string | null): string {
 type Tab = 'payments' | 'invoices' | 'deliveries'
 type Item = { id: string; kind: Tab; title: string; sub: string; date: string; amount: number; reason: OpenReason }
 
+// Where she was when she opened a row (MATCH-01, 30.11): the reason chip and the
+// scroll. Back remounts this screen; without it the filter she chose was gone —
+// the same gap the ledger closed with placeBySupplier (MON-05). Read once.
+let savedPlace: { tab: Tab; reason: OpenReasonKind | null; scrollY: number } | null = null
+
 export default function MatchingCenter({ onNavigate, initialTab, onTabChange }: {
   onNavigate?: (intent: NoteOpenIntent) => void
   initialTab?: string
@@ -91,7 +96,16 @@ export default function MatchingCenter({ onNavigate, initialTab, onTabChange }: 
   const arrangement = useMemo(() => new Set((suppliers as { id: string; paymentArrangement?: boolean }[]).filter(s => s.paymentArrangement).map(s => String(s.id))), [suppliers])
   const [tab, setTabState] = useState<Tab>(() => (initialTab === 'invoices' || initialTab === 'deliveries' ? initialTab : 'payments'))
   const setTab = (t: Tab) => { setTabState(t); onTabChange?.(t) }
-  const [reasonFilter, setReasonFilter] = useState<OpenReasonKind | null>(null)
+  const [restored] = useState(() => {
+    const p = savedPlace; savedPlace = null
+    return p && p.tab === tab ? p : null
+  })
+  const [reasonFilter, setReasonFilter] = useState<OpenReasonKind | null>(restored?.reason ?? null)
+  useEffect(() => {
+    if (!restored) return
+    const id = window.setTimeout(() => window.scrollTo(0, restored.scrollY), 60)
+    return () => window.clearTimeout(id)
+  }, [restored])
   const [run, setRun] = useState<{ busy: boolean; msg: string }>({ busy: false, msg: '' })
   const [toggleErr, setToggleErr] = useState('')
   const [linkFor, setLinkFor] = useState<Payment | null>(null)
@@ -284,9 +298,9 @@ export default function MatchingCenter({ onNavigate, initialTab, onTabChange }: 
                       )}
                       {onNavigate && (
                         <button type="button" title="פתיחה במסך שלו"
-                          onClick={() => onNavigate(it.kind === 'payments' ? { page: 'payments', paymentOpenId: it.id }
+                          onClick={() => { savedPlace = { tab, reason: reasonFilter, scrollY: window.scrollY }; onNavigate(it.kind === 'payments' ? { page: 'payments', paymentOpenId: it.id }
                             : it.kind === 'invoices' ? { page: 'invoices', invoiceSelectedId: it.id }
-                            : { page: 'delivery-notes', deliverySelectedId: it.id })}
+                            : { page: 'delivery-notes', deliverySelectedId: it.id }) }}
                           className="inline-flex items-center gap-1 text-sm font-semibold"
                           style={{ minHeight: 40, padding: '0 10px', background: 'none', border: 'none', color: 'var(--brand-primary)', cursor: 'pointer', fontFamily: 'inherit' }}>
                           <ExternalLink className="w-4 h-4" /> פתיחה

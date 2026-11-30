@@ -471,6 +471,9 @@ export function buildSupplierTimeline(input: TimelineInput): TimelineRow[] {
     if (o.deliveryNoteId && dnById.get(o.deliveryNoteId)?.noteNumber) extra.push(`תעודה ${dnNo(o.deliveryNoteId)}`)
     const details: [string, string][] = [
       ['תאריך', o.isoDate ? isoToDisplay(o.isoDate) : 'ללא תאריך'],
+      // ST-01 (30.11): the state on its own line when the row is opened, not
+      // only folded into the summary — "מצב: הגיעה DD/MM/YYYY".
+      ['מצב', extra[0]],
       ['תיאור', o.description || '—'],
     ]
     if (customer) details.push(['לקוחה', [o.customerName, o.customerPhone].filter(Boolean).join(' · ')])
@@ -479,7 +482,10 @@ export function buildSupplierTimeline(input: TimelineInput): TimelineRow[] {
       key: `order:${o.id}`, kind, typeLabel: KIND_LABEL[kind], recordId: o.id,
       title: customer ? `${o.customerName} · ${o.description}` : o.description || 'הזמנה',
       executedAt: (o.isoDate ?? '').slice(0, 10), enteredAt: entered,
-      lastActivityAt: activity('order', o.id, entered),
+      // The arrival (or the cancellation) IS activity on the order: without it a
+      // just-arrived order kept its order date and sat deep in "פעילות אחרונה",
+      // where she could not find it (ST-01, 30.11).
+      lastActivityAt: later(activity('order', o.id, entered), later(o.arrivedAt ?? '', o.cancelledAt ?? '')),
       source: customer ? 'הזמנת לקוחה' : '', extra, money: null, infoAmount: null, ledgerSeq: -1,
       details, thread: { recordType: 'order', recordId: o.id, legacy: '' },
       body: '',

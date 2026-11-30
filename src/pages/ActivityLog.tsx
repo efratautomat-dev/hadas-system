@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { RefreshCw, Search, CheckCircle2, XCircle, Copy, Check, X, ChevronDown, Mail, Camera, PenLine, Clock } from 'lucide-react'
+import { RefreshCw, Search, CheckCircle2, XCircle, Copy, Check, X, ChevronDown, Mail, Camera, PenLine, Clock, Braces } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { copyText } from '../lib/clipboard'
 
@@ -17,7 +17,7 @@ import { copyText } from '../lib/clipboard'
 // live in `context` (action / doc_type / intake / ok / error / supplier); a row
 // without them still renders, from `message` and `level`.
 
-type Intake = 'email' | 'camera' | 'manual' | 'system'
+type Intake = 'email' | 'camera' | 'manual' | 'api' | 'system'
 
 interface RawLog {
   id: number
@@ -45,6 +45,9 @@ const INTAKE: Record<Intake, { label: string; Icon: React.ComponentType<{ style?
   email:  { label: 'מייל',        Icon: Mail },
   camera: { label: 'צילום במצלמה', Icon: Camera },
   manual: { label: 'הקלדה ידנית', Icon: PenLine },
+  // NEW-03 (30.11): an API call was filed under "אוטומטי" with a clock — read
+  // as "not logged as API at all".
+  api:    { label: 'API',         Icon: Braces },
   system: { label: 'אוטומטי',     Icon: Clock },
 }
 
@@ -61,7 +64,7 @@ function toEntry(r: RawLog): Entry {
     when: new Date(r.timestamp),
     action: str(c.action) || r.message,
     docType: str(c.doc_type) || '—',
-    intake: intake in INTAKE ? intake : 'system',
+    intake: intake in INTAKE ? intake : r.source === 'api' ? 'api' : 'system',
     supplier: str(c.supplier),
     ok: typeof c.ok === 'boolean' ? c.ok : r.level !== 'error',
     error: str(c.error) || (r.level === 'error' ? r.message : ''),

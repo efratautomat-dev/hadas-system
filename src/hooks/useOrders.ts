@@ -70,6 +70,8 @@ export interface Order {
   cancelReason: string | null
   /** The order this customer order rides on. Demo only so far — no live column. */
   carriedBy?: string | null
+  /** When the row was written (ISO). Orders the demo seed predates carry none. */
+  createdAt?: string | null
 }
 
 /**
@@ -132,6 +134,7 @@ export function useOrders() {
           cancelledAt:    r.cancelled_at  ?? null,
           cancelReason:   r.cancel_reason ?? null,
           carriedBy:      r.carried_by    ?? null,
+          createdAt:      r.created_at    ?? null,
         })))
         setError(null)
         reportRead('orders', null)

@@ -268,6 +268,7 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
       // A customer order starts at the beginning of its own line; a restock has
       // no line, because it made no promise.
       customer_status: b.customer_name ? 'customer_waiting' : null,
+      created_at:     nowIso(),
     }
     // The order opens its pipeline at once — same as the server. Without this the
     // goods list, which is where the owner looks, never learns the order exists.

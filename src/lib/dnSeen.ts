@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
+import { DEMO_MODE } from './demo'
+import { todayIso } from './clock'
 
 // ── "חדש" on a newly linked delivery note (owner, 28.11) ─────────────────────
 //
@@ -39,7 +41,7 @@ function save(next: Store) {
 const subscribe = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn) } }
 const snapshot = () => store
 
-type LinkRow = { deliveryNoteId: string; invoiceId: string }
+type LinkRow = { deliveryNoteId: string; invoiceId: string; createdAt?: string | null }
 
 /** "inv_1|inv_7" — what this note is linked to right now ('' = nothing). */
 function signatures(links: LinkRow[]): Map<string, string> {
@@ -57,6 +59,17 @@ function signatures(links: LinkRow[]): Map<string, string> {
  * called when she opens the note (its page, or its ledger row).
  * `loaded` = the link table has been read (seeding waits for it).
  */
+function isoDaysBefore(iso: string, days: number): string {
+  const d = new Date(`${iso}T12:00:00Z`)
+  d.setUTCDate(d.getUTCDate() - days)
+  return d.toISOString().slice(0, 10)
+}
+
+/** "איפוס הדמו" forgets what was seen, so the story's new links are new again. */
+export function forgetDnSeen(): void {
+  try { localStorage.removeItem(KEY) } catch { /* see load() */ }
+}
+
 export function useDnSeen(links: LinkRow[], loaded: boolean) {
   const s = useSyncExternalStore(subscribe, snapshot, snapshot)
   const sigs = signatures(links)
@@ -64,7 +77,13 @@ export function useDnSeen(links: LinkRow[], loaded: boolean) {
 
   useEffect(() => {
     if (!loaded || store.seeded) return
-    save({ seeded: true, seen: Object.fromEntries(signatures(links)) })
+    // The demo is a story whose links all exist from the first second, so the
+    // rule above meant the dot could never appear there (ST-02, 30.11). In the
+    // demo, links made in the story's last three days stay NEW at seeding.
+    const recent = DEMO_MODE ? isoDaysBefore(todayIso(), 3) : ''
+    const seedFrom = recent ? links.filter(l => !l.createdAt || l.createdAt.slice(0, 10) < recent) : links
+    const all = signatures(links)
+    save({ seeded: true, seen: Object.fromEntries([...signatures(seedFrom)].filter(([k, v]) => all.get(k) === v)) })
     // sigKey stands for `links`
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loaded, sigKey])

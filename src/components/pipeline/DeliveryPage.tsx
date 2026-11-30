@@ -415,6 +415,23 @@ export default function DeliveryPage({
             style={{ padding: '5px 10px', border: '1px solid var(--brand-primary)', background: 'white', color: 'var(--brand-primary)', fontSize: '13px', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', marginInlineStart: 'auto', marginInlineEnd: '6px' }}
           ><FileText size={13} />הצג פרטים</button>
         )}
+        {/* ST-02 (30.11): "ביטול קישור" where the two documents are being
+            compared — the moment she sees they don't belong together. Same
+            two-step confirmation as in "על מה חויבנו". */}
+        {pane === 'invoice' && invoice && linked.some(l => l.id === invoice.id) && (unlinkAsk === invoice.id ? (
+          <span className="inline-flex items-center gap-1.5" style={{ marginInlineEnd: '6px', fontSize: '13px' }}>
+            <span style={{ color: 'var(--ds-text-2)' }}>לבטל את הקישור?</span>
+            <button disabled={busy} onClick={() => act(() => onUnlink(note.id, invoice.id))}
+              style={{ padding: '5px 10px', border: '1px solid var(--ds-st-error)', background: 'white', color: 'var(--ds-st-error)', fontSize: '13px', fontWeight: 700, cursor: busy ? 'wait' : 'pointer', fontFamily: 'inherit' }}>כן, לבטל</button>
+            <button onClick={() => setUnlinkAsk(null)}
+              style={{ padding: '5px 8px', border: 'none', background: 'transparent', color: 'var(--ds-text-2)', fontSize: '13px', cursor: 'pointer', fontFamily: 'inherit' }}>לא</button>
+          </span>
+        ) : (
+          <button disabled={busy} onClick={() => setUnlinkAsk(invoice.id)}
+            className="inline-flex items-center gap-1.5"
+            style={{ padding: '5px 10px', border: '1px solid var(--ds-border)', background: 'white', color: 'var(--ds-text-2)', fontSize: '13px', cursor: busy ? 'wait' : 'pointer', fontFamily: 'inherit', marginInlineEnd: '6px' }}
+          ><Unlink size={13} />ביטול קישור</button>
+        ))}
         {shown && (
           <button
             onClick={() => (pane === 'note' && !note.driveFileLink && note.storageUrl)

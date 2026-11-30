@@ -112,6 +112,19 @@ function read(ep: ApiEndpoint, q: URLSearchParams): PlayResult {
   if (unknown.length) return { status: 400, body: {
     error: `פרמטר לא מוכר: ${unknown.join(', ')}`, allowed: [...known],
   } }
+  // A filter typed INTO a value (NEW-02, 30.11): the box opens as "q=טקסטיל",
+  // so replacing the word gives "q=name=חוטי" — a search for the literal text
+  // "name=חוטי", which answered an empty list. A value that starts with
+  // "<word>=" is a parameter put in the wrong place; say so.
+  for (const [k, v] of q) {
+    const nested = /^([A-Za-z_]+)=/.exec(v)
+    if (nested) return { status: 400, body: {
+      error: known.has(nested[1])
+        ? `"${k}=${v}" — נראה ששני פרמטרים התחברו. כתבו ${nested[1]}=... במקום ${k}=${nested[1]}=...`
+        : `פרמטר לא מוכר: ${nested[1]} (נכתב בתוך ${k}=)`,
+      allowed: [...known],
+    } }
+  }
   const sup = q.get('supplierId')
   const from = q.get('from'); const to = q.get('to')
   const inRange = (d: unknown) => (!from || s(d) >= from) && (!to || s(d).slice(0, 10) <= to)
