@@ -403,6 +403,12 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
                   <div className="flex flex-wrap gap-x-5 gap-y-1" style={{ marginTop: '8px', fontSize: '13.5px' }}>
                     {debit !== '' && debit !== '—' && <span><span className="text-gray-400" style={{ fontSize: '11.5px' }}>חובה </span><span className="font-semibold" style={{ color: 'var(--ds-st-wait)' }}>{debit}</span></span>}
                     {credit !== '' && credit !== '—' && <span><span className="text-gray-400" style={{ fontSize: '11.5px' }}>זכות </span><span className="font-semibold" style={{ color: 'var(--ds-st-done)' }}>{credit}</span></span>}
+                    {/* NEW-01 (owner 30.11): the balance belongs to money rows only —
+                        invoices, credit notes, payments. A card without one says
+                        why, instead of looking like a balance that failed to show. */}
+                    {showBalance && !m && (
+                      <span className="text-gray-400" style={{ fontSize: '12px', marginInlineStart: 'auto' }}>לא משנה את היתרה</span>
+                    )}
                     {showBalance
                       ? (m && (
                         <span className="rounded-lg" style={{ background: 'var(--brand-active-bg)', padding: '2px 8px', marginInlineStart: 'auto' }}>
