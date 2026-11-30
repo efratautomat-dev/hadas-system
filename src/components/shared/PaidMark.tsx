@@ -28,17 +28,24 @@ const linkBtn: React.CSSProperties = {
   cursor: 'pointer', minHeight: 44, padding: '0 6px', fontFamily: 'inherit', whiteSpace: 'nowrap',
 }
 
-/** The cell: before tracking / unpaid + "סמני שולם" / paid on <date> (· payment) + undo. */
-export function PaidCell({ invoice, marks, compact = false }: { invoice: Invoice; marks: PaidMarks; compact?: boolean }) {
+/**
+ * The cell: before tracking / unpaid / paid on <date> (· payment) + undo.
+ *
+ * "סמני שולם" only with `allowMark` (ST-06, owner 30.11): on every unpaid row of
+ * a list it read as noise ("מה זה סמני שולם על כל אחד?"). The lists say
+ * "לא סומנו"; the mark is made inside the invoice, and in Settings → התאמות,
+ * whose list exists for exactly this.
+ */
+export function PaidCell({ invoice, marks, compact = false, allowMark = false }: { invoice: Invoice; marks: PaidMarks; compact?: boolean; allowMark?: boolean }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const state = marks.stateOf(invoice)
   if (state.kind === 'credit') return <span style={{ fontSize: '12px', color: 'var(--ds-border)' }}>—</span>
-  const mark = (
+  const mark = allowMark ? (
     <button type="button" style={linkBtn} onClick={e => { e.stopPropagation(); setOpen(true) }}>
       סמני שולם
     </button>
-  )
+  ) : null
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }} onClick={e => e.stopPropagation()}>
       {state.kind === 'pre_tracking' && (
@@ -52,7 +59,7 @@ export function PaidCell({ invoice, marks, compact = false }: { invoice: Invoice
       )}
       {state.kind === 'unpaid' && (
         <>
-          {!compact && <span style={{ fontSize: '12px', color: 'var(--ds-text-2)' }}>לא סומנה</span>}
+          {(!compact || !allowMark) && <span style={{ fontSize: '12px', color: 'var(--ds-text-2)' }}>לא סומנה</span>}
           {mark}
         </>
       )}

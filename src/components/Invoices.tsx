@@ -401,8 +401,13 @@ export function InvoiceDetail(props: Parameters<typeof InvoiceDetailScreen>[0]) 
 function InvoiceDetailScreen({
   invoice, onBack, onSave, onSaveNotes, onOpenSupplier, onDelete,
   needsReviewConfirm = false, onMarkReviewed,
-  pipelineStage, onOpenPipeline, onOpenPipelineView, onSaveLineItems, employee = false,
+  pipelineStage, onOpenPipeline, onOpenPipelineView, onSaveLineItems, employee = false, paidMarks,
 }: {
+  /**
+   * "סמני שולם" lives HERE, inside the invoice (ST-06, owner 30.11) — the lists
+   * say only "לא סומנו". Absent (employee, or no matching data) = no row.
+   */
+  paidMarks?: PaidMarks
   /**
    * The SAME screen for an employee (owner, 05.11 §23: one system). Read-only
    * details, no amounts at all (not even empty boxes), no save / credit / delete,
@@ -746,6 +751,12 @@ function InvoiceDetailScreen({
               onOpen={onOpenPipeline}
               onView={onOpenPipelineView}
             />
+            {paidMarks && !employee && (
+              <div style={{ margin: '0 0 14px' }}>
+                <Lbl t="תשלום" />
+                <PaidCell invoice={invoice} marks={paidMarks} allowMark />
+              </div>
+            )}
             <Lbl t="שיוך לספק" />
             <SearchableSelect
               value={form.supplierId}
@@ -1502,6 +1513,7 @@ function InvoicesScreen({
         onBack={closeInvoice}
         onOpenSupplier={onOpenSupplier}
         pipelineStage={pipelineNote?.stage ?? null}
+        paidMarks={matching}
         // Guarded, not merely absent: a link into a screen the viewer's tier does
         // not include advertises a feature that cannot be opened.
         onOpenPipelineView={

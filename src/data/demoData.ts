@@ -107,7 +107,7 @@ const DEMO_INVOICE_NOTES: Record<string, string> = {
 // ── When a document ENTERED, not only when it was dated ─────────────────────
 // Real invoices arrive by mail a few days after their date, and payments are
 // typed in after they were made. With every row entered on its own date, the
-// ledger's two orders ("פעילות אחרונה" / "תאריך ביצוע + יתרה") were identical
+// ledger's two orders ("פעילות אחרונה" / "כרטסת עם יתרה") were identical
 // and the toggle looked dead (owner, 28.11 MON-05 / NEW-01). A fixed 0–4 day lag
 // per row, never past 14.06 — the seeded "תואם" check of 15.06 must stay matched.
 const ENTRY_CAP = '2026-06-14'

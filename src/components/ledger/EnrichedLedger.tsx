@@ -37,7 +37,7 @@ import {
 //
 //   · chips filter it (multi-select; none selected = everything)
 //   · two orders: "פעילות אחרונה" (default — what moved last) and
-//     "תאריך ביצוע + יתרה" (the classic ledger, running balance on money rows)
+//     "כרטסת עם יתרה" (the classic ledger, running balance on money rows)
 //   · ✓ per row = "נבדק ומתאים", the same marks the statement screen ticks
 //   · a row opens in place: its details, its note thread, a link to its page
 //   · print takes what is filtered, always in execution order with balance
@@ -456,30 +456,34 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
           <DateField value={to} onChange={e => setTo(e.target.value)} style={dateStyle} />
         </label>
         {ranged && <button type="button" onClick={() => { setFrom(''); setTo('') }} style={btnStyle}>כל התקופה</button>}
-        <div role="radiogroup" aria-label="סדר השורות" className="inline-flex rounded-xl overflow-hidden" style={{ border: '1px solid var(--ds-border)' }}>
+        {/* NEW-01 (owner 30.11, option ג): the order as underline tabs, like the
+            tabs on every other screen; the view as a small pair of icons beside
+            them. Two filled switches side by side read as "not clear, not nice". */}
+        <div role="tablist" aria-label="סדר השורות" className="inline-flex" style={{ gap: '18px', alignSelf: 'center' }}>
           {([
             ['activity', 'פעילות אחרונה', 'מה שנכנס למערכת או קיבל הערה לאחרונה — למעלה'],
-            ['execution', 'תאריך ביצוע + יתרה', 'סדר כרטסת רגיל: לפי תאריך המסמך, עם היתרה המצטברת בכל שורה כספית'],
+            ['execution', 'כרטסת עם יתרה', 'סדר כרטסת רגיל: לפי תאריך המסמך, עם היתרה המצטברת בכל שורה כספית'],
           ] as const).map(([k, label, tip]) => (
             <button
-              key={k} type="button" role="radio" aria-checked={sort === k} onClick={() => setSort(k)} title={tip}
+              key={k} type="button" role="tab" aria-selected={sort === k} onClick={() => setSort(k)} title={tip}
               style={{
-                minHeight: '44px', padding: '0 14px', fontSize: '13.5px', fontWeight: 700, fontFamily: 'inherit', cursor: 'pointer',
-                border: 'none', background: sort === k ? 'var(--brand-primary)' : 'white', color: sort === k ? 'white' : 'var(--ds-text-2)',
+                minHeight: '44px', padding: '0 2px', fontSize: '14px', fontWeight: 700, fontFamily: 'inherit', cursor: 'pointer',
+                border: 'none', background: 'none',
+                borderBottom: sort === k ? '2.5px solid var(--brand-primary)' : '2.5px solid transparent',
+                color: sort === k ? 'var(--brand-primary)' : 'var(--ds-text-2)',
               }}
             >{label}</button>
           ))}
         </div>
-        <div role="radiogroup" aria-label="תצוגה" className="inline-flex rounded-xl overflow-hidden" style={{ border: '1px solid var(--ds-border)' }}>
+        <div role="radiogroup" aria-label="תצוגה" className="inline-flex" style={{ border: '1px solid var(--ds-border)', borderRadius: '11px', padding: '2px', gap: '2px', alignSelf: 'center' }}>
           {([['table', 'טבלה', List], ['cards', 'כרטיסים', LayoutGrid]] as const).map(([k, label, Icon]) => (
             <button
-              key={k} type="button" role="radio" aria-checked={view === k} onClick={() => setView(k)}
-              className="inline-flex items-center gap-1.5"
+              key={k} type="button" role="radio" aria-checked={view === k} aria-label={label} title={label} onClick={() => setView(k)}
               style={{
-                minHeight: '44px', padding: '0 14px', fontSize: '13.5px', fontWeight: 700, fontFamily: 'inherit', cursor: 'pointer',
-                border: 'none', background: view === k ? 'var(--ds-text)' : 'white', color: view === k ? 'white' : 'var(--ds-text-2)',
+                minHeight: '40px', minWidth: '40px', padding: '0 10px', fontFamily: 'inherit', cursor: 'pointer', border: 'none', borderRadius: '9px',
+                background: view === k ? 'var(--brand-active-bg)' : 'transparent', color: view === k ? 'var(--brand-primary)' : 'var(--ds-text-2)',
               }}
-            ><Icon className="w-4 h-4" />{label}</button>
+            ><Icon className="w-4 h-4" /></button>
           ))}
         </div>
         <div className="flex flex-wrap gap-2" style={{ marginInlineStart: 'auto' }}>
@@ -497,7 +501,7 @@ export default function EnrichedLedger(props: EnrichedLedgerProps) {
       <p className="px-5 py-2 border-b text-right" style={{ borderColor: 'var(--ds-border)', fontSize: '12.5px', color: 'var(--ds-text-2)', margin: 0, background: 'var(--ds-th-bg)' }}>
         {sort === 'execution'
           ? <>מסודר לפי <b>תאריך הביצוע</b> (החדש למעלה), ובכל שורה כספית — <b>היתרה אחריה</b>.</>
-          : <>מסודר לפי <b>מה שנכנס למערכת או קיבל הערה לאחרונה</b>. ליתרה מצטברת בכל שורה — בחרי &quot;תאריך ביצוע + יתרה&quot;.</>}
+          : <>מסודר לפי <b>מה שנכנס למערכת או קיבל הערה לאחרונה</b>. ליתרה מצטברת בכל שורה — בחרי &quot;כרטסת עם יתרה&quot;.</>}
       </p>
 
       {/* ── Chips ── */}
