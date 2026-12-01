@@ -771,6 +771,14 @@ async function ingestPayments(
           try {
             await modifyLabels(token, msgId, [processedLabelId], ["UNREAD"]);
           } catch (e) {
+            // The message was not read on this path — read its headers now, so
+            // the alert names the email instead of "(לא ידוע)" (second review, ק14).
+            try {
+              const m = await getMessage(token, msgId);
+              const h = (n: string) => m.payload.headers.find(x => x.name.toLowerCase() === n)?.value ?? "";
+              meta = { subject: h("subject") || "(no subject)", from: h("from"), threadId: m.threadId,
+                       emailFmt: new Date(parseInt(m.internalDate, 10)).toLocaleDateString("he-IL", { day: "2-digit", month: "2-digit", year: "numeric" }) };
+            } catch { /* the alert still goes out, with what is known */ }
             const parked = await recordFailureAndMaybePark(supabase, log, token, msgId, meta,
               `SAVED:${dupRows[0].id} — label failed: ${e instanceof Error ? e.message : String(e)}`);
             if (parked) result.alerts++;

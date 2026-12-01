@@ -11,7 +11,7 @@ import { buildLedger, statementDiff, type ResetLike } from "../_shared/ledgerEng
 // The line-item text format, byte-locked twin of src/lib/lineItemsFormat.ts — used to
 // put the stored prices back when an employee saves an item list she was shown
 // without them (20261106000000_employee_line_items_mask).
-import { linesToText, restoreStoredPrices } from "../_shared/lineItemsFormat.ts";
+import { linesToText, restoreStoredPrices, stripPrices } from "../_shared/lineItemsFormat.ts";
 // The matching rules — Deno twin of src/lib/matching.ts (scripts/check-twins.mjs).
 // POST /matching/run must decide exactly as the screens that explain its results,
 // or Settings → התאמות would list a reason the job does not act on.
@@ -853,8 +853,15 @@ async function deletePayment(supabase: SupabaseClient, id: string): Promise<Resp
 // updateDeliveryNote whitelist: status, invoice_id, amount, date, supplier_name
 // Excluded (no DB column): notes, isoDate
 
-async function createDeliveryNote(req: Request, supabase: SupabaseClient): Promise<Response> {
+async function createDeliveryNote(req: Request, supabase: SupabaseClient, role = "manager"): Promise<Response> {
   const body = await req.json();
+  // An employee does not enter amounts (second review, 01.12, ק11): a figure she
+  // types is ignored, and prices are taken out of her item list. Otherwise this
+  // route was a slow way to probe an invoice's total through the suggestions.
+  if (role !== "manager") {
+    delete body.amount; delete body.amount_before_vat; delete body.vat_amount;
+    if (typeof body.line_items === "string") body.line_items = stripPrices(body.line_items);
+  }
   const { supplier_name, note_number, date, amount, amount_before_vat, vat_amount, line_items, source_email, received_at } = body;
   // The photographed page, when the sheet path filed one. Without this the
   // reading survives and the document it came from does not.
@@ -1954,7 +1961,12 @@ async function resolveDeliveryPair(
       !HAND.has(String(manual.intake_source ?? "")) ? "the first note was not typed by hand"
       : String(arrived.intake_source ?? "") !== "email" ? "the second note is not the supplier's emailed document"
       : String(manual.supplier_id ?? "") !== String(arrived.supplier_id ?? "") || !manual.supplier_id ? "the notes belong to different suppliers"
-      : (manual.paired_note_id && String(manual.paired_note_id) !== arrivedId) || (arrived.paired_note_id && String(arrived.paired_note_id) !== manualId) ? "one of the notes was already answered for"
+      // Already answered — including "both are separate deliveries" (`keep` points
+      // the two at each other). The screen stops asking; so does the server
+      // (second review, ק10).
+      : (action === "absorb" && (manual.paired_note_id || arrived.paired_note_id))
+        || (manual.paired_note_id && String(manual.paired_note_id) !== arrivedId)
+        || (arrived.paired_note_id && String(arrived.paired_note_id) !== manualId) ? "one of the notes was already answered for"
       : !open(manual) || !open(arrived) ? "one of the notes is already in the ledger"
       : days(manual.date, arrived.date) > 14 ? "the notes are more than 14 days apart"
       : null;
@@ -2027,11 +2039,20 @@ async function resolveDeliveryPair(
 }
 
 async function reassignDeliverySupplier(
-  req: Request, supabase: SupabaseClient, id: string,
+  req: Request, supabase: SupabaseClient, id: string, role = "manager",
 ): Promise<Response> {
   const body = await req.json().catch(() => ({}));
   const supplierId = body?.supplier_id ?? body?.supplierId;
   if (!supplierId) return json({ error: "supplier_id is required" }, 400);
+  // An employee re-files only a note typed in BY HAND (second review, ק10). The
+  // supplier's own emailed document says who sent it; moving it was how two
+  // unrelated notes could be made to look like a pair for /pair to absorb.
+  if (role !== "manager") {
+    const { data: cur } = await supabase.from("delivery_notes").select("intake_source").eq("id", id).maybeSingle();
+    if (cur && String(cur.intake_source ?? "") === "email") {
+      return json({ error: "שינוי הספק של תעודה שהגיעה מהספק במייל — רק למנהלת." }, 403);
+    }
+  }
 
   const { data: sup } = await supabase
     .from("suppliers").select("id, name").eq("id", String(supplierId)).maybeSingle();
@@ -2642,8 +2663,11 @@ function returnToRow(body: Record<string, unknown>): Record<string, unknown> {
   return row;
 }
 
-async function createReturn(req: Request, supabase: SupabaseClient): Promise<Response> {
+async function createReturn(req: Request, supabase: SupabaseClient, role = "manager"): Promise<Response> {
   const body = await req.json();
+  // Not from an employee (second review, ק11): the amount is the credit note's
+  // to set — a figure she typed steered which return a credit would close.
+  if (role !== "manager") delete body.amount;
   // Returns are tracking-only: amount is NOT required (defaults to 0; the matching
   // credit note sets it later). Only supplier + reason are mandatory (spec/01-PRD.md §6).
   if (!body.supplierId || !body.reason)
@@ -4186,7 +4210,21 @@ async function runMatching(supabase: SupabaseClient, auth: AuthResult): Promise<
             if (error && error.code !== "23505") throw new Error(`returns update failed: ${error.message}`);
             if ((adopted ?? []).length > 0) { open.credit_invoice_id = String(c.id); credits++ }
           }
-          continue;   // already applied by number (or two returns carry it — hers to sort out)
+          // Two returns carry this credit's number: hers to sort out — and SAID
+          // (second review, ק14), once, like any other ambiguous credit.
+          if (byNum.length > 1 && !ambiguity.has(String(c.id))) {
+            const sid = String(c.supplier_id);
+            if (!supplierNames.has(sid)) {
+              const { data: sup } = await supabase.from("suppliers").select("name").eq("id", sid).maybeSingle();
+              supplierNames.set(sid, String(sup?.name ?? ""));
+            }
+            const alert = ambiguousCreditAlert(c, byNum, supplierNames.get(sid) ?? "");
+            const { error } = await supabase.from("alerts").insert({ ...alert, status: "unread" });
+            if (error) throw new Error(`alert insert failed: ${error.message}`);
+            ambiguity.set(String(c.id), true);
+            ambiguous++;
+          }
+          continue;   // already applied by number
         }
       }
       const fields = creditFields(c);
@@ -4568,7 +4606,7 @@ Deno.serve(async (req: Request) => {
 
     // ── Delivery Notes ────────────────────────────────────────────────────────
     if (path === "/delivery-notes") {
-      if (req.method === "POST") return await createDeliveryNote(req, supabase);
+      if (req.method === "POST") return await createDeliveryNote(req, supabase, auth.viaKey ? "manager" : (auth.role ?? "employee"));
       if (req.method === "GET")  return await getDeliveryNotes(req, supabase, url);
     }
     const linkMatch   = path.match(/^\/delivery-notes\/([^/]+)\/link$/);
@@ -4623,7 +4661,7 @@ Deno.serve(async (req: Request) => {
 
     const reassign = path.match(/^\/delivery-notes\/([^/]+)\/supplier$/);
     if (reassign && req.method === "PUT")
-      return await reassignDeliverySupplier(req, supabase, reassign[1]);
+      return await reassignDeliverySupplier(req, supabase, reassign[1], auth.viaKey ? "manager" : (auth.role ?? "employee"));
 
     if (path === "/backups/run" && req.method === "POST")
       return await runBackupNow(auth.email);
@@ -4660,7 +4698,7 @@ Deno.serve(async (req: Request) => {
 
     // ── Returns ───────────────────────────────────────────────────────────────
     if (path === "/returns") {
-      if (req.method === "POST") return await createReturn(req, supabase);
+      if (req.method === "POST") return await createReturn(req, supabase, auth.viaKey ? "manager" : (auth.role ?? "employee"));
     }
     const returnStatusMatch = path.match(/^\/returns\/([^/]+)\/status$/);
     if (returnStatusMatch && req.method === "PUT")

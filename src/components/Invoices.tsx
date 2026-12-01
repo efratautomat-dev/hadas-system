@@ -1421,8 +1421,10 @@ function InvoicesScreen({
   const byNumber = useMemo(() => {
     const m = new Map<string, Invoice[]>()
     for (const i of invoices) {
-      if (!i.invoiceNumber) continue
-      const k = `${i.supplierId}|${i.invoiceNumber}`
+      // Trimmed, as the unique index and ingest compare (second review, ק8):
+      // a "123 " / "123" pair never opened from its alert.
+      if (!i.invoiceNumber?.trim()) continue
+      const k = `${i.supplierId}|${i.invoiceNumber.trim()}`
       const list = m.get(k)
       if (list) list.push(i)
       else m.set(k, [i])
@@ -1431,7 +1433,7 @@ function InvoicesScreen({
   }, [invoices])
   const getDupPair = (inv: Invoice): Invoice | undefined =>
     inv.invoiceNumber
-      ? byNumber.get(`${inv.supplierId}|${inv.invoiceNumber}`)?.find(i => i.id !== inv.id)
+      ? byNumber.get(`${inv.supplierId}|${inv.invoiceNumber.trim()}`)?.find(i => i.id !== inv.id)
       : undefined
 
   // Ingest flags only the one that arrived SECOND. The duplicates view has to show

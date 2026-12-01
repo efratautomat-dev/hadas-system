@@ -247,7 +247,7 @@ export default function SupplierDetail({ supplier, onBack, onEdit, onDelete, onM
   const invoices = useMemo(() => allInvoices.filter((inv) => inv.supplierId === sid).sort(newestFirst), [allInvoices, sid])
   // The other invoice with the same number — for a row flagged as a duplicate.
   const pairOf = (inv: Invoice): Invoice | undefined =>
-    inv.invoiceNumber ? invoices.find(o => o.id !== inv.id && o.invoiceNumber === inv.invoiceNumber) : undefined
+    inv.invoiceNumber?.trim() ? invoices.find(o => o.id !== inv.id && o.invoiceNumber?.trim() === inv.invoiceNumber.trim()) : undefined
   const payments = useMemo(() => allPayments.filter((pay) => pay.supplier_id === sid && pay.status !== 'cancelled').sort(newestFirst), [allPayments, sid])
   const notes      = useMemo(() => allNotes.filter((n) => n.supplierId === sid).sort(newestFirst), [allNotes, sid])
   // Matched by id only — every order is created through the picker, so it always

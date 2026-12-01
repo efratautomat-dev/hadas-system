@@ -520,9 +520,11 @@ export default function Dashboard({
               <div className="divide-y">
                 {payments
                   .filter(p => {
-                    // Pending payments whose value date is within [today, today+30d]
-                    // at day granularity. Hides past, >30d-ahead, and null value dates.
-                    if (p.status !== 'pending' || !p.valueDate) return false
+                    // Payments whose value date is within [today, today+30d], at day
+                    // granularity. Not by `status` any more (second review, 01.12):
+                    // 20261128000000 made every live payment 'paid', so a 'pending'
+                    // filter left this panel empty for ever. Cancelled ones stay out.
+                    if (p.status === 'cancelled' || !p.valueDate) return false
                     const today = new Date(); today.setHours(0, 0, 0, 0)
                     const vd = new Date(p.valueDate); vd.setHours(0, 0, 0, 0)
                     const days = Math.round((vd.getTime() - today.getTime()) / 86_400_000)
@@ -606,8 +608,13 @@ export default function Dashboard({
                   .sort(newestFirst)
                   .slice(0, 5)
                   .map((dn) => {
-                  const st = statusStyle[dn.status === 'pending' ? 'ממתין' : 'הושלם'] ?? { bg: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)' }
-                  const label = dn.status === 'pending' ? 'ממתינה' : 'בארכיון'
+                  // By STAGE (second review, 01.12): `status` is no longer mapped, so
+                  // every note read "בארכיון". The stage is what the delivery
+                  // screens show.
+                  const stage = dn.stage ?? 'awaiting_invoice'
+                  const open = stage !== 'in_ledger'
+                  const st = statusStyle[open ? 'ממתין' : 'הושלם'] ?? { bg: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)' }
+                  const label = stage === 'awaiting_goods' ? 'ממתינה לסחורה' : stage === 'awaiting_invoice' ? 'ממתינה לחשבונית' : 'בכרטסת'
                   return (
                     <div
                       key={dn.id}
