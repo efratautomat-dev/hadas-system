@@ -1,5 +1,6 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { resolveInvoiceFolder, driveMoveFile, driveGetFolderLink, driveTrashFile } from "../_shared/drive-filing.ts";
+import { SOURCE_LABEL_NAME, PROCESSED_LABEL_NAME, FAILED_LABEL_NAME } from "../_shared/ingest-labels.ts";
 import { jobOk, jobFailed, isGoogleAuthError } from "../_shared/job-health.ts";
 import { getGoogleAccessToken, googleConfigured } from "../_shared/google-auth.ts";
 import { round2 } from "../_shared/vat.ts";
@@ -2118,6 +2119,55 @@ async function listParkedDocuments(supabase: SupabaseClient): Promise<Response> 
  *   sweep   — emails that failed, were left UNLABELED for a retry, and then aged
  *             out of the routine 14-day window. Invisible to requeue.
  */
+/**
+ * "לא רלוונטי" on a parked document (owner, 01.12.2026). The banner "מסמך לא
+ * נכנס למערכת" had only "נסי שוב" — an email that is not a document at all (an
+ * ad, a reply, a test) stayed on it for ever. Closing it means all of:
+ *   · Gmail: processed label on, failed + source labels off — so no routine run,
+ *     requeue or sweep picks it up again;
+ *   · the ingest_failures row deleted — off the banner;
+ *   · its parked-failure alerts resolved;
+ *   · a log line naming who closed it.
+ * Manager-only (no /ingest route is open to employees).
+ */
+async function dismissParked(supabase: SupabaseClient, msgId: string, by: string): Promise<Response> {
+  if (!/^[A-Za-z0-9_-]{6,}$/.test(msgId)) return json({ error: "bad message id" }, 400);
+  const warnings: string[] = [];
+  if (googleConfigured()) {
+    try {
+      const token = await getGoogleAccessToken();
+      const [processed, failed, source] = await Promise.all([
+        gmailLabelId(token, PROCESSED_LABEL_NAME), gmailLabelId(token, FAILED_LABEL_NAME), gmailLabelId(token, SOURCE_LABEL_NAME),
+      ]);
+      const resp = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/messages/${msgId}/modify`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          addLabelIds:    processed ? [processed] : [],
+          removeLabelIds: [failed, source, "UNREAD"].filter(Boolean),
+        }),
+      });
+      if (!resp.ok) throw new Error(`gmail modify(${msgId}) failed: ${resp.status} ${await resp.text()}`);
+    } catch (e) {
+      await logFailure(supabase, "relabel a dismissed parked email", e, { msgId });
+      warnings.push("המסמך הוסר מהרשימה, אבל התוויות בג'ימייל לא עודכנו — אם הוא יחזור, אפשר לסמן שוב.");
+    }
+  }
+  const { error: delErr } = await supabase.from("ingest_failures").delete().eq("gmail_message_id", msgId);
+  if (delErr) return json({ error: delErr.message }, 500);
+  const { error: alErr } = await supabase.from("alerts")
+    .update({ status: "resolved", resolved_at: new Date().toISOString() })
+    .eq("payload->>gmailMessageId", msgId)
+    .in("type", ["invoice_ingest_failed", "extraction_failed", "delivery_note_ingest_failed", "statement_ingest_failed", "return_ingest_failed"])
+    .neq("status", "resolved");
+  if (alErr) await checkWrite(supabase, { error: alErr }, "resolve a dismissed email's alerts", { msgId });
+  await supabase.from("system_logs").insert({
+    source: "hadas-api", level: "info", message: "parked document dismissed as not relevant",
+    message_id: msgId, context: { by },
+  });
+  return json({ success: true, warnings: warnings.length ? warnings : undefined });
+}
+
 async function requeueParked(req: Request, supabase: SupabaseClient): Promise<Response> {
   const body = await req.json().catch(() => ({}));
   const mode = body?.mode === "sweep" ? "sweep" : "requeue";
@@ -4681,6 +4731,9 @@ Deno.serve(async (req: Request) => {
       return await listParkedDocuments(supabase);
     if (path === "/ingest/requeue" && req.method === "PUT")
       return await requeueParked(req, supabase);
+    const dismiss = path.match(/^\/ingest\/parked\/([^/]+)\/dismiss$/);
+    if (dismiss && req.method === "PUT")
+      return await dismissParked(supabase, decodeURIComponent(dismiss[1]), auth.viaKey ? "cron" : (auth.email ?? "unknown"));
 
     const openPipe = path.match(/^\/invoices\/([^/]+)\/open-pipeline$/);
     if (openPipe && req.method === "PUT")

@@ -1,4 +1,5 @@
 import type { Alert, DeliveryNote, Invoice } from '../data/mockData'
+import { pendingDuplicateIds } from './duplicateAlerts'
 import type { Payment } from '../hooks/usePayments'
 import type { VendorStatement } from '../hooks/useStatements'
 import type { Order } from '../hooks/useOrders'
@@ -135,6 +136,8 @@ export function buildAttention(input: AttentionInput): {
 
   // ── Invoices ───────────────────────────────────────────────────────────────
   const dupSeen = new Set<string>()
+  // Only pairs still waiting on her — an open duplicate alert (pendingDuplicateIds).
+  const dupPending = pendingDuplicateIds(alerts)
   for (const inv of invoices) {
     if (inv.awaitingApproval) {
       add(inv.supplierId, inv.supplier, {
@@ -143,7 +146,10 @@ export function buildAttention(input: AttentionInput): {
         target: { kind: 'approvals', invoiceId: inv.id },
       })
     }
-    if (inv.isDuplicate) {
+    // By the open alert, not the flag: a different-amount pair (alert only,
+    // neither row flagged) waits on her too — and its alert type is COVERED
+    // below, so without this chip it would show nowhere on the home screen.
+    if (dupPending.has(inv.id)) {
       // A duplicate is a PAIR, and both halves carry the flag. One chip per
       // number per supplier, or the pair reads as two problems.
       const pairKey = `${inv.supplierId}:${inv.invoiceNumber || inv.id}`

@@ -32,6 +32,8 @@ import { paymentRow } from '../hooks/usePayments'
 import { unmatchedPayments, type PaidState, type PaymentDecision } from '../lib/matching'
 import { PaidCell } from './shared/PaidMark'
 import { DuplicateCompareDialog } from './shared/DuplicateCompareDialog'
+import { useAlerts } from '../hooks/useAlerts'
+import { pendingDuplicateIds } from '../lib/duplicateAlerts'
 import { usePaidMarks, PRE_TRACKING_BG, type PaidMarks } from '../hooks/usePaidMarks'
 import { invoiceRow } from '../lib/dnSuggest'
 import { LIVE_FEATURES } from '../lib/features'
@@ -1448,6 +1450,19 @@ function InvoicesScreen({
     dupIds.add(pair.id)
   }
   const dupCount = invoices.filter(i => i.duplicateFlag === 'כפילות אפשרית' && dupIds.has(i.id)).length
+  // The banner asks for a DECISION, so it counts only pairs still waiting on
+  // one — an open duplicate alert (owner, 01.12.2026). Duplicates marked and
+  // excluded in the past are answered; the "כפילויות" tab still lists them all.
+  const { data: alertRows } = useAlerts()
+  const pendingDup = useMemo(() => pendingDuplicateIds(alertRows), [alertRows])
+  const pendingPairs = useMemo(() => {
+    const seen = new Set<string>()
+    for (const i of invoices) {
+      if (!pendingDup.has(i.id) || !i.invoiceNumber?.trim()) continue
+      seen.add(`${i.supplierId}|${i.invoiceNumber.trim()}`)
+    }
+    return seen.size
+  }, [invoices, pendingDup])
 
   // Auto-open the dup modal when arriving from a duplicate-invoice alert.
   // Runs once the invoice list has loaded (so getDupPair can find the pair).
@@ -1757,7 +1772,7 @@ function InvoicesScreen({
 
       {/* Duplicate warning banner — RTL: icon + warning text pinned to the
           RIGHT (first in document order), action button on the LEFT. */}
-      {dupCount > 0 && filter !== 'כפילויות' && (
+      {pendingPairs > 0 && filter !== 'כפילויות' && (
         <div
           className="rounded-2xl p-4 border flex items-center justify-between cursor-pointer"
           style={{ background: 'var(--ds-tint-wait)', borderColor: 'var(--ds-tint-wait-line)' }}
@@ -1771,7 +1786,7 @@ function InvoicesScreen({
             </div>
             <div className="text-right">
               <p className="font-bold text-sm" style={{ color: 'var(--ds-st-wait)' }}>
-                נמצאו {dupCount} חשבוניות עם מספר כפול אפשרי
+                {pendingPairs === 1 ? 'זוג חשבוניות אחד עם מספר כפול מחכה להחלטה' : `${pendingPairs} זוגות חשבוניות עם מספר כפול מחכים להחלטה`}
               </p>
               <p className="text-xs text-gray-500 mt-0.5">יש לבדוק ולאשר או למחוק לפני סגירת חודש</p>
             </div>
