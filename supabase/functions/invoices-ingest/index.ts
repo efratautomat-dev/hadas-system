@@ -339,7 +339,7 @@ async function gmailGetMessage(token: string, id: string): Promise<GmailMessage>
     `https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=full`,
     { headers: { Authorization: `Bearer ${token}` } },
   );
-  if (!resp.ok) throw new Error(`messages.get(${id}) failed: ${resp.status}`);
+  if (!resp.ok) throw upstreamError(`messages.get(${id}) failed`, resp.status);
   return resp.json() as Promise<GmailMessage>;
 }
 
@@ -352,7 +352,7 @@ async function gmailGetAttachment(
     `https://gmail.googleapis.com/gmail/v1/users/me/messages/${messageId}/attachments/${attachmentId}`,
     { headers: { Authorization: `Bearer ${token}` } },
   );
-  if (!resp.ok) throw new Error(`attachments.get failed: ${resp.status}`);
+  if (!resp.ok) throw upstreamError("attachments.get failed", resp.status);
   const data = await resp.json() as { data: string };
   return base64UrlToBytes(data.data);
 }
@@ -374,7 +374,7 @@ async function gmailModifyLabels(
       body:    JSON.stringify({ addLabelIds, removeLabelIds }),
     },
   );
-  if (!resp.ok) throw new Error(`gmail modify(${messageId}) failed: ${resp.status} ${await resp.text()}`);
+  if (!resp.ok) throw upstreamError(`gmail modify(${messageId}) failed`, resp.status, await resp.text());
 }
 
 async function gmailSendAlertEmail(
@@ -1151,6 +1151,23 @@ interface AnthropicCallOptions {
   logContext?: Record<string, unknown>;
 }
 
+
+// ── An outage, told apart by its STATUS CODE (review 01.12, finding 1) ─────────
+// Outages (429 / 5xx / Anthropic's 529 "overloaded") must not count toward an
+// email's retry cap: ten minutes of "overloaded" would otherwise park every email
+// in the window. This used to be decided by searching the error TEXT for those
+// numbers — and an extraction error carries the model's raw answer, so an invoice
+// whose total was 500 never counted, never parked, re-ran Sonnet every five
+// minutes and fell out of the 14-day search unseen. Now only the call itself,
+// which knows its HTTP status, can say "outage" — never the words in a message.
+const TRANSIENT_STATUS = new Set([429, 500, 502, 503, 504, 529]);
+/** Set when an upstream call of the CURRENT email answered with an outage status. */
+let transientThisEmail = false;
+function upstreamError(what: string, status: number, body = ""): Error {
+  if (TRANSIENT_STATUS.has(status)) transientThisEmail = true;
+  return Object.assign(new Error(`${what}: ${status}${body ? ` ${body}` : ""}`), { status });
+}
+
 async function anthropicMessage(
   model: string,
   messages: AnthropicMessage[],
@@ -1171,7 +1188,7 @@ async function anthropicMessage(
   });
   if (!resp.ok) {
     const txt = await resp.text();
-    throw new Error(`Anthropic API ${resp.status}: ${txt}`);
+    throw upstreamError("Anthropic API", resp.status, txt);
   }
   const data = await resp.json() as {
     content?:     Array<{ type: string; text?: string }>;
@@ -1439,7 +1456,9 @@ ${hintLine}`;
   return {
     vendor_name:       String(p.vendor_name ?? ""),
     hp:                String(p.hp ?? ""),
-    invoice_number:    String(p.invoice_number ?? ""),
+    // Trimmed (review 01.12, finding 6): the unique index compares btrim(number),
+    // so a stray space must not make two rows look different to every check here.
+    invoice_number:    String(p.invoice_number ?? "").trim(),
     invoice_date,
     total_amount:      s * filled.gross,
     amount_before_vat: s * filled.net,
@@ -1742,14 +1761,19 @@ async function recordFailureAndMaybePark(
   // invoice (see FAILED_ALERT). `unknown` keeps the invoice wording, which is the
   // honest default when nothing identified the document.
   docType:  DocType = "unknown",
+  emailArrivedAt = "",
 ): Promise<boolean> {
   // An OUTAGE is not this document's fault (29.11.2026). With a cap of 2 and a
   // five-minute tick, ten minutes of Anthropic "overloaded" / 429 / 5xx parked
   // every email in the window — one alert and one manual requeue each. Those
   // answers do not count toward the cap; the next tick simply tries again.
   // (A timeout still counts: a document can be the reason a call times out.)
-  if (/\b(429|500|502|503|504|529)\b|overloaded|rate.?limit/i.test(errorMsg)) {
-    await log("warn", "transient upstream error — not counted toward the retry cap", { error: errorMsg.slice(0, 300) }, msgId);
+  // …but not for ever: a document the API answers 5xx about for a whole day is
+  // not an outage any more — count it, so it parks and raises its alert before
+  // it ages out of the 14-day search with nobody told.
+  const ageMs = emailArrivedAt ? Date.now() - new Date(emailArrivedAt).getTime() : 0;
+  if (transientThisEmail && ageMs < 24 * 3600 * 1000) {
+    await log("warn", "upstream outage (HTTP status) — not counted toward the retry cap", { error: errorMsg.slice(0, 300) }, msgId);
     return false;
   }
   const { data: row } = await supabase
@@ -1786,11 +1810,24 @@ async function recordFailureAndMaybePark(
   catch (e) { await log("error", `could not park behind "${FAILED_LABEL_NAME}": ${e instanceof Error ? e.message : String(e)}`, undefined, msgId) }
   const failedAlert = FAILED_ALERT[docType] ??
     { type: "invoice_ingest_failed", title: "פענוח חשבונית נכשל — דורש טיפול ידני" };
+  // Saved, and only the Gmail label kept failing (review 01.12, small 2)? Then
+  // "דורש טיפול ידני" invites her to type in a document that IS on file — a
+  // duplicate by instruction. Look before saying it.
+  // (Statements carry no gmail_message_id — their Storage key ends in it.)
+  const savedRows = await Promise.all([
+    supabase.from("invoices").select("id", { count: "exact", head: true }).eq("gmail_message_id", msgId),
+    supabase.from("delivery_notes").select("id", { count: "exact", head: true }).eq("gmail_message_id", msgId),
+    supabase.from("vendor_statements").select("id", { count: "exact", head: true }).like("storage_url", `%-${msgId}.%`),
+  ]);
+  const alreadySaved = savedRows.reduce((n: number, r: { count: number | null }) => n + (r.count ?? 0), 0);
   await insertAlertOnce(supabase, log, msgId, {
     type:    failedAlert.type,
-    title:   failedAlert.title,
-    message: `המייל "${meta.subject}" נכשל בפענוח ${attempts} פעמים ולא יעובד שוב אוטומטית. ` +
-             `להסרת החסימה ולניסיון חוזר — הסר/י את התווית "${FAILED_LABEL_NAME}" מהמייל.`,
+    title:   alreadySaved > 0 ? "המסמך נשמר — רק התיוג בג'ימייל נכשל" : failedAlert.title,
+    message: alreadySaved > 0
+      ? `המייל "${meta.subject}" נשמר במערכת (${alreadySaved} ${alreadySaved === 1 ? "רשומה" : "רשומות"}), אבל התיוג שלו בג'ימייל נכשל ${attempts} פעמים. ` +
+        `אין צורך להזין אותו ידנית — רק לוודא שהוא במערכת ולסמן את ההתראה כטופלה.`
+      : `המייל "${meta.subject}" נכשל בפענוח ${attempts} פעמים ולא יעובד שוב אוטומטית. ` +
+        `להסרת החסימה ולניסיון חוזר — הסר/י את התווית "${FAILED_LABEL_NAME}" מהמייל.`,
     payload: {
       gmailMessageId: msgId, subject: meta.subject, from: meta.from,
       messageLink: meta.messageLink, attempts, lastError: errorMsg.slice(0, 300),
@@ -2220,14 +2257,29 @@ async function handleInvoiceFile(
     // by an earlier attempt, and the dedup guard below skips it. Without the
     // exclusion a retry of a partly-failed email raised `invoice_duplicate`
     // against its own invoice. NULL-safe: rows with no message id still count.
-    const { data: dupInv, error: dupInvErr } = await supabase
-      .from("invoices").select("id, invoice_date, total_amount, supplier_name")
+    //
+    // Two rules (review 01.12, findings 2 and 6):
+    //  · THE SIGN. A credit note legitimately reuses an invoice's number (the
+    //    unique index exempts negatives for exactly that reason). Matching across
+    //    signs answered a photographed credit note "already on file" and filed
+    //    nothing — the credit existed nowhere.
+    //  · THE SPACES. Numbers compare TRIMMED, as the index does: "12345 " on file
+    //    and "12345" in the email are one number. Fetched by containment, then
+    //    filtered exactly here, because PostgREST cannot btrim a column.
+    const wantNum = extracted.invoice_number.trim();
+    const isCreditDoc = ctx.isCreditNote || Number(extracted.total_amount) < 0;
+    const likeNum = wantNum.replace(/[\\%_]/g, (c) => `\\${c}`);
+    const { data: dupCand, error: dupInvErr } = await supabase
+      .from("invoices").select("id, invoice_date, total_amount, supplier_name, invoice_number")
       .eq("supplier_id", supplierId)
-      .eq("invoice_number", extracted.invoice_number)
+      .like("invoice_number", `%${likeNum}%`)
       .or(`gmail_message_id.is.null,gmail_message_id.neq.${msgId}`)
-      .limit(1);
+      .limit(50);
     if (dupInvErr) throw new Error(`duplicate-number check failed: ${dupInvErr.message}`);
-    if (dupInv && dupInv.length > 0) {
+    const dupInv = (dupCand ?? []).filter((r: { invoice_number?: string | null; total_amount?: number | null }) =>
+      String(r.invoice_number ?? "").trim() === wantNum
+      && (Number(r.total_amount ?? 0) < 0) === isCreditDoc);
+    if (dupInv.length > 0) {
       // ── She is holding the paper and asking ──────────────────────────────
       //
       // The camera path answers "we already have it" and files NOTHING: no row,
@@ -2339,6 +2391,21 @@ async function handleInvoiceFile(
     // second Drive copy. Throw — the email is retried, nothing is filed twice.
     if (dedupErr) throw new Error(`dedup check failed: ${dedupErr.message}`);
     existingInv = data?.[0] ?? null;
+    // The tag lives in storage_url — so a row whose Storage upload FAILED has
+    // none, and neither do rows filed before the tag (they carry the old
+    // attachment-id key). Without a second look a retry, or a requeue of an old
+    // email, filed the same document again (review 01.12, small 4). The second
+    // look: this email, no number, the same total on the same date.
+    if (!existingInv) {
+      let q = supabase.from("invoices").select("id")
+        .eq("gmail_message_id", msgId)
+        .or("invoice_number.is.null,invoice_number.eq.")
+        .eq("total_amount", extracted.total_amount);
+      q = extracted.invoice_date ? q.eq("invoice_date", extracted.invoice_date) : q.is("invoice_date", null);
+      const { data: same, error: sameErr } = await q.limit(1);
+      if (sameErr) throw new Error(`dedup check failed: ${sameErr.message}`);
+      existingInv = same?.[0] ?? null;
+    }
   } else if (storagePath) {
     const { data, error: dedupErr } = await supabase.from("invoices").select("id")
       .eq("gmail_message_id", msgId)
@@ -2445,8 +2512,38 @@ async function handleInvoiceFile(
   const { data: insertedRows, error: insErr } = await supabase
     .from("invoices").insert(insertRow).select("id");
   if (insErr) {
+    // Two different unique indexes can refuse the row (review 01.12, finding 6):
+    //  · invoices_msg_invnum_supplier_uidx — THIS email's own row, written by a
+    //    concurrent run of it. Skipping is right: the row exists.
+    //  · invoices_supplier_number_unique — ANOTHER document with this supplier's
+    //    number got there first (the camera and the mailbox at the same moment,
+    //    or a number the check above missed). Skipping lost a real document with
+    //    the email marked processed and its file orphaned in Drive. It is filed
+    //    as a duplicate instead, with the alert, like every other duplicate.
+    if (insErr.code === "23505" && /invoices_supplier_number_unique/.test(insErr.message ?? "")) {
+      await log("warn", "number taken by another document — filing as a duplicate", { code: insErr.code }, msgId);
+      const { data: dupRows, error: dupErr } = await supabase
+        .from("invoices").insert({ ...insertRow, is_duplicate: true }).select("id");
+      if (dupErr) {
+        await log("error", `duplicate insert failed: ${dupErr.message}`, { code: dupErr.code }, msgId);
+        result.errors.push(`Invoice insert failed for ${msgId}: ${dupErr.message}`);
+        return "error";
+      }
+      const { data: keeper } = await supabase.from("invoices").select("id")
+        .eq("supplier_id", supplierId!).neq("id", dupRows?.[0]?.id ?? "")
+        .like("invoice_number", `%${String(extracted.invoice_number).replace(/[\\%_]/g, (c) => `\\${c}`)}%`)
+        .eq("is_duplicate", false).limit(1);
+      await insertAlertOnce(supabase, log, msgId, {
+        type:    "invoice_duplicate",
+        title:   "חשבונית כפולה",
+        message: `חשבונית ${extracted.invoice_number} כבר קיימת לספק הזה. נשמרה ומסומנת ככפולה — יש להשוות ולהחליט.`,
+        payload: { invoiceId: dupRows?.[0]?.id ?? null, existingInvoiceId: keeper?.[0]?.id ?? null,
+                   supplierId, invoiceNumber: extracted.invoice_number, gmailMessageId: msgId, messageLink },
+      });
+      return "created";
+    }
     if (insErr.code === "23505") {
-      await log("info", "concurrent insert race — skipping", { code: insErr.code }, msgId);
+      await log("info", "concurrent insert race (same email) — skipping", { code: insErr.code }, msgId);
       return "skipped";
     }
     await log("error", `invoice insert failed: ${insErr.message}`, { code: insErr.code }, msgId);
@@ -3304,6 +3401,7 @@ async function ingestInvoices(
   });
 
   for (const msgId of messageIds) {
+    transientThisEmail = false;
     // Hoisted so the per-message catch below can reference them when a failure
     // (e.g. extractInvoice throwing) unwinds out of the try. `docType` is hoisted
     // for the same reason and one more: the parked-failure alert is chosen by it,
@@ -3312,6 +3410,9 @@ async function ingestInvoices(
     let from        = "";
     let messageLink = `https://mail.google.com/mail/u/0/#all/${msgId}`;
     let docType: DocType = "unknown";
+    // When the email arrived — so an "outage" that has lasted a day stops being
+    // one (see recordFailureAndMaybePark). Empty until the message is read.
+    let emailArrivedAt = "";
     try {
       // Idempotency fast-path: if this email already produced any invoice row,
       // skip it. limit(1) (not maybeSingle) because one email can now legitimately
@@ -3360,6 +3461,7 @@ async function ingestInvoices(
       const bodyText   = extractBodyText(message);
       const rawHtml    = extractRawHtml(message);
       const emailTs    = new Date(parseInt(message.internalDate, 10)).toISOString();
+      emailArrivedAt = emailTs;
       messageLink = buildGmailLink(
         msgId, await getIngestMailbox(token, log, msgId), message.threadId,
       );
@@ -3386,6 +3488,15 @@ async function ingestInvoices(
           : null;
         if (why) {
           await log("info", `${why} — deliberately NOT ingested`, { subject, from, files: names }, msgId);
+          // Visible beyond the log's 30 days (review 01.12, small 5): one quiet
+          // "info" alert per email, as for a receipt. A rule that skips the wrong
+          // file — any name starting "Asakim_" — shows up on screen, not nowhere.
+          await insertAlertOnce(supabase, log, msgId, {
+            type:    "ingest_skipped",
+            title:   why === "donation receipt" ? "קבלת תרומה — לא נקלטה" : "שולח מוחרג — לא נקלט",
+            message: `המייל "${subject}" מ-${from} לא נקלט בכוונה (${why === "donation receipt" ? "זוהה כקבלת תרומה" : "השולח ברשימת המוחרגים"}). אם זו טעות — לפתוח את המייל ולקלוט ידנית.`,
+            payload: { gmailMessageId: msgId, subject, from, messageLink, files: names, reason: why },
+          });
           await markProcessed(supabase, token, msgId, destProcessed, sourceLabelId);
           result.skipped++;
           continue;
@@ -3562,7 +3673,7 @@ async function ingestInvoices(
           await log("warn", "a document write failed — leaving email unlabeled for retry", { docType }, msgId);
           await recordFailureAndMaybePark(
             supabase, log, token, msgId, destFailed,
-            { subject, from, messageLink }, "a document write failed", docType);
+            { subject, from, messageLink }, "a document write failed", docType, emailArrivedAt);
           continue;
         }
         await markProcessed(supabase, token, msgId, destProcessed, sourceLabelId);
@@ -3624,7 +3735,7 @@ async function ingestInvoices(
           { created, alerted, skipped, ads, errored }, msgId);
         await recordFailureAndMaybePark(
           supabase, log, token, msgId, destFailed,
-          { subject, from, messageLink }, `${errored} invoice file(s) errored`, docType);
+          { subject, from, messageLink }, `${errored} invoice file(s) errored`, docType, emailArrivedAt);
         continue;
       }
 
@@ -3639,11 +3750,14 @@ async function ingestInvoices(
 
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      // A Drive call (shared module) carries its status on the error itself.
+      const st = (err as { status?: unknown })?.status;
+      if (typeof st === "number" && TRANSIENT_STATUS.has(st)) transientThisEmail = true;
       await log("error", `unhandled exception: ${msg}`, undefined, msgId);
       result.errors.push(`Error processing ${msgId}: ${msg}`);
       await recordFailureAndMaybePark(
         supabase, log, token, msgId, destFailed,
-        { subject, from, messageLink }, msg, docType);
+        { subject, from, messageLink }, msg, docType, emailArrivedAt);
     }
   }
 
@@ -4559,6 +4673,15 @@ async function handleNonInvoice(
       // second Drive copy. Throw — the email is retried, nothing is filed twice.
       if (dedupErr) throw new Error(`dedup check failed: ${dedupErr.message}`);
       existingDN = data?.[0] ?? null;
+      // No Storage key (upload failed, or a row from before the tag): same email,
+      // no number, the same item list (review 01.12, small 4).
+      const items = linesToText(extracted.line_items);
+      if (!existingDN && items) {
+        const { data: same, error: sameErr } = await supabase.from("delivery_notes").select("id")
+          .eq("gmail_message_id", msgId).or("note_number.is.null,note_number.eq.").eq("line_items", items).limit(1);
+        if (sameErr) throw new Error(`dedup check failed: ${sameErr.message}`);
+        existingDN = same?.[0] ?? null;
+      }
     }
     if (existingDN) {
       await log("info",

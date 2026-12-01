@@ -107,7 +107,7 @@ export async function driveFindFolder(
     `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id,name)`,
     { headers: { Authorization: `Bearer ${token}` } },
   );
-  if (!resp.ok) throw new Error(`drive.list folder failed: ${resp.status} ${await resp.text()}`);
+  if (!resp.ok) throw Object.assign(new Error(`drive.list folder failed: ${resp.status} ${await resp.text()}`), { status: resp.status });
   const data = await resp.json() as { files?: Array<{ id: string; name: string }> };
   return data.files?.[0]?.id ?? null;
 }
@@ -126,7 +126,7 @@ export async function driveCreateFolder(
       parents:  [parentId],
     }),
   });
-  if (!resp.ok) throw new Error(`drive.create folder failed: ${resp.status} ${await resp.text()}`);
+  if (!resp.ok) throw Object.assign(new Error(`drive.create folder failed: ${resp.status} ${await resp.text()}`), { status: resp.status });
   const data = await resp.json() as { id: string };
   return data.id;
 }
@@ -172,7 +172,7 @@ export async function driveMoveFile(token: string, fileId: string, newParentId: 
     `https://www.googleapis.com/drive/v3/files/${fileId}?${params.toString()}`,
     { method: "PATCH", headers: { Authorization: `Bearer ${token}` } },
   );
-  if (!resp.ok) throw new Error(`drive move failed: ${resp.status} ${await resp.text()}`);
+  if (!resp.ok) throw Object.assign(new Error(`drive move failed: ${resp.status} ${await resp.text()}`), { status: resp.status });
 }
 
 // ── Resolve (ensure) the actual Drive folders for an invoice ─────────────────
@@ -272,7 +272,7 @@ export async function driveUploadFile(
       body,
     },
   );
-  if (!resp.ok) throw new Error(`drive upload failed: ${resp.status} ${await resp.text()}`);
+  if (!resp.ok) throw Object.assign(new Error(`drive upload failed: ${resp.status} ${await resp.text()}`), { status: resp.status });
   return resp.json() as Promise<UploadedFile>;
 }
 
@@ -290,7 +290,7 @@ export async function driveTrashFile(token: string, fileId: string): Promise<voi
     body:    JSON.stringify({ trashed: true }),
   });
   if (!resp.ok && resp.status !== 404)
-    throw new Error(`drive trash failed: ${resp.status} ${await resp.text()}`);
+    throw Object.assign(new Error(`drive trash failed: ${resp.status} ${await resp.text()}`), { status: resp.status });
 }
 
 export interface DriveChild { id: string; name: string; mimeType: string }
@@ -326,7 +326,7 @@ export async function driveListChildren(token: string, parentId: string): Promis
       `https://www.googleapis.com/drive/v3/files?${params.toString()}`,
       { headers: { Authorization: `Bearer ${token}` } },
     );
-    if (!resp.ok) throw new Error(`drive list children failed: ${resp.status} ${await resp.text()}`);
+    if (!resp.ok) throw Object.assign(new Error(`drive list children failed: ${resp.status} ${await resp.text()}`), { status: resp.status });
     const data = await resp.json() as {
       nextPageToken?: string;
       files?: DriveChild[];
@@ -360,6 +360,6 @@ export async function driveCopyFile(
       body:    JSON.stringify(body),
     },
   );
-  if (!resp.ok) throw new Error(`drive copy failed: ${resp.status} ${await resp.text()}`);
+  if (!resp.ok) throw Object.assign(new Error(`drive copy failed: ${resp.status} ${await resp.text()}`), { status: resp.status });
   return resp.json() as Promise<UploadedFile>;
 }

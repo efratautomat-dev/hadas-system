@@ -131,6 +131,7 @@ const ALERT_PAGE: Record<string, string> = {
   duplicate_invoice:       'invoices',
   invoice_old_date:        'invoices',
   receipt_skipped:         'invoices',
+  ingest_skipped:          'invoices',
   invoice_link_failed:     'invoices',
   supplier_incomplete:     'suppliers',
   supplier_details_review: 'suppliers',

@@ -170,6 +170,7 @@ const ALERT_TYPE_CONFIG: Record<string, AlertTypeConf> = {
   // ── Info (gray): informational ──
   invoice_old_date:            b('תאריך מוקדם',             Clock,         'info'),
   receipt_skipped:             b('קבלה — לא נקלטה',         Receipt,       'info'),
+  ingest_skipped:              b('לא נקלט בכוונה',          Receipt,       'info'),
 
   // ── Legacy / mock-only types (kept so demo + mock data still render; no
   //     bucket → intentionally absent from the bucket type filter) ──
@@ -512,6 +513,7 @@ export function resolveAlertDestination(
     t === 'return_no_file'         || t === 'delivery_note_ingest_failed' ||
     t === 'statement_ingest_failed'|| t === 'return_ingest_failed' ||
     t === 'receipt_skipped'        || t === 'payment_ingest_failed' ||
+    t === 'ingest_skipped'         ||
     t === 'document_file_missing'
   ) {
     openSourceEmail()

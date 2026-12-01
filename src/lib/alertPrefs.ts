@@ -102,6 +102,7 @@ export const ALERT_SETTING_GROUPS: AlertSettingGroup[] = [
   { bucket: 'info', title: 'מידע', sub: 'לידיעה בלבד', rows: [
     { types: ['invoice_old_date'], label: 'תאריך מוקדם', desc: 'חשבונית עם תאריך ישן מהרגיל — נשמרה בחודש שלה.' },
     { types: ['receipt_skipped'], label: 'קבלה — לא נקלטה', desc: 'מייל שזוהה כקבלה ולכן לא נקלט כחשבונית.' },
+    { types: ['ingest_skipped'], label: 'לא נקלט בכוונה', desc: 'קבלת תרומה או שולח מרשימת המוחרגים — המייל דולג. ההתראה כדי שדילוג בטעות לא יעבור בשקט.' },
   ]},
 ]
 

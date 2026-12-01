@@ -235,14 +235,20 @@ export function useStatements() {
       return { removed: false, code: res.code,
         message: 'המסמך לא נקלט (' + (res.error ?? 'המערכת דילגה עליו') + ') — הכרטסת נשארה במקומה.' }
     }
+    // "Already on file" files NOTHING (review 01.12, finding 2). Deleting the
+    // statement on that answer removed the only copy whenever the match was wrong
+    // — a credit note that shares an invoice's number was exactly that. She
+    // decides: the statement stays, and the message names what was found.
+    if (res.outcome === 'exists') {
+      return { removed: false, invoiceId: res.invoiceId, code: res.code,
+        message: `נמצא במערכת מסמך עם אותו מספר${res.invoiceNumber ? ` (${res.invoiceNumber})` : ''} — הכרטסת נשארה במקומה. אם זה אותו מסמך, אפשר למחוק את הכרטסת.` }
+    }
     await api.delete(`/statements/${stmt.id}`)
     setData(prev => prev.filter(s => s.id !== stmt.id))
     const label = docType === 'תעודת משלוח' ? 'תעודת משלוח' : docType === 'זיכוי' ? 'זיכוי' : 'חשבונית'
     return {
       removed: true, invoiceId: res.invoiceId, code: res.code,
-      message: res.outcome === 'exists'
-        ? `המסמך כבר קיים במערכת${res.invoiceNumber ? ` (${res.invoiceNumber})` : ''} — הכרטסת הוסרה.`
-        : res.outcome === 'alerted'
+      message: res.outcome === 'alerted'
           ? `המסמך נקלט עם התראה לבדיקה — הכרטסת הוסרה. ההתראה במסך ההתראות.`
           : `נוצרה ${label} מהמסמך, אחרי קריאה אוטומטית — היא במסך ${label === 'תעודת משלוח' ? 'תעודות המשלוח' : 'החשבוניות'}.`,
     }
