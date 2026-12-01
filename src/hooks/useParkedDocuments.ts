@@ -58,5 +58,21 @@ export function useParkedDocuments() {
     } finally { setBusy(false) }
   }
 
-  return { data, loading, error, busy, retry, reload: load }
+  /**
+   * "לא רלוונטי" (owner, 01.12.2026): the email is not a document — close it for
+   * good. The server relabels it processed in Gmail, removes it from the parked
+   * list and resolves its alerts (PUT /ingest/parked/:id/dismiss).
+   */
+  const dismiss = async (gmailMessageId: string) => {
+    setBusy(true)
+    try {
+      await api.put(`/ingest/parked/${encodeURIComponent(gmailMessageId)}/dismiss`, {})
+      await load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+      throw e
+    } finally { setBusy(false) }
+  }
+
+  return { data, loading, error, busy, retry, dismiss, reload: load }
 }

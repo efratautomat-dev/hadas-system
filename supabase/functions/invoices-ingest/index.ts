@@ -8,6 +8,7 @@
 // ╚══════════════════════════════════════════════════════════════════════════╝
 import { createClient, SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { SOURCE_LABEL_NAME, PROCESSED_LABEL_NAME, FAILED_LABEL_NAME } from "../_shared/ingest-labels.ts";
 import { resolveInvoiceFolder, driveGetFolderLink, driveUploadFile, driveTrashFile } from "../_shared/drive-filing.ts";
 import { jobOk, jobFailed, isGoogleAuthError } from "../_shared/job-health.ts";
 import { judgeDocDate, filingDay, driveDay, suspicionText, type JudgedDate } from "../_shared/doc-date.ts";
@@ -30,10 +31,7 @@ import {
 
 // ─── Config ────────────────────────────────────────────────────────────────
 
-const SOURCE_LABEL_NAME         = "מסמכים מספקים";
 const CAPTURE_LABEL_SOURCE      = "צילום ידני";       // stamped on rows captured via the in-app camera (not Gmail)
-const PROCESSED_LABEL_NAME      = "טופל_ממתין במערכת";
-const FAILED_LABEL_NAME         = "פענוח נכשל";        // parks emails that keep failing extraction
 const MAX_INGEST_ATTEMPTS       = 2;                   // cap before we stop retrying & alert
 // Recovery mode (POST {source:"requeue"}). The normal tick deliberately looks back
 // only 14 days, so an email parked behind the FAILED label is unreachable forever

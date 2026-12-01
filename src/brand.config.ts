@@ -76,7 +76,23 @@ const defaults: Brand = {
 // three variables below; unset = the product palette, which is the approved v2
 // design). The neutral and status colours are the product's, not a client's,
 // and live in src/theme/palette.ts.
-const env = import.meta.env
+//
+// ⚠️ Each variable is read BY NAME (01.12.2026). `const env = import.meta.env`
+// made Vite inline the WHOLE env object into the bundle — every VITE_* variable
+// defined in Vercel, used or not, readable by anyone who opens the site. That is
+// how a key set as VITE_HADAS_API_KEY ended up public. Named reads inline only
+// the value read. Never take `import.meta.env` as an object anywhere in src/.
+const env = {
+  VITE_BRAND_NAME:          import.meta.env.VITE_BRAND_NAME,
+  VITE_BRAND_GREETING:      import.meta.env.VITE_BRAND_GREETING,
+  VITE_BRAND_TAB_TITLE:     import.meta.env.VITE_BRAND_TAB_TITLE,
+  VITE_BRAND_LOGO:          import.meta.env.VITE_BRAND_LOGO,
+  VITE_BRAND_FAVICON:       import.meta.env.VITE_BRAND_FAVICON,
+  VITE_BRAND_SUPPORT_EMAIL: import.meta.env.VITE_BRAND_SUPPORT_EMAIL,
+  VITE_BRAND_PRIMARY:       import.meta.env.VITE_BRAND_PRIMARY,
+  VITE_BRAND_PRIMARY_DARK:  import.meta.env.VITE_BRAND_PRIMARY_DARK,
+  VITE_BRAND_ACTIVE_BG:     import.meta.env.VITE_BRAND_ACTIVE_BG,
+} as Record<string, string | undefined>
 
 export const brand: Brand = {
   ...defaults,
