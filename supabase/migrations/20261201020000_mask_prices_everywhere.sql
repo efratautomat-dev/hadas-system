@@ -13,17 +13,15 @@
 --
 -- The two views are re-created from 20261106000000 unchanged except for the
 -- mask, inside one transaction (that migration had none — review small 11).
+-- Second review (01.12): email_subject is masked too, and the JSON form drops
+-- more price-like keys. Known limits, accepted: a price with ONE decimal and no
+-- sign ("4.9") or a bare integer is not masked (quantities look the same); a
+-- quantity with two decimals ("1.25 ק\"ג") is hidden from employees.
 -- Deploy hadas-api WITH this migration (DEPLOY-PLAN §1).
 -- ============================================================================
 begin;
 
-create or replace function public.mask_prices(t text)
-returns text
-language sql
-immutable
-as $$
-  select regexp_replace(t, '[ \t]*[·|]?[ \t]*(-[ \t]*)?₪[ \t]*-?[ \t]*[0-9.,]*[0-9][0-9.,]*|[ \t]*[·|]?[ \t]*-?[0-9.,]*[0-9][0-9.,]*[ \t]*(₪|ש["״'']?ח(?![֐-׿]))|[ \t]*[×*@][ \t]*-?[0-9][0-9.,]*|[ \t]+[xX][ \t]+[0-9][0-9.,]*|[ \t]*(?<![0-9.,])[0-9]+[.,][0-9]{2}(?![0-9.,])', '', 'g')
-$$;
+-- mask_prices() itself: 20261201005000_mask_prices_function.sql (needed earlier, by returns_v).
 
 drop view if exists public.invoices_v;
 create view public.invoices_v with (security_barrier = true) as
@@ -34,7 +32,7 @@ select
   case when public.current_user_role() = 'manager' then vat_amount        end as vat_amount,
   category,
   case when public.current_user_role() = 'manager' then line_items
-       else public.mask_prices(line_items, )
+       else public.mask_prices(line_items)
   end as line_items,
   status, invoice_type, external_link, drive_file_link,
   drive_folder_link, message_link, sender_name, email_sender, received_at,
@@ -43,7 +41,10 @@ select
   -- The original email body prints the totals. Not an employee's to read.
   case when public.current_user_role() = 'manager' then html_content end as html_content,
   transferred_at, created_at, partial_return,
-  gmail_message_id, email_subject, gmail_label_source, month_folder_link, storage_url,
+  gmail_message_id,
+  -- A subject can print the total ("חשבונית 1234 על סך 5,000 ₪") — masked like the lines.
+  case when public.current_user_role() = 'manager' then email_subject else public.mask_prices(email_subject) end as email_subject,
+  gmail_label_source, month_folder_link, storage_url,
   awaiting_approval, notes,
   ledger_approved_at, ledger_approved_by,
   (total_amount < 0 or invoice_type = 'זיכוי') as is_credit
@@ -63,17 +64,20 @@ select
   case
     when public.current_user_role() = 'manager' then line_items
     when jsonb_typeof(line_items) = 'string' then
-      to_jsonb(public.mask_prices(line_items #>> '{}', ))
+      to_jsonb(public.mask_prices(line_items #>> '{}'))
     when jsonb_typeof(line_items) = 'array' then
       (select coalesce(jsonb_agg(
                 case when jsonb_typeof(e) = 'string'
-                     then to_jsonb(public.mask_prices(e #>> '{}', ))
-                     else e - 'price' - 'unit_price' - 'total' - 'amount' end), '[]'::jsonb)
+                     then to_jsonb(public.mask_prices(e #>> '{}'))
+                     else e - 'price' - 'unit_price' - 'total' - 'amount'
+                            - 'line_total' - 'sum' - 'price_per_unit' - 'unit_cost' - 'cost' - 'total_price' end), '[]'::jsonb)
          from jsonb_array_elements(line_items) e)
     else null
   end as line_items,
   supplier_name, source_email, received_at, drive_file_link,
-  gmail_message_id, email_subject, message_link, storage_url,
+  gmail_message_id,
+  case when public.current_user_role() = 'manager' then email_subject else public.mask_prices(email_subject) end as email_subject,
+  message_link, storage_url,
   stage, employee_id, intake_source, paired_note_id, receipt_settled_at,
   is_duplicate, duplicate_of, notes
 from public.delivery_notes

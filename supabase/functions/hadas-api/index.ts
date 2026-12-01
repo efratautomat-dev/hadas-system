@@ -246,7 +246,7 @@ async function mergeSuppliers(req: Request, supabase: SupabaseClient): Promise<R
   if (!fromId || !intoId || fromId === intoId)
     return json({ error: "fromId and intoId (distinct) are required" }, 400);
 
-  const { data: from } = await supabase.from("suppliers").select("id, name, hp").eq("id", fromId).maybeSingle();
+  const { data: from } = await supabase.from("suppliers").select("id, name, hp, opening_balance, payment_arrangement").eq("id", fromId).maybeSingle();
   const { data: into } = await supabase.from("suppliers").select("id, name, hp").eq("id", intoId).maybeSingle();
   if (!from || !into) return json({ error: "Supplier not found", code: "NOT_FOUND" }, 404);
 
@@ -262,23 +262,60 @@ async function mergeSuppliers(req: Request, supabase: SupabaseClient): Promise<R
   const hpCarryOver = !intoHp && !!fromHp;                          // kept card inherits removed card's ח.פ
   const hpConflict  = !!fromHp && !!intoHp && fromHp !== intoHp;    // different ח.פ → likely NOT the same vendor
 
+  // What the merge would refuse, or would change in the kept card's balance —
+  // shown BEFORE she confirms (second review, 01.12, ח4).
+  const { count: resetCount } = await supabase.from("ledger_resets").select("id", { count: "exact", head: true }).eq("supplier_id", fromId);
+  const blockers: string[] = [];
+  if (Number(from.opening_balance ?? 0) !== 0) blockers.push(`יתרת פתיחה ${from.opening_balance}`);
+  if (from.payment_arrangement) blockers.push("בהסדר תשלום");
+  if ((resetCount ?? 0) > 0) blockers.push("איפוס כרטסת");
+  // Same invoice numbers on both cards (the owner's rule: same amount → duplicate;
+  // a different amount → an alert, both keep counting).
+  const fromInv = await fetchAll(supabase, "invoices", "id, invoice_number, total_amount, is_duplicate", ["id"], q => q.eq("supplier_id", fromId));
+  const intoInv = await fetchAll(supabase, "invoices", "id, invoice_number, total_amount, is_duplicate", ["id"], q => q.eq("supplier_id", intoId));
+  const intoNums = new Map<string, unknown[]>();
+  for (const k of intoInv) {
+    if (k.is_duplicate || Number(k.total_amount ?? 0) < 0) continue;
+    const n = String(k.invoice_number ?? "").trim(); if (!n) continue;
+    intoNums.set(n, [...(intoNums.get(n) ?? []), k.total_amount]);
+  }
+  let sameNumberSameAmount = 0, sameNumberOtherAmount = 0;
+  for (const f of fromInv) {
+    if (f.is_duplicate || Number(f.total_amount ?? 0) < 0) continue;
+    const amts = intoNums.get(String(f.invoice_number ?? "").trim()); if (!amts) continue;
+    if (f.total_amount != null && amts.some(a => Number(a) === Number(f.total_amount))) sameNumberSameAmount++;
+    else sameNumberOtherAmount++;
+  }
+
   if (dryRun) {
     return json({
       preview: true,
       from: { id: from.id, name: from.name, hp: from.hp },
       into: { id: into.id, name: into.name, hp: into.hp },
       counts, hpCarryOver, hpConflict,
+      blockers, sameNumberSameAmount, sameNumberOtherAmount,
+      warnings: blockers.length
+        ? [`אי אפשר למזג: לכרטיס "${from.name}" יש ${blockers.join(", ")}. יש לטפל בזה בכרטיס עצמו לפני המיזוג.`]
+        : (sameNumberSameAmount + sameNumberOtherAmount > 0
+          ? [`במיזוג: ${sameNumberSameAmount} חשבוניות עם מספר וסכום זהים יסומנו ככפולות, ${sameNumberOtherAmount} עם מספר זהה וסכום שונה יקבלו התראה.`]
+          : undefined),
     });
   }
 
   const { data, error } = await supabase.rpc("merge_suppliers", { p_from: fromId, p_into: intoId });
-  if (error) return json({ error: error.message }, 500);
+  if (error) {
+    // The function's own refusals carry their reason in words (MERGE_BLOCKED).
+    const m = /MERGE_BLOCKED:\s*(.*)$/s.exec(error.message ?? "");
+    if (m) return json({ error: m[1].trim(), code: "MERGE_BLOCKED" }, 409);
+    return json({ error: error.message }, 500);
+  }
   // Clashing numbers are flagged, not refused (20261201000000) — say so on screen.
   const dups = Number((data as Record<string, unknown> | null)?.duplicates_flagged ?? 0);
-  const warnings = dups > 0
-    ? [`במיזוג נמצאו ${dups === 1 ? "חשבונית אחת" : `${dups} חשבוניות`} עם מספר שכבר קיים בכרטיס — סומנו ככפולות. ההשוואה בהתראות.`]
-    : undefined;
-  return json({ success: true, into: { id: into.id, name: into.name }, moved: data, warnings });
+  const diff = Number((data as Record<string, unknown> | null)?.same_number_other_amount ?? 0);
+  const warnings: string[] = [];
+  if (dups > 0) warnings.push(`במיזוג ${dups === 1 ? "חשבונית אחת" : `${dups} חשבוניות`} עם מספר וסכום שכבר קיימים בכרטיס סומנו ככפולות. ההשוואה בהתראות.`);
+  if (diff > 0) warnings.push(`במיזוג ${diff === 1 ? "חשבונית אחת" : `${diff} חשבוניות`} עם מספר שכבר קיים בכרטיס אבל בסכום שונה — שתיהן נספרות, ונפתחה התראה להשוואה.`);
+  return json({ success: true, into: { id: into.id, name: into.name }, moved: data, warnings: warnings.length ? warnings : undefined });
 }
 
 // ─── Invoices ─────────────────────────────────────────────────────────────────
@@ -3951,11 +3988,13 @@ async function attachReturnCredit(req: Request, supabase: SupabaseClient, id: st
 /** Every row of a table, paged — PostgREST answers at most ~1000 rows a request. */
 async function fetchAll(
   supabase: SupabaseClient, table: string, columns: string, orderBy: string[],
+  filter?: <Q extends { eq: (c: string, v: unknown) => Q }>(q: Q) => Q,
 ): Promise<DbRow[]> {
   const PAGE = 1000;
   const out: DbRow[] = [];
   for (let from = 0; ; from += PAGE) {
     let q = supabase.from(table).select(columns);
+    if (filter) q = filter(q);
     for (const c of orderBy) q = q.order(c, { ascending: true });
     const { data, error } = await q.range(from, from + PAGE - 1);
     if (error) throw new Error(`${table} read failed: ${error.message}`);

@@ -4,4 +4,4 @@
 -- functions to anon and authenticated by default privileges, by name — a revoke
 -- from PUBLIC does not touch those. It lists every table and its row count:
 -- nothing an employee (or the anon key) needs.
-revoke execute on function public.backup_table_inventory() from anon, authenticated;
+revoke execute on function public.backup_table_inventory() from public, anon, authenticated;

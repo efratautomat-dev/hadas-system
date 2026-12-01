@@ -25,7 +25,9 @@ select
   id, supplier_id,
   case when public.current_user_role() = 'manager' then amount                      end as amount,
   reason, invoice_id, date, status, created_by, created_at, detail, employee_id,
-  drive_file_link, gmail_message_id, email_subject, message_link, email_sender, storage_url,
+  drive_file_link, gmail_message_id,
+  case when public.current_user_role() = 'manager' then email_subject else public.mask_prices(email_subject) end as email_subject,
+  message_link, email_sender, storage_url,
   supplier_credit_note_number, supplier_credit_note_date,
   case when public.current_user_role() = 'manager' then supplier_credit_note_amount end as supplier_credit_note_amount,
   credit_invoice_id, matched_by, opened_by_credit
@@ -33,6 +35,7 @@ from public.returns
 where public.current_user_role() is not null;
 
 grant select on public.returns_v to anon, authenticated;
-revoke select on public.returns from anon, authenticated;
+-- The base table is closed by 20261201060000, AFTER the new frontend (which
+-- reads this view) is live — DEPLOY-PLAN step 12 (second review, small 13).
 
 commit;
