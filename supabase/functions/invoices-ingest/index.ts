@@ -5627,6 +5627,14 @@ Deno.serve(async (req: Request) => {
     ? (body as { source?: string }).source : undefined;
   const days   = Number((body as { days?: number } | null)?.days) || undefined;
 
+  // Everything below — a sync, requeue, sweep, reparse — is the manager's or
+  // the cron's (review 01.12, small 8). An employee's door into this function is
+  // the camera and the handwritten sheet above; `reparse` rewrites the amounts of
+  // existing delivery notes, and none of these is hers to start.
+  if (await callerIsEmployee(req, supabase)) {
+    return json({ error: "Forbidden — this action is the manager's" }, 403);
+  }
+
   try {
     const result = source === "requeue"
       ? await ingestInvoices(supabase, {

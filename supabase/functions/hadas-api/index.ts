@@ -1042,10 +1042,25 @@ async function updateDeliveryNote(req: Request, supabase: SupabaseClient, id: st
   return json({ success: true });
 }
 
-async function deleteDeliveryNote(supabase: SupabaseClient, id: string): Promise<Response> {
+async function deleteDeliveryNote(supabase: SupabaseClient, id: string, by = "unknown"): Promise<Response> {
+  const { data: row } = await supabase.from("delivery_notes").select("*").eq("id", id).maybeSingle();
   const { error } = await supabase.from("delivery_notes").delete().eq("id", id);
   if (error) return json({ error: error.message }, 500);
+  if (row) await logDeletion(supabase, by, "delivery_notes", row,
+    `תעודה ${row.note_number || "ללא מספר"} · ${row.supplier_name || row.supplier_id || "ספק לא ידוע"} · ${row.date || "ללא תאריך"}`);
   return json({ success: true });
+}
+
+/**
+ * One row in deletion_log (20261129010000) — the record of what was removed,
+ * whole. Checked and logged, never fatal: the row IS gone, and failing the
+ * request now would invite a retry that finds nothing to delete.
+ */
+async function logDeletion(supabase: SupabaseClient, by: string, table: string, row: DbRow, summary: string): Promise<void> {
+  const { error } = await supabase.from("deletion_log").insert({
+    deleted_by: by, table_name: table, record_id: String(row.id), summary, snapshot: row,
+  });
+  if (error) await checkWrite(supabase, { error }, "record the deletion in deletion_log", { table, id: row.id });
 }
 
 // PIECE 2 — auto-match an ARRIVED (email) delivery note to a manual goods receipt.
@@ -1412,7 +1427,9 @@ async function deliveryNoteCandidates(
     .filter((c: ScoredCandidate) =>
       !orderDate || !c.invoice.invoice_date || String(c.invoice.invoice_date) >= orderDate)
     .sort((a: ScoredCandidate, b: ScoredCandidate) => {
-      if (a.amountMatch !== b.amountMatch) return a.amountMatch ? -1 : 1;
+      // An employee's list is ordered by date only — the ORDER would otherwise
+      // say what `amount_match` no longer does (see below).
+      if (isManager && a.amountMatch !== b.amountMatch) return a.amountMatch ? -1 : 1;
       return (a.dayGap ?? 9999) - (b.dayGap ?? 9999);
     })
     .slice(0, 10);
@@ -1422,13 +1439,14 @@ async function deliveryNoteCandidates(
       invoice_id:     c.invoice.id,
       invoice_number: c.invoice.invoice_number,
       invoice_date:   c.invoice.invoice_date,
-      // Masked exactly as invoices_v masks it. `amount_match` survives either way —
-      // it is a yes/no about two numbers the caller never sees, which is all an
-      // employee needs to judge a suggestion.
+      // Masked exactly as invoices_v masks it — and `amount_match` too (review
+      // 01.12, small 7): a yes/no about a number she cannot see is still an
+      // answer, and an employee who types the note's amount herself could ask it
+      // again and again until it said yes. Employees see no amounts, in any form.
       total_amount:   isManager ? c.invoice.total_amount : null,
       already_in_ledger: !!c.invoice.ledger_approved_at,
       day_gap:        c.dayGap,
-      amount_match:   c.amountMatch,
+      amount_match:   isManager ? c.amountMatch : false,
     })),
     windowDays: MATCH_WINDOW_DAYS,
   });
@@ -1704,8 +1722,13 @@ async function setDeliveryNotes(
   return json({ success: true });
 }
 
-/** noteSources keys whose rows an employee cannot read (see setNoteHandled). */
-const EMPLOYEE_HANDLED_CLOSED = new Set(["manual", "payments", "statements"]);
+/**
+ * noteSources keys whose rows an employee cannot read (see setNoteHandled).
+ * Not 'manual' (supplier_notes) since 25.11: employees READ supplier notes
+ * (20261125060000_employee_reads_notes), so "טופל" on one she reads is hers to
+ * mark too (review 01.12, small 8 — the old list predated that decision).
+ */
+const EMPLOYEE_HANDLED_CLOSED = new Set(["payments", "statements"]);
 
 /**
  * "טופל" — a person is done with a note.
@@ -1862,7 +1885,7 @@ async function setInvoiceNotes(
  * ordinary, and a silent merge loses a shipment while a duplicate only shows one.
  */
 async function resolveDeliveryPair(
-  req: Request, supabase: SupabaseClient, manualId: string,
+  req: Request, supabase: SupabaseClient, manualId: string, by = "unknown",
 ): Promise<Response> {
   const body = await req.json().catch(() => ({}));
   const arrivedId = String(body?.arrived_id ?? body?.arrivedId ?? "");
@@ -1870,11 +1893,37 @@ async function resolveDeliveryPair(
   if (!arrivedId) return json({ error: "arrived_id is required" }, 400);
 
   const { data: rows } = await supabase.from("delivery_notes")
-    .select("id, note_number, line_items, drive_file_link, storage_url, employee_id, amount, date, invoice_id, stage, receipt_settled_at")
+    .select("*")
     .in("id", [manualId, arrivedId]);
   const manual  = rows?.find(r => String(r.id) === manualId);
   const arrived = rows?.find(r => String(r.id) === arrivedId);
   if (!manual || !arrived) return json({ error: "Delivery not found" }, 404);
+
+  // ── The pair must BE the pair the screen offered (review 01.12, finding 13) ──
+  // This route is open to employees, and "absorb" deletes a row and moves its
+  // receipt settlement, payments and links. With two unrelated ids it deleted any
+  // delivery note and carried a receipt closure to the wrong one — things only
+  // the manager may do directly. The same rule as lib/deliveryPairs.ts
+  // pendingPairFor: the first typed by hand, the second the supplier's own
+  // (email), one supplier, neither answered for, neither in the ledger yet,
+  // within 14 days.
+  {
+    const HAND = new Set(["manual", "photo", "sheet"]);
+    const open = (n: DbRow) => !n.stage || n.stage === "awaiting_invoice";
+    const days = (a: unknown, b: unknown) => {
+      const d = Math.abs(new Date(String(a ?? "")).getTime() - new Date(String(b ?? "")).getTime());
+      return Number.isFinite(d) ? d / 86_400_000 : Infinity;
+    };
+    const why =
+      !HAND.has(String(manual.intake_source ?? "")) ? "the first note was not typed by hand"
+      : String(arrived.intake_source ?? "") !== "email" ? "the second note is not the supplier's emailed document"
+      : String(manual.supplier_id ?? "") !== String(arrived.supplier_id ?? "") || !manual.supplier_id ? "the notes belong to different suppliers"
+      : (manual.paired_note_id && String(manual.paired_note_id) !== arrivedId) || (arrived.paired_note_id && String(arrived.paired_note_id) !== manualId) ? "one of the notes was already answered for"
+      : !open(manual) || !open(arrived) ? "one of the notes is already in the ledger"
+      : days(manual.date, arrived.date) > 14 ? "the notes are more than 14 days apart"
+      : null;
+    if (why) return json({ error: `אלה לא זוג שהמערכת הציעה (${why}).` }, 409);
+  }
 
   if (action === "keep") {
     // Both directions, so whichever row the screen opens next already knows.
@@ -1932,6 +1981,8 @@ async function resolveDeliveryPair(
 
   const { error: delErr } = await supabase.from("delivery_notes").delete().eq("id", manualId);
   if (delErr) return json({ error: delErr.message }, 500);
+  await logDeletion(supabase, by, "delivery_notes", manual,
+    `תעודה ${manual.note_number || "ללא מספר"} (הוקלדה ביד) · אוחדה עם ${arrived.note_number || arrivedId}`);
 
   // Both rows recorded goods in hand, so the survivor is past awaiting_goods.
   const res = await recomputeNoteStage(supabase, arrivedId, { goodsArrived: true });
@@ -4488,7 +4539,7 @@ Deno.serve(async (req: Request) => {
     if (dnMatch) {
       const id = dnMatch[1];
       if (req.method === "PUT")    return await updateDeliveryNote(req, supabase, id);
-      if (req.method === "DELETE") return await deleteDeliveryNote(supabase, id);
+      if (req.method === "DELETE") return await deleteDeliveryNote(supabase, id, auth.viaKey ? "cron" : (auth.email ?? "unknown"));
     }
 
     // ── Orders ────────────────────────────────────────────────────────────────
@@ -4500,7 +4551,7 @@ Deno.serve(async (req: Request) => {
 
     const pair = path.match(/^\/delivery-notes\/([^/]+)\/pair$/);
     if (pair && req.method === "PUT")
-      return await resolveDeliveryPair(req, supabase, pair[1]);
+      return await resolveDeliveryPair(req, supabase, pair[1], auth.viaKey ? "cron" : (auth.email ?? "unknown"));
 
     if (path === "/note-handled" && req.method === "PUT")
       return await setNoteHandled(req, supabase, auth.email, auth.role);

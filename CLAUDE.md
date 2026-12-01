@@ -195,8 +195,8 @@ A statement never creates a supplier card. See `spec/01-PRD.md §7`.
   itself, never on its list. A note taken out of its context is half the
   information. If a new source can't express itself in that shape, widen the
   shape — do not special-case it inside the panel or the hook.
-  ⚠️ **A source on `invoices`, `suppliers` or `delivery_notes` must name the `_v`
-  VIEW, not the base table.** `20260708000000_employee_financial_column_mask.sql`
+  ⚠️ **A source on `invoices`, `suppliers`, `delivery_notes` or `returns` must name the `_v`
+  VIEW, not the base table.** (`returns_v` since 01.12.2026 — employees see no amounts, enforced in the DB.) `20260708000000_employee_financial_column_mask.sql`
   REVOKEs base-table SELECT from `anon`/`authenticated`. Getting this wrong fails
   *silently* — `loadDerived` skips a failing source — and the demo cannot catch it,
   because `demoClient` has no permissions and aliases `_v` back to the base table.

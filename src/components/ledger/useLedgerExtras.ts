@@ -19,7 +19,7 @@ export function useLedgerExtras(supplierId: string) {
 
   const load = useCallback(async () => {
     const [ret, notes] = await Promise.all([
-      supabase.from('returns').select('*').eq('supplier_id', supplierId),
+      supabase.from('returns_v').select('*').eq('supplier_id', supplierId),
       supabase.from('supplier_notes').select('*').eq('supplier_id', supplierId),
     ])
     if (ret.error) console.warn('[useLedgerExtras] returns read failed:', ret.error.message)

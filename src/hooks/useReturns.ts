@@ -59,7 +59,7 @@ export function useReturns() {
         { data: suppRows },
         { data: empRows },
       ] = await Promise.all([
-        readAll(() => supabase.from('returns').select('*').order('id')),
+        readAll(() => supabase.from('returns_v').select('*').order('id')),
         supabase.from('suppliers_v').select('id, name'),
         supabase.from('employees').select('id, name'),
       ])

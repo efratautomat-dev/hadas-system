@@ -120,8 +120,15 @@ export function parsedTotal(lines: ParsedLine[]): number | null {
  *
  * Mirrored in SQL by the employee line-items mask migration — change both.
  */
+// Three more shapes (review 01.12, small 6) — prices written without a currency
+// sign, in lines that did not come from linesToText (handwriting, old rows):
+// a figure after × / * / @ or a spaced x ("10 × 4.90", "10 x 4.90"), and any
+// number with exactly two decimals, which is how amounts are written and
+// quantities almost never are. supabase/migrations/20261201020000 masks with
+// the SAME pattern — the view and restoreStoredPrices must agree on what was
+// hidden, or an employee's edit would drop what she could not see.
 const PRICE_TOKEN =
-  /[ \t]*[·|]?[ \t]*(?:-[ \t]*)?₪[ \t]*-?[ \t]*[\d.,]*\d[\d.,]*|[ \t]*[·|]?[ \t]*-?[\d.,]*\d[\d.,]*[ \t]*(?:₪|ש["״']?ח(?![֐-׿]))/g
+  /[ \t]*[·|]?[ \t]*(?:-[ \t]*)?₪[ \t]*-?[ \t]*[\d.,]*\d[\d.,]*|[ \t]*[·|]?[ \t]*-?[\d.,]*\d[\d.,]*[ \t]*(?:₪|ש["״']?ח(?![֐-׿]))|[ \t]*[×*@][ \t]*-?\d[\d.,]*|[ \t]+[xX][ \t]+\d[\d.,]*|[ \t]*(?<![\d.,])\d+[.,]\d{2}(?![\d.,])/g
 
 /**
  * The same text with every price taken out — what an employee is shown.
@@ -177,15 +184,23 @@ export function restoreStoredPrices(edited: string, stored: string): string {
   const ident = (l: ParsedLine) => `${scrubText(l.item)}|${scrubText(l.sku)}`
   const used = new Set<number>()
   const given = new Set<number>()
+  // A stored line whose ITEM text carried a hidden figure ("10 × 4.90" — no
+  // "· ₪" field to restore) keeps its original text when she leaves the line
+  // as she saw it: she could not see that part, so she cannot have meant to
+  // remove it.
+  const keepHidden = (l: ParsedLine, o: ParsedLine) => {
+    l.price = o.price
+    if (stripPrices(o.item) !== o.item) l.item = o.item
+  }
   neu.forEach((l, i) => {
     if (i < old.length && ident(old[i]) === ident(l)) {
-      used.add(i); given.add(i); l.price = old[i].price
+      used.add(i); given.add(i); keepHidden(l, old[i])
     }
   })
   neu.forEach((l, i) => {
     if (given.has(i)) return
     const j = old.findIndex((o, k) => !used.has(k) && ident(o) === ident(l))
-    if (j >= 0) { used.add(j); l.price = old[j].price }
+    if (j >= 0) { used.add(j); keepHidden(l, old[j]) }
   })
   return linesToText(neu)
 }

@@ -204,7 +204,7 @@ export const NOTE_SOURCES: NoteSource[] = [
     noteColumn: 'detail',
     label: 'חזרות',
     style: { bg: 'var(--ds-cat-rose-bg)', fg: 'var(--ds-st-error)' },
-    table: 'returns',
+    table: 'returns_v',   // the masked view — base-table SELECT is revoked (20261201010000)
     supplierColumn: 'supplier_id',
     columns: 'id, supplier_id, reason, detail, amount, date',
     // `detail` is the note; `reason` is closer to a category and is filled on
