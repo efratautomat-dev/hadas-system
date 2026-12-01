@@ -272,7 +272,7 @@ export const NOTE_SOURCES: NoteSource[] = [
       label:  `סחורה ${str(r.note_number) || str(r.id)}`,
       action: 'פתיחת הסחורה',
     }),
-    open: r => ({ page: 'deliveries', deliverySelectedId: str(r.id) }),
+    open: r => ({ page: 'delivery-notes', deliverySelectedId: str(r.id) }),
   },
   {
     // A note THREAD on one record (05.11 §6) — the employee's line on an order,
@@ -308,7 +308,7 @@ export const NOTE_SOURCES: NoteSource[] = [
       if (viewer !== 'manager' && MANAGER_ONLY_RECORDS.has(str(r.record_type))) return null
       switch (str(r.record_type)) {
         case 'invoice':       return { page: 'invoices', invoiceSelectedId: id }
-        case 'delivery_note': return { page: 'deliveries', deliverySelectedId: id }
+        case 'delivery_note': return { page: 'delivery-notes', deliverySelectedId: id }
         case 'payment':       return { page: 'payments', paymentOpenId: id }
         case 'return':        return { page: 'returns', returnsEditId: id }
         case 'statement':     return { page: 'reconciliation', statementViewId: id }

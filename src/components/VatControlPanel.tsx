@@ -419,7 +419,7 @@ export default function VatControlPanel() {
                   <tr key={h.period + h.at}>
                     <td className="px-3 py-2">{monthLabel(h.period)}</td>
                     <td className="px-3 py-2">{h.source}</td>
-                    <td className="px-3 py-2">{new Date(h.at).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}</td>
+                    <td className="px-3 py-2">{new Date(h.at).toLocaleString('he-IL', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' })}</td>
                     <td className="px-3 py-2 font-bold" style={{ color: h.open ? STATUS.orange.fg : STATUS.green.fg }}>
                       {h.open ? `${h.open} פערים` : 'הכל תואם'}
                     </td>

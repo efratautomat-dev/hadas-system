@@ -1,9 +1,11 @@
 -- ============================================================================
--- SCHEDULE-DB-BACKUP.sql   —   ⚠️ THIS ONE ACTS. It creates a weekly cron job.
+-- SCHEDULE-DB-BACKUP.sql   —   ⚠️ THIS ONE ACTS. It creates a DAILY cron job.
 -- ----------------------------------------------------------------------------
--- Schedules `backup-run` for 01:00 UTC every Monday — 03:00 or 04:00 Israel
--- time, i.e. the night between Sunday and Monday (owner's choice, 18.10.2026:
--- "כל ראשון בלילה"; it was Saturday). 03:00 or 04:00 depends on the season. The hour is chosen for one reason beyond being
+-- Schedules `backup-run` for 01:00 UTC EVERY NIGHT — 03:00 or 04:00 Israel time
+-- (daily since 29.11.2026; it was weekly, Sunday night, from 18.10.2026). The
+-- job keeps its old name, `backup-weekly-cron`, on purpose: every check and
+-- undo in the deploy plan finds it by that name. 03:00 or 04:00 depends on the
+-- season. The hour is chosen for one reason beyond being
 -- quiet: it is when `invoices-ingest` is least likely to be inserting rows, and
 -- a row inserted while a table is being paged is the one race the backup's
 -- completeness guard has to fail on.
@@ -23,6 +25,21 @@
 -- Requires: pg_net + pg_cron (both already in use by the ingest schedule).
 -- Prerequisite: `supabase functions deploy backup-run` and `supabase db push`.
 -- ============================================================================
+
+-- No key found = no job (review 01.12, small 13). If the ingest job's command
+-- ever stops carrying x-hadas-key (the JWT-only move, spec/10-SECURITY.md), the
+-- regexp_match below is NULL — and a job scheduled with a NULL key fails every
+-- night with 401, silently. Refuse, loudly, before anything is created.
+do $guard$
+declare k text;
+begin
+  select (regexp_match(command, $re$'x-hadas-key',\s*'([^']+)'$re$))[1] into k
+    from cron.job where jobname = 'invoices-ingest-cron';
+  if k is null then
+    raise exception 'invoices-ingest-cron has no x-hadas-key in its command — nothing scheduled. Fix the key source first.';
+  end if;
+end
+$guard$;
 
 with j as (
   select command from cron.job where jobname = 'invoices-ingest-cron'

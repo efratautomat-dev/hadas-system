@@ -3648,13 +3648,28 @@ async function runBackupNow(actorEmail?: string): Promise<Response> {
   const url = Deno.env.get("SUPABASE_URL");
   if (!key || !url) return json({ error: "Backup credentials are not configured" }, 500);
 
-  const res = await fetch(`${url}/functions/v1/backup-run`, {
-    method:  "POST",
-    headers: { "Content-Type": "application/json", "x-hadas-key": key },
-    // force: a manual run is a deliberate act and must not be answered with
-    // "there is already one from today" — that is the cron's rule, not hers.
-    body:    JSON.stringify({ mode: "weekly", force: true, triggeredBy: "manual", actorEmail: actorEmail ?? null }),
-  });
+  // Not waited to the end (review 01.12, finding 16). A full backup can outlast
+  // this function's own time limit, and the button then showed a 502 for a
+  // backup that may well have succeeded. After 25 s the answer is "started" —
+  // backup_runs is the record, and the panel polls it.
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 25_000);
+  let res: Response;
+  try {
+    res = await fetch(`${url}/functions/v1/backup-run`, {
+      method:  "POST",
+      headers: { "Content-Type": "application/json", "x-hadas-key": key },
+      // force: a manual run is a deliberate act and must not be answered with
+      // "there is already one from today" — that is the cron's rule, not hers.
+      body:    JSON.stringify({ mode: "weekly", force: true, triggeredBy: "manual", actorEmail: actorEmail ?? null }),
+      signal:  ctl.signal,
+    });
+  } catch (e) {
+    if (ctl.signal.aborted) return json({ success: true, started: true, running: true }, 202);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
   const out = await res.json().catch(() => ({}));
   // 409 (already running) is relayed as itself: it is a real answer, not a fault.
   if (!res.ok) return json({ error: "Backup run failed", details: out }, res.status === 409 ? 409 : 502);

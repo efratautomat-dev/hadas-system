@@ -142,7 +142,14 @@ export async function readSheet(file: File): Promise<Sheet> {
 
 const toNum = (v: unknown) => {
   if (typeof v === 'number') return v
-  const n = Number(String(v ?? '').replace(/[,\s₪]/g, '').replace(/−/g, '-'))
+  let t = String(v ?? '').replace(/[,\s₪]/g, '').replace(/−/g, '-')
+  // Accounting sheets write a negative in parentheses — "(123.45)". Read as-is it
+  // was NaN → 0, and a credit line vanished from the comparison (review 01.12,
+  // small 13). A trailing minus ("123.45-") is the same habit.
+  const paren = /^\((.*)\)$/.exec(t)
+  if (paren) t = '-' + paren[1]
+  else if (/^[\d.]+-$/.test(t)) t = '-' + t.slice(0, -1)
+  const n = Number(t)
   return Number.isFinite(n) ? n : 0
 }
 
