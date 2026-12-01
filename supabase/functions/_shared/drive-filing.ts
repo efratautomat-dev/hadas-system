@@ -224,7 +224,7 @@ export async function resolveInvoiceFolder(
 // ── File-level Drive I/O ────────────────────────────────────────────────────
 // Upload / trash / list / copy. These lived unexported inside the functions that
 // happened to need them first — upload in invoices-ingest, trash in hadas-api
-// (and again in drive-reconcile) — which was fine while there was one caller
+// (and once more in a since-removed one-off tool) — which was fine while there was one caller
 // each. The weekly backup needs all four, and a second hand-rolled multipart
 // encoder is the kind of duplicate this repo already keeps a guard script for.
 
