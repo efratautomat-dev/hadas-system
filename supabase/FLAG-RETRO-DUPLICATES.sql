@@ -13,7 +13,8 @@
 --                        from the one-number-per-supplier index (without it the
 --                        migration below refuses to build the index); it is not
 --                        a verdict. She decides in the duplicate window.
--- Every pair appears in חשבוניות → כפילויות / the alerts: keep one, or "both fine".
+-- Same-amount pairs appear in חשבוניות → כפילויות; different-amount pairs in the
+-- alerts only (neither row is flagged). Either way: keep one, or "both fine".
 --
 -- Must run BEFORE migration 20261129000000_invoice_number_unique.sql.
 -- ============================================================================
@@ -27,10 +28,14 @@ where i.supplier_id is not null
   and btrim(coalesce(i.invoice_number, '')) <> ''
   and coalesce(i.total_amount, 0) >= 0
   and not coalesce(i.is_duplicate, false)
+  -- Not pairs already answered (second review, ק9). to_jsonb keeps this
+  -- read-only file working before the duplicate_ok column exists.
+  and not coalesce((to_jsonb(i) ->> 'duplicate_ok')::boolean, false)
   and (i.supplier_id, btrim(i.invoice_number)) in (
-    select supplier_id, btrim(invoice_number) from public.invoices
-    where supplier_id is not null and btrim(coalesce(invoice_number, '')) <> ''
-      and coalesce(total_amount, 0) >= 0 and not coalesce(is_duplicate, false)
+    select x.supplier_id, btrim(x.invoice_number) from public.invoices x
+    where x.supplier_id is not null and btrim(coalesce(x.invoice_number, '')) <> ''
+      and coalesce(x.total_amount, 0) >= 0 and not coalesce(x.is_duplicate, false)
+      and not coalesce((to_jsonb(x) ->> 'duplicate_ok')::boolean, false)
     group by 1, 2 having count(*) > 1)
 order by 2, 3, i.created_at;
 

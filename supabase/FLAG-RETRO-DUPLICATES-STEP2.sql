@@ -22,7 +22,6 @@ alter table public.invoices add column if not exists duplicate_ok boolean not nu
 with ranked as (
   select id, supplier_id, btrim(invoice_number) as num, total_amount,
          first_value(id)           over w as keeper_id,
-         first_value(total_amount) over w as keeper_amount,
          row_number()              over w as rn
   from public.invoices
   where supplier_id is not null and btrim(coalesce(invoice_number, '')) <> ''
@@ -31,7 +30,16 @@ with ranked as (
   window w as (partition by supplier_id, btrim(invoice_number) order by created_at, id)
 ),
 later as (
-  select r.*, (coalesce(r.total_amount, 0) = coalesce(r.keeper_amount, 0)) as same_amount
+  -- "Same amount" = the same as ANY earlier row of the group, not only the
+  -- first (A=100, B=200, C=200: C is B's duplicate). A missing amount is never
+  -- "the same" as another missing one (second review, ק9).
+  select r.*,
+         (r.total_amount is not null and exists (
+            select 1 from ranked e
+             where e.supplier_id = r.supplier_id and e.num = r.num and e.rn < r.rn
+               and e.total_amount = r.total_amount)) as same_amount,
+         (select e.total_amount from ranked e
+           where e.supplier_id = r.supplier_id and e.num = r.num and e.rn = 1) as keeper_amount
   from ranked r where r.rn > 1
 ),
 flagged as (
@@ -61,6 +69,6 @@ from flagged f;
 commit;
 
 -- Check: how many of each — the same-amount ones are the balance changes the
--- deploy snapshot will show (DEPLOY-PLAN §1 step 13).
+-- deploy snapshot will show (DEPLOY-PLAN §1, steps 14–15).
 -- select payload->>'sameAmount' as same_amount, count(*)
 --   from public.alerts where payload->>'raisedBy' = 'retro-duplicates' group by 1;
