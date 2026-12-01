@@ -42,6 +42,20 @@ from public.delivery_notes;
 
 -- ── PART 2 · ⚠️ ONE BATCH. Run, wait, read the reply, repeat ────────────────
 
+-- No key found = nothing sent (review 01.12, small 13): with no x-hadas-key in
+-- the ingest job's command, regexp_match is NULL and the call would answer 401
+-- quietly (or a schedule would fail every run). Refuse, loudly, first.
+do $guard$
+declare k text;
+begin
+  select (regexp_match(command, $re$'x-hadas-key',\s*'([^']+)'$re$))[1] into k
+    from cron.job where jobname = 'invoices-ingest-cron';
+  if k is null then
+    raise exception 'invoices-ingest-cron has no x-hadas-key in its command — nothing done. Fix the key source first.';
+  end if;
+end
+$guard$;
+
 with j as (
   select command from cron.job where jobname = 'invoices-ingest-cron'
 ),

@@ -82,7 +82,7 @@ export default function Integrations() {
             <div
               key={title}
               className="bg-white rounded-2xl shadow-sm border p-5 flex gap-4"
-              style={{ borderColor: '#E2E4E9' }}
+              style={{ borderColor: 'var(--ds-border)' }}
             >
               <div
                 className="rounded-xl flex items-center justify-center flex-shrink-0"

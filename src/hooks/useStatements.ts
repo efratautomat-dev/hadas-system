@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
+import { reportRead } from '../lib/readHealth'
+import { readAll } from '../lib/readAll'
 import { supabase } from '../lib/supabase'
 import { api, captureDocument, type CaptureDocType } from '../lib/api'
 import { subscribe } from '../lib/dataBus'
@@ -59,9 +61,10 @@ export function useStatements() {
         // Newest arrival first. `uploaded_at` is DEFAULT now() and never written
         // by ingest, so it is the moment the row was created. Without an explicit
         // order Postgres hands back heap order, which looked arbitrary to the owner.
-        supabase.from('vendor_statements')
+        readAll(() => supabase.from('vendor_statements')
           .select('*')
-          .order('uploaded_at', { ascending: false }),
+          .order('uploaded_at', { ascending: false })
+          .order('id')),
         supabase.from('suppliers_v').select('id, name'),
       ])
 
@@ -94,15 +97,19 @@ export function useStatements() {
         // the mapped rows so the screen shows the same order on every transport —
         // the demo client's `.order()` is a no-op stub. A row with no `uploaded_at`
         // (predates the column / never set) sorts LAST rather than to the top.
-        mapped.sort((a, b) => (b.uploaded_at || '').localeCompare(a.uploaded_at || ''))
+        // Full timestamps, newest first (ST-05, 30.11): two statements from the same
+        // day must still come out in arrival order, not by id.
+        mapped.sort((a, b) => (b.uploaded_at || '').localeCompare(a.uploaded_at || '') || b.id.localeCompare(a.id))
         setData(mapped)
         setError(null)
+        reportRead('statements', null)
       } else {
-        setData([])
+        // Keep the last good rows: an empty list would read as "none".
+        reportRead('statements', err?.message ?? 'read failed')
         setError(err?.message ?? 'שגיאה בטעינת הכרטסות')
       }
     } catch (e) {
-      setData([])
+      reportRead('statements', e instanceof Error ? e.message : String(e))
       setError(e instanceof Error ? e.message : 'שגיאה בטעינת הכרטסות')
     } finally {
       setLoading(false)
@@ -228,14 +235,20 @@ export function useStatements() {
       return { removed: false, code: res.code,
         message: 'המסמך לא נקלט (' + (res.error ?? 'המערכת דילגה עליו') + ') — הכרטסת נשארה במקומה.' }
     }
+    // "Already on file" files NOTHING (review 01.12, finding 2). Deleting the
+    // statement on that answer removed the only copy whenever the match was wrong
+    // — a credit note that shares an invoice's number was exactly that. She
+    // decides: the statement stays, and the message names what was found.
+    if (res.outcome === 'exists') {
+      return { removed: false, invoiceId: res.invoiceId, code: res.code,
+        message: `נמצא במערכת מסמך עם אותו מספר${res.invoiceNumber ? ` (${res.invoiceNumber})` : ''} — הכרטסת נשארה במקומה. אם זה אותו מסמך, אפשר למחוק את הכרטסת.` }
+    }
     await api.delete(`/statements/${stmt.id}`)
     setData(prev => prev.filter(s => s.id !== stmt.id))
     const label = docType === 'תעודת משלוח' ? 'תעודת משלוח' : docType === 'זיכוי' ? 'זיכוי' : 'חשבונית'
     return {
       removed: true, invoiceId: res.invoiceId, code: res.code,
-      message: res.outcome === 'exists'
-        ? `המסמך כבר קיים במערכת${res.invoiceNumber ? ` (${res.invoiceNumber})` : ''} — הכרטסת הוסרה.`
-        : res.outcome === 'alerted'
+      message: res.outcome === 'alerted'
           ? `המסמך נקלט עם התראה לבדיקה — הכרטסת הוסרה. ההתראה במסך ההתראות.`
           : `נוצרה ${label} מהמסמך, אחרי קריאה אוטומטית — היא במסך ${label === 'תעודת משלוח' ? 'תעודות המשלוח' : 'החשבוניות'}.`,
     }

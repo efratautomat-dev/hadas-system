@@ -1,10 +1,35 @@
 import { useState, useEffect, useCallback } from 'react'
+import { reportRead } from '../lib/readHealth'
+import { readAll } from '../lib/readAll'
 import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
 import { mockSuppliers } from '../data/mockData'
 import { buildLedger } from '../lib/supplierLedger'
 import type { ResetLike } from '../lib/ledgerEngine'
 import { subscribe } from '../lib/dataBus'
+import { DEMO_MODE } from '../lib/demo'
+
+/** GET /suppliers/balances — see hadas-api supplierBalances. */
+interface ServerBalances { balances: Record<string, number>; invoiceCounts: Record<string, number> }
+
+// Set once the server has said no (an employee's 403) or is unreachable: from
+// then on this session computes locally and stops asking. A manager's session
+// never sets it unless the endpoint actually fails.
+let serverBalancesOff = DEMO_MODE
+
+async function fetchServerBalances(): Promise<ServerBalances | null> {
+  if (serverBalancesOff) return null
+  try {
+    const r = await api.get('/suppliers/balances') as Partial<ServerBalances>
+    if (r && typeof r.balances === 'object' && r.balances) {
+      return { balances: r.balances, invoiceCounts: r.invoiceCounts ?? {} }
+    }
+  } catch (e) {
+    console.warn('[useSuppliers] server balances unavailable — computing locally:', e)
+  }
+  serverBalancesOff = true
+  return null
+}
 
 export type SupplierRow = typeof mockSuppliers[number]
 
@@ -57,6 +82,27 @@ export interface MergeResult {
   moved: Record<string, number>
 }
 
+/** One supplier row as the screens read it, whichever path computed its balance. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function shapeRow(r: Record<string, any>, balance: number): SupplierRow {
+  return {
+    ...r,
+    hp:             r.hp      ?? '',
+    contact:        r.contact ?? '',
+    paymentArrangement: r.payment_arrangement ?? false,
+    partialReturn:  r.partial_return ?? false,
+    // Active/inactive: derived from the `active` column. Until that column
+    // exists (r.active === undefined) everyone defaults to active ('פעיל');
+    // only an explicit active=false marks a supplier inactive ('לא פעיל').
+    status:         r.active === false ? 'לא פעיל' : 'פעיל',
+    paymentTerms:   '',
+    lastOrderDate:  '',
+    openingBalance: Number(r.opening_balance ?? 0),
+    openingBalanceDate: '',
+    balance,
+  } as unknown as SupplierRow
+}
+
 export function useSuppliers() {
   const [data, setData]       = useState<SupplierRow[]>([])
   const [loading, setLoading] = useState(true)
@@ -67,23 +113,62 @@ export function useSuppliers() {
 
   const load = useCallback(async () => {
     try {
+      // Balances from the SERVER when it will answer (a manager, outside the
+      // demo): two small reads instead of every invoice and every payment, and
+      // no 1000-row cap quietly cutting the inputs short. Otherwise the local
+      // path below, unchanged.
+      const [{ data: serverRows, error: serverErr }, server] = await Promise.all([
+        supabase.from('suppliers_v').select('*'),
+        fetchServerBalances(),
+      ])
+      if (server && !serverErr && serverRows) {
+        reportRead('suppliers', null)
+        setInvoiceCounts(server.invoiceCounts)
+        setData(serverRows.map(r => shapeRow(r, server.balances[r.id as string] ?? 0)) as SupplierRow[])
+        setError(null)
+        return
+      }
+
       const [
         { data: rows,        error: err },
-        { data: invoiceRows },
-        { data: paymentRows },
-        { data: resetRows },
+        { data: invoiceRows, error: invErr },
+        { data: paymentRows, error: payErr },
+        { data: resetRows,   error: resetErr },
       ] = await Promise.all([
         supabase.from('suppliers_v').select('*'),
         // `invoice_date` and the payment `date` are new to this read: a ledger
         // reset zeroes the balance AS OF A DAY, so the list can no longer answer
         // "what is owed" from undated sums. `id` comes along because the engine
         // keys rows by it.
-        supabase.from('invoices_v').select('id, supplier_id, total_amount, invoice_date, is_duplicate, has_error, awaiting_approval, ledger_approved_at'),
-        supabase.from('payments').select('id, supplier_id, amount, payment_date, status, receipt_settled_at'),
+        // Every row (readAll): this path builds balances, and a 1000-row cut
+        // builds them from an arbitrary subset.
+        readAll(() => supabase.from('invoices_v').select('id, supplier_id, total_amount, invoice_date, is_duplicate, has_error, awaiting_approval, ledger_approved_at').order('id')),
+        readAll(() => supabase.from('payments').select('id, supplier_id, amount, payment_date, status, receipt_settled_at').order('id')),
         supabase.from('ledger_resets').select('id, supplier_id, reset_on, reason'),
       ])
 
-      if (!err && rows && rows.length > 0) {
+      // A balance built from a sub-read that FAILED is a wrong number shown as a
+      // right one — every supplier would read as if nothing was invoiced or paid.
+      // Say so instead, and keep whatever was last computed correctly.
+      const subErr = invErr ?? payErr ?? resetErr
+      if (!err && subErr) {
+        console.warn('[useSuppliers] balance inputs unreadable — balances not recomputed:', subErr)
+        setError(`לא ניתן לחשב יתרות ספקים — ${subErr.message}`)
+        reportRead('suppliers', `יתרות: ${subErr.message}`)
+        // On the FIRST load there is nothing "last" to keep, and returning here
+        // left every supplier picker in the app empty. The names are fine — show
+        // them; the balances are flagged by the banner as not computed.
+        setData(prev => prev.length > 0 ? prev : (rows ?? []).map(r => shapeRow(r, 0)))
+        return
+      }
+
+      // An empty table is a real answer, and a failed read is an ERROR — neither
+      // is a reason to show sample data. Until 29.11.2026 this branch put the
+      // FICTITIOUS demo rows on the production screen whenever the read came
+      // back empty or failed. Sample data exists only in demo mode now; outside
+      // it, a failure keeps what was last loaded and says so (`error`).
+      if (!err && rows) {
+        reportRead('suppliers', null)
         // Group invoices/payments per supplier by SUPPLIER_ID (the business-number
         // -derived FK), never by name (spec/06-RULES.md §2b). Count ALL invoices per
         // supplier — the card's invoice count is unchanged — while the BALANCE is
@@ -128,35 +213,20 @@ export function useSuppliers() {
             r.id, invById[r.id] ?? [], payById[r.id] ?? [], openingBalance,
             { paymentArrangement, resets },
           ).closingBalance
-          return {
-            ...r,
-            hp:             r.hp      ?? '',
-            contact:        r.contact ?? '',
-            paymentArrangement,
-            partialReturn:  r.partial_return ?? false,
-            // Active/inactive: derived from the `active` column. Until that column
-            // exists (r.active === undefined) everyone defaults to active ('פעיל');
-            // only an explicit active=false marks a supplier inactive ('לא פעיל').
-            status:         r.active === false ? 'לא פעיל' : 'פעיל',
-            paymentTerms:   '',
-            lastOrderDate:  '',
-            openingBalance,
-            openingBalanceDate: '',
-            balance:        currentBalance,
-          }
+          return shapeRow(r, currentBalance)
         }) as SupplierRow[])
         setError(null)
       } else {
-        console.warn(
-          '[useSuppliers] falling back to mockSuppliers — supabase returned no rows or an error:',
-          err ?? '(no rows)',
-        )
-        setData(mockSuppliers)
-        if (err) setError(err.message)
+        console.warn('[useSuppliers] read failed:', err)
+        reportRead('suppliers', err?.message ?? 'read failed')
+        if (DEMO_MODE) setData(mockSuppliers)
+        else setError(`לא ניתן לטעון את הספקים — ${err?.message ?? 'שגיאה לא ידועה'}`)
       }
     } catch (e) {
-      console.warn('[useSuppliers] falling back to mockSuppliers — exception thrown:', e)
-      setData(mockSuppliers)
+      console.warn('[useSuppliers] read threw:', e)
+      reportRead('suppliers', e instanceof Error ? e.message : String(e))
+      if (DEMO_MODE) setData(mockSuppliers)
+      else setError(`לא ניתן לטעון את הספקים — ${e instanceof Error ? e.message : String(e)}`)
     } finally {
       setLoading(false)
     }

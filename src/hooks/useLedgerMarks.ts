@@ -1,9 +1,17 @@
 import { useState, useEffect, useCallback } from 'react'
+import { reportRead } from '../lib/readHealth'
 import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
 import { subscribe } from '../lib/dataBus'
 
-// ── ✓ on our ledger ──────────────────────────────────────────────────────────
+// ── ✓ on our ledger — "נבדק ומתאים" ──────────────────────────────────────────
+//
+// What the tick MEANS, in the owner's words (31.10): "נבדק ומתאים" — checked,
+// and it matches. That is the label wherever the ✓ is shown in the ledger. The
+// same marks serve the enriched ledger on the supplier card (demo), where a row
+// need not be money: a delivery, a return, an order or a note is keyed
+// `<kind>:<id>` beside the invoice and payment ids, so one set still answers for
+// the whole supplier.
 //
 // "This movement of ours appears on the supplier's statement too." The owner's
 // rule (21.10): a tick is certain and it STAYS — it belongs to the ledger row
@@ -24,10 +32,10 @@ export function useLedgerMarks(supplierId: string | null | undefined) {
       .from('ledger_marks')
       .select('row_id')
       .eq('supplier_id', supplierId)
-    if (err) {
-      console.warn('[useLedgerMarks] read failed:', err.message)
-      return
-    }
+    // Said, not swallowed (review 01.12, small 10): without it the ✓ column
+    // simply showed none, which reads as "nothing checked yet".
+    reportRead('ledger_marks', err?.message)
+    if (err) return
     setMarked(new Set((data ?? []).map(r => String((r as { row_id: string }).row_id))))
   }, [supplierId])
 

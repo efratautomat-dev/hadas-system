@@ -23,8 +23,20 @@
 //     the panel — two editable copies of one string is two sources of truth.
 //   • EMPTY MEANS ABSENT. `body()` returning '' drops the row. Most payments have
 //     no note; a feed padded with blanks is a feed nobody reads.
-//   • ALWAYS REACHABLE. `open()` must land on the exact record, not its list.
-//     The whole point of showing the note is being one click from its context.
+//   • ALWAYS REACHABLE — FOR WHOEVER CAN REACH IT. `open()` must land on the
+//     exact record, not its list. The whole point of showing the note is being
+//     one click from its context. When the VIEWER cannot open that record (an
+//     employee and a payment or a statement — manager-only screens), `open()`
+//     returns null and `ref()` names the record by label only: no link, never a
+//     dead one, and no figure. Both receive the viewer for exactly this; the
+//     panel and the hooks just render what they get.
+//
+// Readers go through `refFor` / `openFor` below, never `src.ref` / `src.open`
+// directly: those two add the one rule no entry may forget — an employee is
+// never shown a figure, whatever an entry returns.
+
+import { supabase } from './supabase'
+import type { ViewerRole } from './viewerRole'
 
 /** A navigation intent, shaped like Layout's NavEntry: a page plus the one field
  *  that screen reads to open a specific record. Kept loose on purpose so a new
@@ -38,10 +50,12 @@ export interface NoteOpenIntent {
 export interface DerivedNoteRef {
   /** Human label for the record — "תשלום PAY-0412". */
   label: string
-  /** Optional figure shown beside it, already formatted. */
+  /** Optional figure shown beside it, already formatted. Never shown to an
+   *  employee (`refFor` drops it). */
   figure?: string
-  /** Wording of the link — "פתיחת התשלום". */
-  action: string
+  /** Wording of the link — "פתיחת התשלום". Absent when the viewer gets no link
+   *  (`open` returned null). */
+  action?: string
 }
 
 export type SourceRow = Record<string, unknown>
@@ -81,9 +95,54 @@ export interface NoteSource {
   noteColumn: string
   /** ISO date for ordering, or null when the record carries none. */
   date: (row: SourceRow) => string | null
-  ref:  (row: SourceRow) => DerivedNoteRef
-  open: (row: SourceRow) => NoteOpenIntent
+  /** Both take the viewer. `open` returns null when THIS viewer cannot open the
+   *  record — the footer then names it by label only. */
+  ref:  (row: SourceRow, viewer: ViewerRole) => DerivedNoteRef
+  open: (row: SourceRow, viewer: ViewerRole) => NoteOpenIntent | null
+  /**
+   * Optional second read, for a source whose own row cannot say where its record
+   * lives. Given the rows just read, returns them with whatever `ref`/`open`
+   * need added. A note THREAD (`record_notes`) points at a record by type + id,
+   * and an order's id alone does not say whether it is the supplier's order or a
+   * customer's — two different tabs on the card. Every reader of the registry
+   * runs it, so `open()` can stay synchronous and land on the exact record.
+   */
+  enrich?: (rows: SourceRow[]) => Promise<SourceRow[]>
 }
+
+/** Run a source's `enrich` if it has one. A failed enrichment keeps the rows —
+ *  a note with a vaguer link beats a note that is not shown. */
+export async function enrichRows(src: NoteSource, rows: SourceRow[]): Promise<SourceRow[]> {
+  if (!src.enrich || rows.length === 0) return rows
+  try { return await src.enrich(rows) } catch (e) {
+    console.warn(`[note-sources] "${src.key}" enrich failed:`, e)
+    return rows
+  }
+}
+
+/**
+ * The footer for one collected note, as THIS viewer may see it. An employee never
+ * gets a figure (the owner's rule: amounts stay hidden from employees) and never
+ * gets the wording of a link she was not given.
+ */
+export function refFor(src: NoteSource, row: SourceRow, viewer: ViewerRole): DerivedNoteRef {
+  const ref = src.ref(row, viewer)
+  const linked = src.open(row, viewer) !== null
+  return {
+    label: ref.label,
+    ...(viewer === 'manager' && ref.figure ? { figure: ref.figure } : {}),
+    ...(linked && ref.action ? { action: ref.action } : {}),
+  }
+}
+
+/** Where a collected note links to for THIS viewer — null means label only. */
+export function openFor(src: NoteSource, row: SourceRow, viewer: ViewerRole): NoteOpenIntent | null {
+  return src.open(row, viewer)
+}
+
+/** Records whose screens are the manager's alone. An employee may read and write
+ *  a THREAD on them (owner, 25.11), but is never handed a link into them. */
+const MANAGER_ONLY_RECORDS = new Set(['payment', 'statement'])
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : v == null ? '' : String(v).trim())
 const num = (v: unknown): number | null => {
@@ -99,12 +158,17 @@ function shekels(v: unknown): string | undefined {
   return '₪ ' + Math.round(Math.abs(n)).toLocaleString('he-IL') + (n < 0 ? '-' : '')
 }
 
+/** What a thread's record is called, in the footer and its link. */
+const RECORD_KIND: Record<string, string> = {
+  invoice: 'חשבונית', delivery_note: 'תעודה', payment: 'תשלום', return: 'חזרה', order: 'הזמנה', statement: 'כרטסת',
+}
+
 export const NOTE_SOURCES: NoteSource[] = [
   {
     key:   'card',
     noteColumn: 'notes',
     label: 'כרטיס ספק',
-    style: { bg: '#F3F4F6', fg: '#4B5563' },
+    style: { bg: 'var(--ds-tag-bg)', fg: 'var(--ds-text-2)' },
     // suppliers_v, NOT suppliers. `20260708000000_employee_financial_column_mask`
     // REVOKEs select on the base tables from anon/authenticated and grants only
     // the role-aware views; a client reading `suppliers` gets a permission error.
@@ -126,21 +190,21 @@ export const NOTE_SOURCES: NoteSource[] = [
     key:   'payments',
     noteColumn: 'notes',
     label: 'תשלומים',
-    style: { bg: '#DBEAFE', fg: '#1E40AF' },
+    style: { bg: 'var(--ds-tint-open-2)', fg: 'var(--ds-st-open)' },
     table: 'payments',
     supplierColumn: 'supplier_id',
     columns: 'id, supplier_id, notes, amount, payment_date',
     body: r => str(r.notes),
     date: r => str(r.payment_date) || null,
     ref:  r => ({ label: `תשלום ${str(r.id)}`, figure: shekels(r.amount), action: 'פתיחת התשלום' }),
-    open: r => ({ page: 'payments', paymentOpenId: str(r.id) }),
+    open: (r, viewer) => viewer === 'manager' ? { page: 'payments', paymentOpenId: str(r.id) } : null,
   },
   {
     key:   'returns',
     noteColumn: 'detail',
     label: 'חזרות',
-    style: { bg: '#FDEEEC', fg: '#9B2C2C' },
-    table: 'returns',
+    style: { bg: 'var(--ds-cat-rose-bg)', fg: 'var(--ds-st-error)' },
+    table: 'returns_v',   // the masked view — base-table SELECT is revoked (20261201010000)
     supplierColumn: 'supplier_id',
     columns: 'id, supplier_id, reason, detail, amount, date',
     // `detail` is the note; `reason` is closer to a category and is filled on
@@ -159,7 +223,7 @@ export const NOTE_SOURCES: NoteSource[] = [
     key:   'invoices',
     noteColumn: 'notes',
     label: 'חשבוניות',
-    style: { bg: '#E0E7FF', fg: '#3730A3' },
+    style: { bg: 'var(--ds-cat-indigo-bg)', fg: 'var(--ds-cat-indigo)' },
     // invoices_v for the same reason as suppliers_v above.
     table: 'invoices_v',
     supplierColumn: 'supplier_id',
@@ -177,7 +241,7 @@ export const NOTE_SOURCES: NoteSource[] = [
     key:   'statements',
     noteColumn: 'resolution_notes',
     label: 'כרטסות',
-    style: { bg: '#FEF3C7', fg: '#92400E' },
+    style: { bg: 'var(--ds-tint-wait-2)', fg: 'var(--ds-st-wait)' },
     table: 'vendor_statements',
     supplierColumn: 'supplier_id',
     columns: 'id, supplier_id, resolution_notes, diff, month, resolved_at, uploaded_at',
@@ -190,13 +254,13 @@ export const NOTE_SOURCES: NoteSource[] = [
       figure: num(r.diff) ? `פער ${shekels(r.diff)}` : undefined,
       action: 'פתיחת הכרטסת',
     }),
-    open: r => ({ page: 'reconciliation', statementViewId: str(r.id) }),
+    open: (r, viewer) => viewer === 'manager' ? { page: 'reconciliation', statementViewId: str(r.id) } : null,
   },
   {
     key:   'deliveries',
     noteColumn: 'notes',
     label: 'סחורה',
-    style: { bg: '#DCFCE7', fg: '#166534' },
+    style: { bg: 'var(--ds-tint-done-2)', fg: 'var(--ds-st-done)' },
     // delivery_notes_v, NOT delivery_notes — the base table's SELECT is revoked
     // from anon/authenticated, and a source pointed at it fails SILENTLY.
     table: 'delivery_notes_v',
@@ -208,7 +272,63 @@ export const NOTE_SOURCES: NoteSource[] = [
       label:  `סחורה ${str(r.note_number) || str(r.id)}`,
       action: 'פתיחת הסחורה',
     }),
-    open: r => ({ page: 'deliveries', deliverySelectedId: str(r.id) }),
+    open: r => ({ page: 'delivery-notes', deliverySelectedId: str(r.id) }),
+  },
+  {
+    // A note THREAD on one record (05.11 §6) — the employee's line on an order,
+    // the owner's answer under it. Each row is one person's words, so each is its
+    // own entry here, carrying who wrote it.
+    key:   'thread',
+    noteColumn: 'body',
+    label: 'שרשור',
+    style: { bg: 'var(--ds-cat-violet-bg)', fg: 'var(--ds-cat-violet)' },
+    table: 'record_notes',
+    supplierColumn: 'supplier_id',
+    columns: 'id, supplier_id, record_type, record_id, body, author_name, author_email, created_at',
+    body: r => str(r.body),
+    date: r => str(r.created_at) || null,
+    // A thread under a payment or a statement is open to an employee too (owner,
+    // 25.11) — the words are hers to read and answer. The record is not: she is
+    // shown "תשלום PAY-0412 · נועה כהן", with no link (her app has no payments screen) and
+    // no figure (no thread footer carries one, and `refFor` would drop it).
+    ref:  (r, viewer) => {
+      const who = str(r.author_name) || str(r.author_email)
+      const kind = RECORD_KIND[str(r.record_type)] ?? 'רשומה'
+      // A payment or statement is named by its id — as the payments and
+      // statements sources above name it ("תשלום PAY-0412"). It is the one
+      // name an employee can be given: she cannot read those tables, so nothing
+      // richer could be looked up for her, and an id carries no figure.
+      const num = str(r._number) || (MANAGER_ONLY_RECORDS.has(str(r.record_type)) ? str(r.record_id) : '')
+      const label = `${kind}${num ? ` ${num}` : ''}${who ? ` · ${who}` : ''}`
+      if (viewer !== 'manager' && MANAGER_ONLY_RECORDS.has(str(r.record_type))) return { label }
+      return { label, action: `פתיחת ה${kind}` }
+    },
+    open: (r, viewer) => {
+      const id = str(r.record_id)
+      if (viewer !== 'manager' && MANAGER_ONLY_RECORDS.has(str(r.record_type))) return null
+      switch (str(r.record_type)) {
+        case 'invoice':       return { page: 'invoices', invoiceSelectedId: id }
+        case 'delivery_note': return { page: 'delivery-notes', deliverySelectedId: id }
+        case 'payment':       return { page: 'payments', paymentOpenId: id }
+        case 'return':        return { page: 'returns', returnsEditId: id }
+        case 'statement':     return { page: 'reconciliation', statementViewId: id }
+        // An order lives on the supplier card — the supplier's orders or the
+        // customers' tab, which `enrich` below has read off the order itself.
+        default: return {
+          page: 'suppliers', supplierViewId: str(r.supplier_id),
+          supplierTab: r._customer ? 'customerOrders' : 'supplierOrders',
+          supplierOpenKey: `ord:${id}`,
+        }
+      }
+    },
+    enrich: async rows => {
+      const orderIds = [...new Set(rows.filter(r => str(r.record_type) === 'order').map(r => str(r.record_id)))]
+      if (orderIds.length === 0) return rows
+      const { data, error } = await supabase.from('orders').select('id, customer_name').in('id', orderIds)
+      if (error) throw error
+      const customer = new Map(((data ?? []) as SourceRow[]).map(o => [str(o.id), !!str(o.customer_name)]))
+      return rows.map(r => str(r.record_type) === 'order' ? { ...r, _customer: customer.get(str(r.record_id)) ?? false } : r)
+    },
   },
 ]
 

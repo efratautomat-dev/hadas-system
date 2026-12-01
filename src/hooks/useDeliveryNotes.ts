@@ -1,5 +1,8 @@
 import { useState, useEffect, useCallback } from 'react'
+import { reportRead } from '../lib/readHealth'
 import { supabase } from '../lib/supabase'
+import { DEMO_MODE } from '../lib/demo'
+import { readAll } from '../lib/readAll'
 import { api } from '../lib/api'
 import { mockDeliveryNotes, type DeliveryNote, type InvoiceCandidate, type PipelineStage } from '../data/mockData'
 import { isoToDisplay } from '../lib/dates'
@@ -14,9 +17,26 @@ export function useDeliveryNotes() {
 
   const load = useCallback(async () => {
     try {
-      const { data: rows, error: err } = await supabase.from('delivery_notes_v').select('*')
-      if (!err && rows && rows.length > 0) {
-        setData(rows.map(r => ({
+      // Every row (readAll): a plain select stops at 1000 without a word.
+      const { data: rows, error: err } = await readAll(() => supabase.from('delivery_notes_v').select('*').order('id'))
+      // An empty table is a real answer, and a failed read is an ERROR — neither
+      // is a reason to show sample data. Until 29.11.2026 this branch put the
+      // FICTITIOUS demo rows on the production screen whenever the read came
+      // back empty or failed. Sample data exists only in demo mode now; outside
+      // it, a failure keeps what was last loaded and says so (`error`).
+      if (!err && rows) {
+        reportRead('delivery_notes', null)
+        setData(rows.map(r => {
+          // The door the row came through — ONE derivation, which `source` below
+          // is read off. They were derived separately and disagreed on exactly
+          // the case the comment on `source` describes: an older camera row with
+          // no `intake_source` and a `capture-…` message id was `photo` here and
+          // "arrived by email" there.
+          const intakeSource = r.intake_source
+            ?? (String(r.gmail_message_id ?? '').startsWith('capture-')
+              ? 'photo'
+              : r.gmail_message_id ? 'email' : 'manual')
+          return {
           ...r,
           supplierId:      r.supplier_id ?? '',
           supplierName:    r.supplier_name ?? '',
@@ -39,15 +59,13 @@ export function useDeliveryNotes() {
           isDuplicate:     r.is_duplicate ?? false,
           duplicateOf:     r.duplicate_of ?? null,
           amount:          Number(r.amount ?? 0),
-          status:          r.status       ?? 'pending',
           driveFileLink:   r.drive_file_link ?? '',
           // Two-view split: what the SUPPLIER sent vs what was recorded here. Read
           // off the door the row came through, and only guessed from the message
           // id when no door was recorded — the camera path issues itself a
           // `capture-…` id, so guessing filed every photographed delivery under
           // "arrived by email".
-          source:          (r.intake_source ?? (r.gmail_message_id ? 'email' : 'manual')) === 'email'
-            ? 'email' : 'manual',
+          source:          intakeSource === 'email' ? 'email' : 'manual',
           lineItems:       r.line_items ?? '',
           noteNumber:      r.note_number ?? '',
           employeeId:      r.employee_id ?? '',
@@ -55,24 +73,22 @@ export function useDeliveryNotes() {
           // DB column carries — so a row written before the migration still reads as a
           // delivery waiting for its invoice rather than as an undefined state.
           stage:           (r.stage as PipelineStage) ?? 'awaiting_invoice',
-          intakeSource:    r.intake_source
-            ?? (String(r.gmail_message_id ?? '').startsWith('capture-')
-              ? 'photo'
-              : r.gmail_message_id ? 'email' : 'manual'),
+          intakeSource,
           // notes field doesn't exist in DB; omit it
-        })) as DeliveryNote[])
+          }
+        }) as DeliveryNote[])
         setError(null)
       } else {
-        console.warn(
-          '[useDeliveryNotes] falling back to mockDeliveryNotes — supabase returned no rows or an error:',
-          err ?? '(no rows)',
-        )
-        setData(mockDeliveryNotes)
-        if (err) setError(err.message)
+        console.warn('[useDeliveryNotes] read failed:', err)
+        reportRead('delivery_notes', err?.message ?? 'read failed')
+        if (DEMO_MODE) setData(mockDeliveryNotes)
+        else setError(`לא ניתן לטעון את הנתונים — ${err?.message ?? 'שגיאה לא ידועה'}`)
       }
     } catch (e) {
-      console.warn('[useDeliveryNotes] falling back to mockDeliveryNotes — exception thrown:', e)
-      setData(mockDeliveryNotes)
+      console.warn('[useDeliveryNotes] read threw:', e)
+      reportRead('delivery_notes', e instanceof Error ? e.message : String(e))
+      if (DEMO_MODE) setData(mockDeliveryNotes)
+      else setError(`לא ניתן לטעון את הנתונים — ${e instanceof Error ? e.message : String(e)}`)
     } finally {
       setLoading(false)
     }
@@ -259,8 +275,8 @@ export function useDeliveryNotes() {
     }
   }
 
-  // A receipt instead of an invoice. Named payments only — see ReceiptSettle for
-  // why guessing which payment a receipt covers is not on offer.
+  // A receipt instead of an invoice (its button left the page 28.11; the call stays). Named payments only —
+  // guessing which payment a receipt covers is not on offer.
   const settleByReceipt = async (id: string, paymentIds: string[]) => {
     try {
       await api.post(`/delivery-notes/${id}/receipt`, { paymentIds })

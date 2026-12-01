@@ -47,10 +47,10 @@ Unknown types fall back to a **neutral gray badge showing the raw type string** 
 | `supplier_details_review` | ספק – לבדיקת פרטים | orange | open the supplier to review AI-suggested detail changes |
 | `return_amount_mismatch` | פער בהחזר | red/urgent | open the return to reconcile the amount against the arrived credit note |
 
-> `statement_mismatch` (אי-התאמת כרטסת, red) is **now raised for real** by statement
-> reconciliation on ingest (PRD §7), not only by mock data. It routes to the SPECIFIC
-> statement via `payload.statementId`, and as of 2026-08-02 carries an `urgent` bucket so it
-> appears in the type filter.
+> `statement_mismatch` (אי-התאמת כרטסת) was **removed on 28.11.2026**: the owner checks
+> statements by hand, so ingest and `hadas-api` no longer compare a statement against the
+> ledger or raise this alert, and the type is gone from the alert maps, tiers and settings.
+> The draft migration `20261128030000_statement_manual_check_only.sql` resolves open ones.
 
 ---
 
@@ -150,11 +150,15 @@ labels are not relevant** to the rebuild:
 
 These apply to all alert types (also in `06-RULES.md`):
 
-- **Opened → read.** Opening an alert marks it `read` (`in_progress`).
+- **Three states, no others (owner, 28.11.2026):** `חדש` (stored `new`/`unread`) · `נקראה`
+  (stored `read`) · `טופל` (stored `resolved`). The bell counts `חדש` only.
+- **Opened → read.** Opening an alert (clicking the card, or its "פתח מייל מקורי" button) marks
+  it `read` = `נקראה`. There is no "סמן כנקרא" button.
 - **Deleted duplicate → resolve both.** Deleting a duplicate resolves the duplicate alert **and**
   the originating alert.
-- **Resolved → hidden.** Resolved (`done`) alerts drop out of the main alert view (still
-  auditable, just not in the active queue).
+- **Resolved → hidden.** `טופל` is set by hand ("סמן כטופל") and the alert disappears from the
+  alerts screen, its counters, the bell and the dashboard feed — `useAlerts` drops it at the
+  source. There is no `טופל` filter; the row stays in the table for audit.
 - **Idempotency.** Alerts dedup by `(type, gmailMessageId)`; optional `dedupKeys` (e.g.
   `["supplierId"]`) allow several invoices in one email to each raise their own alert.
 

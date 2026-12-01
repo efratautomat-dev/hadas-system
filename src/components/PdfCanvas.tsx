@@ -104,9 +104,9 @@ export default function PdfCanvas({ url, onFail }: Props) {
   }, [url, onFail])
 
   return (
-    <div style={{ width: '100%', height: '100%', overflow: 'auto', background: '#F3F4F6' }}>
+    <div style={{ width: '100%', height: '100%', overflow: 'auto', background: 'var(--ds-tag-bg)' }}>
       {status === 'loading' && (
-        <p style={{ textAlign: 'center', color: '#6B7280', fontSize: '13px', padding: '24px' }}>
+        <p style={{ textAlign: 'center', color: 'var(--ds-text-2)', fontSize: '13px', padding: '24px' }}>
           טוען את המסמך…
         </p>
       )}

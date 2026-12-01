@@ -11,8 +11,13 @@ import type { Alert } from '../data/mockData'
 import { brand } from '../brand.config'
 import { tierAllows } from '../lib/tiers'
 import { STATUS } from '../theme/status'
-import { deriveInvoiceStatus, STATUS_WAITING } from '../lib/invoiceStatus'
 import { newestFirst } from '../lib/recency'
+import { useMemo } from 'react'
+import { useMatchingStart } from '../hooks/useMatchingStart'
+import { useDeliveryLinks } from '../hooks/useDeliveryLinks'
+import { useStatementChecks } from '../hooks/useStatementChecks'
+import { isOpenDelivery, statementState, RETURN_AWAITING_STATUS } from '../lib/matching'
+import { invoiceAsRow, paymentAsRow, deliveryAsRow, deliveryLinksAsDn } from '../lib/supplierTimeline'
 
 const ALERT_STATUS: Record<string, { bg: string; color: string; label: string }> = {
   new:      { bg: STATUS.blue.bg, color: STATUS.blue.fg, label: 'חדש'  },   // fixed: new = blue
@@ -30,7 +35,7 @@ const statusStyle: Record<string, { bg: string; color: string }> = {
   'בטיפול': { bg: STATUS.orange.bg, color: STATUS.orange.fg },
   'שגיאה':  { bg: STATUS.red.bg,    color: STATUS.red.fg },
   'נתקבל':  { bg: STATUS.green.bg,  color: STATUS.green.fg },
-  'בדרך':   { bg: '#EDE9FE', color: '#5B21B6' },
+  'בדרך':   { bg: 'var(--ds-cat-violet-bg)', color: 'var(--ds-cat-violet)' },
 }
 
 function formatILS(n: number | null | undefined) {
@@ -57,9 +62,9 @@ interface StatCardProps {
 }
 
 // Soft shadow shared with the supplier cards / unified tables.
-const CARD_SHADOW = '0 1px 2px rgba(16,17,21,.04), 0 4px 16px rgba(16,17,21,.05)'
+const CARD_SHADOW = 'var(--ds-shadow)'
 
-const CARD_SHADOW_LIFT = '0 2px 6px rgba(16,17,21,.06), 0 12px 28px rgba(16,17,21,.10)'
+const CARD_SHADOW_LIFT = '0 2px 6px rgba(20,22,30,.06), 0 12px 28px rgba(20,22,30,.10)'
 
 function StatCard({ title, value, sub, icon, iconBg, iconColor, subColor, loading, onClick }: StatCardProps) {
   const clickable = !!onClick
@@ -70,9 +75,9 @@ function StatCard({ title, value, sub, icon, iconBg, iconColor, subColor, loadin
       tabIndex={clickable ? 0 : undefined}
       onKeyDown={clickable ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick?.() } } : undefined}
       className={`bg-white flex flex-col gap-4 transition-all ${clickable ? 'active:scale-[0.99]' : ''}`}
-      style={{ border: '1px solid #EEEEF2', borderRadius: '16px', boxShadow: CARD_SHADOW, padding: '20px', cursor: clickable ? 'pointer' : 'default' }}
-      onMouseEnter={clickable ? (e) => { const el = e.currentTarget as HTMLElement; el.style.boxShadow = CARD_SHADOW_LIFT; el.style.borderColor = '#E4E5EA' } : undefined}
-      onMouseLeave={clickable ? (e) => { const el = e.currentTarget as HTMLElement; el.style.boxShadow = CARD_SHADOW; el.style.borderColor = '#EEEEF2' } : undefined}
+      style={{ border: '1px solid var(--ds-border)', borderRadius: '16px', boxShadow: CARD_SHADOW, padding: '20px', cursor: clickable ? 'pointer' : 'default' }}
+      onMouseEnter={clickable ? (e) => { const el = e.currentTarget as HTMLElement; el.style.boxShadow = CARD_SHADOW_LIFT; el.style.borderColor = 'var(--ds-btn2-border)' } : undefined}
+      onMouseLeave={clickable ? (e) => { const el = e.currentTarget as HTMLElement; el.style.boxShadow = CARD_SHADOW; el.style.borderColor = 'var(--ds-border)' } : undefined}
     >
       <div className="flex items-start justify-between">
         <div
@@ -83,10 +88,10 @@ function StatCard({ title, value, sub, icon, iconBg, iconColor, subColor, loadin
             ? <div className="animate-spin rounded-full h-5 w-5 border-b-2" style={{ borderColor: iconColor }} />
             : icon}
         </div>
-        <p className="text-right" style={{ fontSize: '13px', fontWeight: 500, color: '#6B7280' }}>{title}</p>
+        <p className="text-right" style={{ fontSize: '13px', fontWeight: 500, color: 'var(--ds-text-2)' }}>{title}</p>
       </div>
       <div className="text-right">
-        <p style={{ fontSize: '30px', fontWeight: 700, color: '#12131A', letterSpacing: '-0.02em', lineHeight: 1.1 }}>{value}</p>
+        <p style={{ fontSize: '30px', fontWeight: 700, color: 'var(--ds-text)', letterSpacing: '-0.02em', lineHeight: 1.1 }}>{value}</p>
         <p style={{ fontSize: '12px', fontWeight: 500, marginTop: '4px', color: subColor }}>{sub}</p>
       </div>
     </div>
@@ -148,23 +153,53 @@ export default function Dashboard({
   const { data: payments, loading: payLoading }             = usePayments()
   const { data: suppliers, loading: supLoading }            = useSuppliers()
   const { data: returns, loading: retLoading }              = useReturns()
-  const { data: statements, loading: stmtLoading }          = useStatements()
+  const { loading: stmtLoading }                            = useStatements()
+  // The three counters below read statuses the 25–28.11 cleanup removed
+  // (vendor_statements.mismatch, delivery_notes.status 'pending', returns 'בטיפול').
+  // Read as before they would have shown 0 for ever after the migrations — a
+  // tile that quietly says "nothing to do". Each now asks the SAME rule as the new
+  // home screen's tile of the same meaning.
+  const { startDate } = useMatchingStart()
+  const { data: deliveryLinks } = useDeliveryLinks()
+  const { checks } = useStatementChecks()
 
   const dupInvoiceCount   = invoices.filter(i => i.duplicateFlag === 'כפילות אפשרית').length
-  const mismatchCount     = statements.filter(s => s.status === 'mismatch').length
-  const pendingDeliveryCount = deliveryNotes.filter(d => d.status === 'pending').length
+  // "כרטסות עם תנועות חדשות" — the check is hers, by hand (owner 28.11); a supplier
+  // whose ledger moved since her last check is the one to look at again.
+  const mismatchCount = useMemo(() => {
+    const invRows = invoices.map(invoiceAsRow)
+    const payRows = payments.map(paymentAsRow)
+    return [...new Set(checks.map(c => c.supplier_id))]
+      .filter(id => statementState(id, checks, invRows, payRows).kind === 'stale').length
+  }, [checks, invoices, payments])
+  // "תעודות פתוחות" — no invoice yet.
+  const pendingDeliveryCount = useMemo(() => {
+    const dnLinks = deliveryLinksAsDn(deliveryLinks)
+    return deliveryNotes.filter(n => isOpenDelivery(deliveryAsRow(n), dnLinks, startDate)).length
+  }, [deliveryNotes, deliveryLinks, startDate])
 
   const activeSuppliers   = suppliers.filter(s => s.status === 'פעיל').length
   // Use the SAME derived status the Invoices screen shows (transferred → review →
   // waiting), not the stored `status` column, so the two screens can't disagree.
-  const pendingInvoices   = invoices.filter(i => deriveInvoiceStatus(i, alerts) === STATUS_WAITING).length
+  // "ממתינות" = no open alert points at the invoice. (lib/invoiceStatus left with
+  // the 28.11 status cleanup — "הועבר לרו״ח" is gone, so "waiting" is exactly
+  // "not under review".) Same ids the alerts carry: invoice, existing/duplicate
+  // twin, relatedId, or the Gmail message.
+  const underReview = (i: (typeof invoices)[number]) => alerts.some(a => {
+    if (a.status === 'resolved') return false
+    const p = (a.payload ?? {}) as Record<string, unknown>
+    if (i.id && [p.invoiceId, p.existingInvoiceId, p.duplicateInvoiceId, a.relatedId].includes(i.id)) return true
+    const gm = p.gmailMessageId as string | undefined
+    return !!gm && !!i.gmailMessageId && gm === i.gmailMessageId
+  })
+  const pendingInvoices   = invoices.filter(i => !underReview(i)).length
   // Current calendar month only (by payment_date), matching the card's "החודש" label.
   const now               = new Date()
   const thisMonth         = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
   const monthlyPayments   = payments
     .filter(p => p.status === 'paid' && (p.date ?? '').slice(0, 7) === thisMonth)
     .reduce((s, p) => s + (Number(p.amount) || 0), 0)
-  const openReturns       = returns.filter(r => r.status === 'בטיפול').length
+  const openReturns       = returns.filter(r => r.status === RETURN_AWAITING_STATUS).length
 
   // Match the Alerts page: exclude resolved alerts from the dashboard's recent
   // list and its card gate. (The "new" badge below stays as-is — already correct.)
@@ -183,7 +218,7 @@ export default function Dashboard({
           Opens the same CaptureDocument screen the sidebar links to. */}
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold" style={{ color: '#1A1A2E' }}>{getGreeting()}</h1>
+          <h1 className="text-2xl font-semibold" style={{ color: 'var(--ds-text)' }}>{getGreeting()}</h1>
           <p className="text-gray-500 text-sm mt-0.5">
             סקירה כללית של פעילות הספקים · {new Date().toLocaleDateString('he-IL', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
           </p>
@@ -191,7 +226,7 @@ export default function Dashboard({
         <button
           onClick={() => onPageChange?.('capture')}
           className="flex items-center gap-2 rounded-2xl font-bold text-white transition-all flex-shrink-0"
-          style={{ minHeight: '52px', padding: '0 28px', background: 'var(--brand-primary)', fontSize: '16px', boxShadow: '0 4px 14px rgba(169,29,58,0.30)' }}
+          style={{ minHeight: '52px', padding: '0 28px', background: 'var(--brand-primary)', fontSize: '16px', boxShadow: '0 4px 14px rgba(139,26,54,0.30)' }}
           onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--brand-primary-dark)')}
           onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--brand-primary)')}
         >
@@ -204,7 +239,7 @@ export default function Dashboard({
       {!invLoading && dupInvoiceCount > 0 && (
         <div
           className="rounded-2xl border cursor-pointer transition-all"
-          style={{ borderColor: '#FCE9A8', background: '#FEFCEF', boxShadow: CARD_SHADOW, position: 'relative', overflow: 'hidden', direction: 'rtl' }}
+          style={{ borderColor: 'var(--ds-tint-wait-line)', background: 'var(--ds-tint-wait)', boxShadow: CARD_SHADOW, position: 'relative', overflow: 'hidden', direction: 'rtl' }}
           onClick={() => onPageChange?.('invoices-duplicates')}
           onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.boxShadow = CARD_SHADOW_LIFT)}
           onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.boxShadow = CARD_SHADOW)}
@@ -217,7 +252,7 @@ export default function Dashboard({
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <p className="font-bold text-sm" style={{ color: '#92400E' }}>
+                <p className="font-bold text-sm" style={{ color: 'var(--ds-st-wait)' }}>
                   נמצאו {dupInvoiceCount} חשבוניות עם מספר כפול אפשרי
                 </p>
                 <p className="text-xs text-gray-500 mt-0.5">יש לבדוק ולאשר לפני סגירת חודש</p>
@@ -240,7 +275,7 @@ export default function Dashboard({
       {tierAllows('reconciliation') && !stmtLoading && mismatchCount > 0 && (
         <div
           className="rounded-2xl border cursor-pointer transition-all"
-          style={{ borderColor: '#F3D3D3', background: '#FEF7F7', boxShadow: CARD_SHADOW, position: 'relative', overflow: 'hidden', direction: 'rtl' }}
+          style={{ borderColor: 'var(--ds-tint-error-line)', background: 'var(--ds-tint-error)', boxShadow: CARD_SHADOW, position: 'relative', overflow: 'hidden', direction: 'rtl' }}
           onClick={() => onPageChange?.('reconciliation')}
           onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.boxShadow = CARD_SHADOW_LIFT)}
           onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.boxShadow = CARD_SHADOW)}
@@ -253,10 +288,10 @@ export default function Dashboard({
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <p className="font-bold text-sm" style={{ color: '#B42318' }}>
-                  {mismatchCount} אי-התאמות בכרטסות ספקים
+                <p className="font-bold text-sm" style={{ color: 'var(--ds-st-error)' }}>
+                  {mismatchCount === 1 ? 'כרטסת אחת עם תנועות חדשות' : `${mismatchCount} כרטסות עם תנועות חדשות`}
                 </p>
-                <p className="text-xs text-gray-500 mt-0.5">יש לבדוק ולפתור לפני סגירת חודש</p>
+                <p className="text-xs text-gray-500 mt-0.5">היו תנועות מאז הבדיקה האחרונה שלך — כדאי לבדוק שוב</p>
               </div>
             </div>
             {/* CTA — LEFT (RTL end) */}
@@ -294,12 +329,12 @@ export default function Dashboard({
 
       {/* Recent Alerts card */}
       {open.length > 0 && (
-        <div className="bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: '#EEEEF2' }}>
+        <div className="bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: 'var(--ds-border)' }}>
           {/* Header — title + bell icon on the RIGHT (first in RTL),
               "לכל ההתראות ←" link on the LEFT (last in RTL) */}
           <div
             className="px-6 py-4 flex items-center justify-between border-b"
-            style={{ borderColor: '#EEEEF2', direction: 'rtl' }}
+            style={{ borderColor: 'var(--ds-border)', direction: 'rtl' }}
           >
             <div className="flex items-center gap-2">
               <Bell className="w-4 h-4 text-gray-400" />
@@ -326,7 +361,7 @@ export default function Dashboard({
               לכל ההתראות ←
             </button>
           </div>
-          <div className="divide-y" style={{ borderColor: '#F3F4F6' }}>
+          <div className="divide-y" style={{ borderColor: 'var(--ds-tag-bg)' }}>
             {open.slice(0, 5).map((alert) => {
               // Fallbacks guard against alert rows whose type/status are not
               // among the known keys (e.g. data from a newer backend) — an
@@ -347,7 +382,7 @@ export default function Dashboard({
                     cursor: 'pointer',
                     transition: 'background 0.12s',
                   }}
-                  onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#F8F9FA')}
+                  onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-th-bg)')}
                   onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'transparent')}
                   onClick={() => handleAlertClick(alert)}
                 >
@@ -408,9 +443,9 @@ export default function Dashboard({
       {/* Lists grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Recent Invoices - 2/3 width */}
-        <div className="lg:col-span-2 bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: '#EEEEF2' }}>
+        <div className="lg:col-span-2 bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: 'var(--ds-border)' }}>
           {/* Header: title (with icon) pinned right, "הצג הכל" on the left */}
-          <div className="px-6 py-4 flex items-center justify-between border-b" style={{ borderColor: '#EEEEF2', direction: 'rtl' }}>
+          <div className="px-6 py-4 flex items-center justify-between border-b" style={{ borderColor: 'var(--ds-border)', direction: 'rtl' }}>
             <div className="flex items-center gap-2">
               <FileText className="w-4 h-4 text-gray-400" />
               <h2 className="font-semibold text-gray-800 text-base">חשבוניות אחרונות</h2>
@@ -431,13 +466,13 @@ export default function Dashboard({
                 .sort(newestFirst)
                 .slice(0, 10)
                 .map((inv) => {
-                const st = statusStyle[inv.status] ?? { bg: '#F3F4F6', color: '#6B7280' }
+                const st = statusStyle[inv.status] ?? { bg: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)' }
                 return (
                   <div
                     key={inv.id}
                     className="px-6 py-4 flex items-center justify-between gap-3 cursor-pointer transition-colors"
                     style={{ direction: 'rtl' }}
-                    onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#FDF5F6')}
+                    onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-active-bg)')}
                     onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'transparent')}
                     onClick={() => onOpenInvoice ? onOpenInvoice(inv.id) : onPageChange?.('invoices')}
                   >
@@ -465,8 +500,8 @@ export default function Dashboard({
           {/* Upcoming Payments. Whole panels, not just tiles: a basic-tier
               viewer has no payments or deliveries screen to open from them. */}
           {tierAllows('payments') && (
-          <div className="bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: '#EEEEF2' }}>
-            <div className="px-5 py-4 border-b flex items-center justify-between" style={{ borderColor: '#EEEEF2', direction: 'rtl' }}>
+          <div className="bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: 'var(--ds-border)' }}>
+            <div className="px-5 py-4 border-b flex items-center justify-between" style={{ borderColor: 'var(--ds-border)', direction: 'rtl' }}>
               <div className="flex items-center gap-2">
                 <TrendingUp className="w-4 h-4 text-gray-400" />
                 <h2 className="font-semibold text-gray-800 text-sm">תשלומים קרובים</h2>
@@ -485,9 +520,11 @@ export default function Dashboard({
               <div className="divide-y">
                 {payments
                   .filter(p => {
-                    // Pending payments whose value date is within [today, today+30d]
-                    // at day granularity. Hides past, >30d-ahead, and null value dates.
-                    if (p.status !== 'pending' || !p.valueDate) return false
+                    // Payments whose value date is within [today, today+30d], at day
+                    // granularity. Not by `status` any more (second review, 01.12):
+                    // 20261128000000 made every live payment 'paid', so a 'pending'
+                    // filter left this panel empty for ever. Cancelled ones stay out.
+                    if (p.status === 'cancelled' || !p.valueDate) return false
                     const today = new Date(); today.setHours(0, 0, 0, 0)
                     const vd = new Date(p.valueDate); vd.setHours(0, 0, 0, 0)
                     const days = Math.round((vd.getTime() - today.getTime()) / 86_400_000)
@@ -506,7 +543,7 @@ export default function Dashboard({
                     className="px-5 py-3.5 cursor-pointer transition-colors"
                     style={{ direction: 'rtl' }}
                     onClick={() => onPageChange?.('payments')}
-                    onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#FDF5F6')}
+                    onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-active-bg)')}
                     onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'transparent')}
                   >
                     {/* Top row: amount on the right (RTL — first in document
@@ -531,8 +568,8 @@ export default function Dashboard({
 
           {/* Recent Deliveries */}
           {tierAllows('deliveries') && (
-          <div className="bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: '#EEEEF2' }}>
-            <div className="px-5 py-4 border-b" style={{ borderColor: '#EEEEF2', direction: 'rtl' }}>
+          <div className="bg-white rounded-2xl shadow-sm border overflow-hidden" style={{ borderColor: 'var(--ds-border)' }}>
+            <div className="px-5 py-4 border-b" style={{ borderColor: 'var(--ds-border)', direction: 'rtl' }}>
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 flex-shrink-0">
                   <Package className="w-4 h-4 text-gray-400" />
@@ -543,9 +580,9 @@ export default function Dashboard({
                     <button
                       onClick={() => onPageChange?.('deliveries')}
                       className="flex items-center gap-1.5 rounded-lg font-semibold transition-all"
-                      style={{ fontSize: '12px', padding: '4px 10px', background: '#FEF9C3', color: '#A16207' }}
-                      onMouseEnter={e => ((e.currentTarget as HTMLElement).style.background = '#FDE68A')}
-                      onMouseLeave={e => ((e.currentTarget as HTMLElement).style.background = '#FEF9C3')}
+                      style={{ fontSize: '12px', padding: '4px 10px', background: 'var(--ds-tint-wait-2)', color: 'var(--ds-st-wait)' }}
+                      onMouseEnter={e => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-tint-wait-line)')}
+                      onMouseLeave={e => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-tint-wait-2)')}
                     >
                       <AlertTriangle className="w-3 h-3" />
                       {pendingDeliveryCount} ←
@@ -571,15 +608,20 @@ export default function Dashboard({
                   .sort(newestFirst)
                   .slice(0, 5)
                   .map((dn) => {
-                  const st = statusStyle[dn.status === 'pending' ? 'ממתין' : 'הושלם'] ?? { bg: '#F3F4F6', color: '#6B7280' }
-                  const label = dn.status === 'pending' ? 'ממתינה' : 'בארכיון'
+                  // By STAGE (second review, 01.12): `status` is no longer mapped, so
+                  // every note read "בארכיון". The stage is what the delivery
+                  // screens show.
+                  const stage = dn.stage ?? 'awaiting_invoice'
+                  const open = stage !== 'in_ledger'
+                  const st = statusStyle[open ? 'ממתין' : 'הושלם'] ?? { bg: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)' }
+                  const label = stage === 'awaiting_goods' ? 'ממתינה לסחורה' : stage === 'awaiting_invoice' ? 'ממתינה לחשבונית' : 'בכרטסת'
                   return (
                     <div
                       key={dn.id}
                       className="px-5 py-3.5 cursor-pointer transition-colors"
                       style={{ direction: 'rtl' }}
                       onClick={() => onPageChange?.('deliveries')}
-                      onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#FDF5F6')}
+                      onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-active-bg)')}
                       onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'transparent')}
                     >
                       <div className="flex items-center justify-between gap-2 mb-1">

@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
+import { reportRead } from '../lib/readHealth'
+import { readAll } from '../lib/readAll'
 import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
 import { isoToDisplay } from '../lib/dates'
@@ -15,7 +17,7 @@ export type { CustomerStatus }
 // invoice, never from here, and nothing in this hook may ever reach the ledger.
 // It exists to catch goods early and to answer a waiting customer.
 
-export type OrderStatus = 'order_waiting' | 'order_arrived' | 'order_partial'
+export type OrderStatus = 'order_waiting' | 'order_arrived'
 
 
 /** A delivery already waiting for an invoice, offered instead of opening a new row. */
@@ -28,7 +30,15 @@ export interface ArrivalCandidate {
    *  order opened are answered differently, and the question is unanswerable
    *  without knowing which one you are looking at. */
   intake_source?: string | null
+  /** `awaiting_goods` = the row an ORDER opened and goods have not reached yet. */
+  stage?: string | null
+  /** When the row is an order's own: what was ordered (text only — never a figure). */
+  order_description?: string | null
 }
+
+/** Is this candidate an order still waiting for goods, rather than a supplier's note? */
+export const isOrderCandidate = (c: ArrivalCandidate) =>
+  c.intake_source === 'order' || c.stage === 'awaiting_goods'
 
 export interface Order {
   id: string
@@ -41,8 +51,6 @@ export interface Order {
   date: string
   status: OrderStatus
   arrivedAt: string | null
-  /** §7.j — what arrived differs from what was ordered. DOCUMENTATION ONLY. */
-  arrivedDiffers: boolean
   /** Set once "הגיע" opened or linked a delivery row; that row is in the pipeline. */
   deliveryNoteId: string | null
   customerName: string | null
@@ -60,7 +68,37 @@ export interface Order {
    */
   cancelledAt: string | null
   cancelReason: string | null
+  /** The order this customer order rides on. Demo only so far — no live column. */
+  carriedBy?: string | null
+  /** When the row was written (ISO). Orders the demo seed predates carry none. */
+  createdAt?: string | null
 }
+
+/**
+ * A customer order still waiting for its customer — not delivered to her, not
+ * crossed out. The owner (03.11): a supplier with any of these is flagged in the
+ * employee's supplier list and on the supplier's page. By supplier only — no
+ * attempt to tie it to a particular supplier order.
+ */
+export const isWaitingCustomerOrder = (o: Order) =>
+  !!o.customerName && !o.cancelledAt && o.customerStatus !== 'customer_delivered'
+
+/** Supplier orders still on their way — the employee's "upcoming" list and its count. */
+export const upcomingOrders = (orders: Order[]) => orders.filter(isOnTheWay)
+
+/** Goods for this row are here. (No partial arrival — owner, 28.11: an order
+ *  arrived or it did not; what was missing is written on the order's note.) */
+export const hasArrived = (o: Order) => o.status === 'order_arrived'
+
+/**
+ * Still coming from the supplier — the ONE rule behind "בדרך", the employee's
+ * upcoming list and the orders screen (05.11). Not here: a customer's request
+ * nobody has ordered from the supplier yet (it waits in the customers book, and a
+ * 👍 beside it claimed goods were on the way).
+ */
+export const isOnTheWay = (o: Order) =>
+  !o.cancelledAt && !o.carriedBy && !hasArrived(o)
+  && !(o.customerName && (o.customerStatus ?? 'customer_waiting') === 'customer_waiting')
 
 export function useOrders() {
   const [data, setData]       = useState<Order[]>([])
@@ -72,11 +110,12 @@ export function useOrders() {
       // `orders` carries no money columns, so unlike invoices/suppliers/delivery
       // notes there is no masking view to read through — the base table is the
       // whole story and employees are meant to see it.
-      const { data: rows, error: err } = await supabase
-        .from('orders').select('*').order('date', { ascending: false })
+      const { data: rows, error: err } = await readAll(() => supabase
+        .from('orders').select('*').order('date', { ascending: false }).order('id'))
       if (err) {
+        // Keep the last good orders — an empty list would read as "no orders".
         setError(err.message)
-        setData([])
+        reportRead('orders', err.message)
       } else {
         setData((rows ?? []).map(r => ({
           id:             String(r.id),
@@ -87,7 +126,6 @@ export function useOrders() {
           date:           isoToDisplay(r.date ?? ''),
           status:         (r.status as OrderStatus) ?? 'order_waiting',
           arrivedAt:      r.arrived_at      ?? null,
-          arrivedDiffers: r.arrived_differs ?? false,
           deliveryNoteId: r.delivery_note_id ?? null,
           customerName:   r.customer_name  ?? null,
           customerPhone:  r.customer_phone ?? null,
@@ -95,8 +133,11 @@ export function useOrders() {
           expectedDate:   isoToDisplay(r.expected_date ?? ''),
           cancelledAt:    r.cancelled_at  ?? null,
           cancelReason:   r.cancel_reason ?? null,
+          carriedBy:      r.carried_by    ?? null,
+          createdAt:      r.created_at    ?? null,
         })))
         setError(null)
+        reportRead('orders', null)
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -158,23 +199,6 @@ export function useOrders() {
    * opens a fresh one. Deciding here would silently merge two deliveries that
    * happen to share a supplier and a week.
    */
-  /**
-   * §7.j — what arrived is not what was ordered. DOCUMENTATION ONLY: it has no
-   * accounting effect, the difference is settled at invoice matching. The route
-   * and the flag both existed and nothing ever called it, so the one state the
-   * spec gives for "this came wrong" was unreachable.
-   */
-  const markDiffers = async (id: string, differs = true) => {
-    try {
-      await api.put(`/orders/${id}/differs`, { differs })
-      await load()
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      setError(`שגיאה בסימון: ${msg}`)
-      throw err
-    }
-  }
-
   const setCustomerStatus = async (id: string, next: CustomerStatus) => {
     try {
       await api.put(`/orders/${id}/customer-status`, { customer_status: next })
@@ -188,12 +212,10 @@ export function useOrders() {
 
   const markArrived = async (
     id: string,
-    partial = false,
     choice?: { adopt?: string; forceNew?: boolean },
   ): Promise<{ needsChoice?: boolean; candidates?: ArrivalCandidate[]; deliveryNoteId?: string }> => {
     try {
       const res = await api.put(`/orders/${id}/arrived`, {
-        partial,
         delivery_note_id: choice?.adopt,
         force_new:        choice?.forceNew,
       }) as { needsChoice?: boolean; candidates?: ArrivalCandidate[]; deliveryNoteId?: string; delivery_note_id?: string }
@@ -211,12 +233,26 @@ export function useOrders() {
   }
 
   /**
-   * "אזל אצל הספק" — cross the entry out, and say why.
-   *
-   * The reason is required by the server, and the UI must not paper over that:
-   * a crossed-out line with no reason is the artefact nobody can act on later.
+   * "ביטול הגעה" (owner, 28.11) — a 👍 pressed by mistake. Both roles, no
+   * question asked; the order is "בדרך" again and can be marked arrived again.
    */
-  const cancel = async (id: string, reason: string) => {
+  const unarrive = async (id: string) => {
+    try {
+      await api.put(`/orders/${id}/unarrive`, {})
+      await load()
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      setError(`שגיאה בביטול ההגעה: ${msg}`)
+      throw err
+    }
+  }
+
+  /**
+   * "אזל אצל הספק" — cross the entry out. A customer order says why (the server
+   * requires it); a supplier order is cancelled with a plain "בטוח?" and no
+   * reason (owner, 28.11), so `reason` may be ''.
+   */
+  const cancel = async (id: string, reason = '') => {
     try {
       await api.put(`/orders/${id}/cancel`, { reason })
       await load()
@@ -240,6 +276,26 @@ export function useOrders() {
   }
 
   /**
+   * Edit the words on a customer order — never its stage, supplier or money.
+   * `expectedDate` is YYYY-MM-DD, or '' to clear it.
+   *
+   * ⚠️ DEMO ONLY so far: the demo answers `PUT /orders/:id` (demoWrites); the live
+   * hadas-api has no such route yet, so nothing outside DEMO_MODE calls this.
+   */
+  const update = async (id: string, body: {
+    description: string; customerName: string; customerPhone: string; expectedDate: string
+  }) => {
+    try {
+      await api.put(`/orders/${id}`, body)
+      await load()
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      setError(`שגיאה בעדכון ההזמנה: ${msg}`)
+      throw err
+    }
+  }
+
+  /**
    * Open orders for one supplier, NEAREST DATE FIRST (§7.7) — the shape the
    * employee's "is there an order waiting for this?" question needs. Sorted here
    * rather than at each call site so the two screens that ask it cannot disagree.
@@ -250,5 +306,5 @@ export function useOrders() {
       .sort((a, b) => (b.isoDate || '').localeCompare(a.isoDate || '')),
     [data])
 
-  return { data, loading, error, create, markArrived, openForSupplier, setCustomerStatus, markDiffers, cancel, uncancel, reload: load }
+  return { data, loading, error, create, markArrived, openForSupplier, setCustomerStatus, unarrive, cancel, uncancel, update, reload: load }
 }

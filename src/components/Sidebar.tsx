@@ -17,6 +17,8 @@ import {
   ScrollText,
   Camera,
   Plug,
+  ClipboardList,
+  Braces,
 } from 'lucide-react'
 
 function useIsTablet() {
@@ -40,26 +42,25 @@ interface SidebarProps {
   userEmail: string
   mobileStyle?: React.CSSProperties
   newAlertsCount?: number
-  /**
-   * Rows sitting at "ממתין לאישור" — goods and an invoice attached, waiting for a
-   * person to confirm they match. It is the only pipeline state that is a TASK, so
-   * it earns the same mark alerts already carry: work you have not done should be
-   * visible from wherever you are, not only once you open the screen.
-   */
-  pendingApprovalCount?: number
+  /** The app: no alerts screen — the header carries the count (05.11 §28). */
+  hideAlerts?: boolean
 }
 
 const navItems = [
-  { id: 'dashboard', label: 'דשבורד', Icon: LayoutDashboard },
+  { id: 'dashboard', label: 'בית', Icon: LayoutDashboard },
   { id: 'capture',   label: 'צילום מסמך', Icon: Camera },
   { id: 'alerts',    label: 'התראות',  Icon: Bell },
   { id: 'suppliers', label: 'ספקים', Icon: Users },
   { id: 'invoices',  label: 'חשבוניות', Icon: FileText },
   { id: 'payments', label: 'תשלומים', Icon: CreditCard },
-  { id: 'deliveries', label: 'מעקב הזמנות וסחורה', Icon: Truck },
+  // Orders and goods on one screen, delivery notes on their own page like
+  // invoices (the 21.10 layout; production since the 05.11 round).
+  { id: 'deliveries', label: 'הזמנות וסחורה', Icon: Truck },
+  { id: 'delivery-notes', label: 'תעודות משלוח', Icon: ClipboardList },
   { id: 'returns', label: 'חזרות', Icon: RotateCcw },
   { id: 'reconciliation', label: 'התאמת כרטסות', Icon: BookOpen },
   { id: 'integrations',   label: 'אינטגרציות',    Icon: Plug },
+  { id: 'api',            label: 'API',           Icon: Braces },
   { id: 'system-logs',    label: 'לוגי מערכת',    Icon: ScrollText },
   { id: 'settings',       label: 'הגדרות',        Icon: Settings },
 ]
@@ -73,7 +74,7 @@ export default function Sidebar({
   userEmail,
   mobileStyle,
   newAlertsCount = 0,
-  pendingApprovalCount = 0,
+  hideAlerts = false,
 }: SidebarProps) {
   const isTablet = useIsTablet()
   const collapsed = isCollapsed
@@ -85,8 +86,8 @@ export default function Sidebar({
       className="flex flex-col h-screen fixed right-0 top-0 z-50"
       style={{
         width: collapsed ? '72px' : isTablet ? '200px' : '256px',
-        background: '#FFFFFF',
-        boxShadow: '-1px 0 0 #EEEEF2',
+        background: 'var(--ds-surface)',
+        boxShadow: '-1px 0 0 var(--ds-border)',
         transition: 'transform 0.3s ease, width 0.3s',
         ...mobileStyle,
       }}
@@ -95,7 +96,7 @@ export default function Sidebar({
       <div
         className="flex items-center px-4 border-b"
         style={{
-          borderColor: '#EEEEF2',
+          borderColor: 'var(--ds-border)',
           height: '68px',
           justifyContent: collapsed ? 'center' : 'space-between',
         }}
@@ -109,10 +110,10 @@ export default function Sidebar({
               <img src={logoUrl} alt={`${brand.appName} לוגו`} className="w-7 h-7 object-contain" />
             </div>
             <div>
-              <h1 className="text-lg leading-tight" style={{ color: '#1A1A2E', fontWeight: 600 }}>
+              <h1 className="text-lg leading-tight" style={{ color: 'var(--ds-text)', fontWeight: 600 }}>
                 {brand.appName}
               </h1>
-              <p className="text-xs leading-none" style={{ color: '#9CA3AF' }}>
+              <p className="text-xs leading-none" style={{ color: 'var(--ds-muted)' }}>
                 ניהול ספקים
               </p>
             </div>
@@ -133,14 +134,14 @@ export default function Sidebar({
           <button
             onClick={onToggle}
             className="p-1.5 rounded-lg transition-all"
-            style={{ color: '#9CA3AF' }}
+            style={{ color: 'var(--ds-muted)' }}
             onMouseEnter={(e) => {
-              (e.currentTarget as HTMLButtonElement).style.background = '#F5F5F8'
-              ;(e.currentTarget as HTMLButtonElement).style.color = '#6B7280'
+              (e.currentTarget as HTMLButtonElement).style.background = 'var(--ds-bg)'
+              ;(e.currentTarget as HTMLButtonElement).style.color = 'var(--ds-th-text)'
             }}
             onMouseLeave={(e) => {
               (e.currentTarget as HTMLButtonElement).style.background = 'transparent'
-              ;(e.currentTarget as HTMLButtonElement).style.color = '#9CA3AF'
+              ;(e.currentTarget as HTMLButtonElement).style.color = 'var(--ds-muted)'
             }}
           >
             <ChevronLeft className="w-4 h-4" />
@@ -171,7 +172,7 @@ export default function Sidebar({
       <nav className="flex-1 py-3 px-2 overflow-y-auto overflow-x-hidden">
         {/* Only the screens the viewer's product tier includes. One list, one
             filter — the tier catalogue in src/lib/tiers.ts decides. */}
-        {navItems.filter(({ id }) => tierAllows(id)).map(({ id, label, Icon }) => {
+        {navItems.filter(({ id }) => tierAllows(id) && !(hideAlerts && id === 'alerts')).map(({ id, label, Icon }) => {
           const isActive = activePage === id
           return (
             <button
@@ -183,21 +184,23 @@ export default function Sidebar({
                 justifyContent: collapsed ? 'center' : 'flex-start',
                 gap: collapsed ? '0' : '10px',
                 minHeight: isTablet ? '44px' : undefined,
-                borderRadius: '10px',
+                // v2: the active item is a soft tint with the action colour, not a
+                // filled block; 12px radius.
+                borderRadius: 'var(--ds-radius-nav)',
                 marginBottom: '2px',
-                color: isActive ? '#FFFFFF' : '#6B6E73',
-                background: isActive ? 'var(--brand-primary)' : 'transparent',
+                color: isActive ? 'var(--ds-action)' : 'var(--ds-text-2)',
+                background: isActive ? 'var(--ds-active-bg)' : 'transparent',
               }}
               onMouseEnter={(e) => {
                 if (!isActive) {
-                  (e.currentTarget as HTMLButtonElement).style.background = 'var(--brand-coral-bg)'
-                  ;(e.currentTarget as HTMLButtonElement).style.color = '#1F2125'
+                  (e.currentTarget as HTMLButtonElement).style.background = 'var(--ds-th-bg)'
+                  ;(e.currentTarget as HTMLButtonElement).style.color = 'var(--ds-text)'
                 }
               }}
               onMouseLeave={(e) => {
                 if (!isActive) {
                   (e.currentTarget as HTMLButtonElement).style.background = 'transparent'
-                  ;(e.currentTarget as HTMLButtonElement).style.color = '#6B6E73'
+                  ;(e.currentTarget as HTMLButtonElement).style.color = 'var(--ds-text-2)'
                 }
               }}
             >
@@ -212,8 +215,7 @@ export default function Sidebar({
                     {label}
                   </span>
                   {(() => {
-                    const n = id === 'alerts' ? newAlertsCount
-                      : id === 'deliveries' ? pendingApprovalCount : 0
+                    const n = id === 'alerts' ? newAlertsCount : 0
                     return n > 0 ? (
                     <span
                       style={{
@@ -224,7 +226,7 @@ export default function Sidebar({
                         // are orange because nothing did — a person is simply
                         // needed. Same shape, different urgency, and using red for
                         // both is how red stops meaning anything.
-                        background: id === 'alerts' ? '#DC2626' : '#C2410C',
+                        background: id === 'alerts' ? 'var(--ds-st-error-dot)' : 'var(--ds-st-wait)',
                         color: 'white',
                         fontSize: '11px',
                         fontWeight: 700,
@@ -251,7 +253,7 @@ export default function Sidebar({
                       minWidth: '16px',
                       height: '16px',
                       borderRadius: '8px',
-                      background: '#DC2626',
+                      background: 'var(--ds-st-error-dot)',
                       color: 'white',
                       fontSize: '10px',
                       fontWeight: 700,
@@ -271,7 +273,7 @@ export default function Sidebar({
       </nav>
 
       {/* Footer */}
-      <div className="border-t p-3" style={{ borderColor: '#EEEEF2' }}>
+      <div className="border-t p-3" style={{ borderColor: 'var(--ds-border)' }}>
         {!collapsed && (
           <div className="flex items-center gap-2.5 px-2 mb-2">
             <div
@@ -281,10 +283,10 @@ export default function Sidebar({
               {initials}
             </div>
             <div className="overflow-hidden">
-              <p style={{ color: '#9CA3AF', fontSize: '12px' }}>מחוברת</p>
+              <p style={{ color: 'var(--ds-muted)', fontSize: '12px' }}>מחוברת</p>
               <p
                 className="font-medium truncate"
-                style={{ color: '#1A1A2E', fontSize: '14px' }}
+                style={{ color: 'var(--ds-text)', fontSize: '14px' }}
               >
                 {userEmail}
               </p>
@@ -298,16 +300,16 @@ export default function Sidebar({
           style={{
             gap: collapsed ? '0' : '8px',
             justifyContent: collapsed ? 'center' : 'flex-start',
-            color: '#9CA3AF',
+            color: 'var(--ds-muted)',
             minHeight: isTablet ? '44px' : '40px',
           }}
           onMouseEnter={(e) => {
-            (e.currentTarget as HTMLButtonElement).style.background = '#F5F5F8'
-            ;(e.currentTarget as HTMLButtonElement).style.color = '#6B7280'
+            (e.currentTarget as HTMLButtonElement).style.background = 'var(--ds-bg)'
+            ;(e.currentTarget as HTMLButtonElement).style.color = 'var(--ds-th-text)'
           }}
           onMouseLeave={(e) => {
             (e.currentTarget as HTMLButtonElement).style.background = 'transparent'
-            ;(e.currentTarget as HTMLButtonElement).style.color = '#9CA3AF'
+            ;(e.currentTarget as HTMLButtonElement).style.color = 'var(--ds-muted)'
           }}
         >
           {!collapsed && (

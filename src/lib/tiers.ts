@@ -42,6 +42,7 @@ const ADVANCED_PAGES = [
   ...BASIC_PAGES,
   'payments',
   'deliveries',
+  'delivery-notes',
   'returns',
   'reconciliation',
 ]
@@ -51,6 +52,8 @@ const ADVANCED_PAGES = [
 const CUSTOM_PAGES = [
   ...ADVANCED_PAGES,
   'system-logs',
+  // Connecting other systems (09.11) — the top tier sells exactly this.
+  'api',
   // Sales-facing overview of the connection points this tier sells — demo only.
   // In a system somebody already bought, an integration is either configured or
   // it is not; a page listing what they could buy has no place inside the tool.
@@ -128,11 +131,12 @@ const ALERT_PAGE: Record<string, string> = {
   duplicate_invoice:       'invoices',
   invoice_old_date:        'invoices',
   receipt_skipped:         'invoices',
+  ingest_skipped:          'invoices',
   invoice_link_failed:     'invoices',
   supplier_incomplete:     'suppliers',
   supplier_details_review: 'suppliers',
   unmatched_credit_note:   'returns',
-  statement_mismatch:      'reconciliation',
+  ambiguous_credit_note:   'returns',
   statement_save_failed:   'reconciliation',
 
   // The ingest-failure family and the unreadable-amount pair. Registered per the
@@ -143,11 +147,13 @@ const ALERT_PAGE: Record<string, string> = {
   delivery_note_ingest_failed:     'deliveries',
   delivery_note_no_file:           'deliveries',
   delivery_note_amount_unreadable: 'deliveries',
+  delivery_note_date_suspect:      'deliveries',
   delivery_note_duplicate:         'deliveries',
   statement_ingest_failed:         'reconciliation',
   statement_no_file:               'reconciliation',
   return_ingest_failed:            'returns',
   return_no_file:                  'returns',
+  payment_ingest_failed:           'payments',
   // The weekly backup. `settings` is in BASIC_PAGES, so today this resolves to
   // the same answer the "unregistered stays visible" default already gives — the
   // reason invoice_amount_unreadable was left out. Registered anyway, because an
@@ -156,6 +162,7 @@ const ALERT_PAGE: Record<string, string> = {
   // where somebody will look.
   backup_failed:                   'settings',
   backup_table_unlisted:           'settings',
+  db_size_warning:                 'settings',
 
   // Deliberately NOT listed: invoice_amount_unreadable. Invoices exist in every
   // tier, so it would resolve to the same answer the default already gives.

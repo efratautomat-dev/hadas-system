@@ -7,16 +7,26 @@
 // ║  emails with "טופל_ממתין במערכת". 14-day rolling lookback window.        ║
 // ╚══════════════════════════════════════════════════════════════════════════╝
 import { createClient, SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { resolveInvoiceFolder, driveGetFolderLink, driveUploadFile } from "../_shared/drive-filing.ts";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { resolveInvoiceFolder, driveGetFolderLink, driveUploadFile, driveTrashFile } from "../_shared/drive-filing.ts";
+import { jobOk, jobFailed, isGoogleAuthError } from "../_shared/job-health.ts";
+import { judgeDocDate, filingDay, driveDay, suspicionText, type JudgedDate } from "../_shared/doc-date.ts";
 import { vatRateFor, completeAmounts, round2 } from "../_shared/vat.ts";
 // The supplier ledger engine — byte-locked twin of src/lib/ledgerEngine.ts (see
 // scripts/check-twins.mjs). Reconciling a statement on arrival MUST use the same
 // engine the screen uses, or the server and the screen disagree — which is the
 // exact failure spec/06-RULES.md §9 exists to prevent.
-import { buildLedger, statementDiff, statementVerdict, type ResetLike } from "../_shared/ledgerEngine.ts";
+import { buildLedger, statementDiff, type ResetLike } from "../_shared/ledgerEngine.ts";
 // The line-item text format, byte-locked twin of src/lib/lineItemsFormat.ts.
 // This function WRITES the format; the screens parse it back into a table.
-import { linesToText, type ParsedLine } from "../_shared/lineItemsFormat.ts";
+import { linesToText, parseLines, type ParsedLine } from "../_shared/lineItemsFormat.ts";
+// The matching rules — byte-locked twin of src/lib/matching.ts. The link made on
+// arrival here, the weekly run in hadas-api and the demo all decide with the SAME
+// functions, so a pair the screen calls "will close" is the pair that closes.
+import {
+  matchDeliveries, returnForCredit, ambiguousCreditAlert, AMBIGUOUS_CREDIT_ALERT, RETURN_CREDITED_STATUS, MATCHING_START_KEY, DN_WINDOW_DAYS,
+  type DnLink,
+} from "../_shared/matching.ts";
 
 // ─── Config ────────────────────────────────────────────────────────────────
 
@@ -312,7 +322,11 @@ async function gmailListMessages(
   // labelIds matches by ID (immune to label nesting / spaces / rename); q carries
   // only the exclusions + date window. Name-based `label:"…"` in q is unreliable
   // for nested labels — that's what made label:"החזר חלקי" return 0.
-  const params = new URLSearchParams({ q: query, maxResults: String(maxResults) });
+  // `-in:drafts` on EVERY list, here and nowhere else so no caller can forget it:
+  // a draft is not mail that arrived, and messages.list returns drafts like any
+  // other message. An empty draft in the payments mailbox looped ~70,000 times in
+  // payments-ingest before this (29.11.2026).
+  const params = new URLSearchParams({ q: `${query} -in:drafts`, maxResults: String(maxResults) });
   for (const id of labelIds) params.append("labelIds", id);
   const url = `https://gmail.googleapis.com/gmail/v1/users/me/messages?${params.toString()}`;
   const resp = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
@@ -326,7 +340,7 @@ async function gmailGetMessage(token: string, id: string): Promise<GmailMessage>
     `https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=full`,
     { headers: { Authorization: `Bearer ${token}` } },
   );
-  if (!resp.ok) throw new Error(`messages.get(${id}) failed: ${resp.status}`);
+  if (!resp.ok) throw upstreamError(`messages.get(${id}) failed`, resp.status);
   return resp.json() as Promise<GmailMessage>;
 }
 
@@ -339,7 +353,7 @@ async function gmailGetAttachment(
     `https://gmail.googleapis.com/gmail/v1/users/me/messages/${messageId}/attachments/${attachmentId}`,
     { headers: { Authorization: `Bearer ${token}` } },
   );
-  if (!resp.ok) throw new Error(`attachments.get failed: ${resp.status}`);
+  if (!resp.ok) throw upstreamError("attachments.get failed", resp.status);
   const data = await resp.json() as { data: string };
   return base64UrlToBytes(data.data);
 }
@@ -350,7 +364,10 @@ async function gmailModifyLabels(
   addLabelIds: string[],
   removeLabelIds: string[],
 ): Promise<void> {
-  await fetch(
+  // The answer is READ (29.11.2026): a label that did not land was a silent
+  // success — markProcessed then deleted the email's failure row, and an email
+  // still in the source label, with no retry record, was never finished.
+  const resp = await fetch(
     `https://gmail.googleapis.com/gmail/v1/users/me/messages/${messageId}/modify`,
     {
       method:  "POST",
@@ -358,6 +375,7 @@ async function gmailModifyLabels(
       body:    JSON.stringify({ addLabelIds, removeLabelIds }),
     },
   );
+  if (!resp.ok) throw upstreamError(`gmail modify(${messageId}) failed`, resp.status, await resp.text());
 }
 
 async function gmailSendAlertEmail(
@@ -374,11 +392,13 @@ async function gmailSendAlertEmail(
     bodyText;
   const encoded = btoa(unescape(encodeURIComponent(raw)))
     .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+  const resp = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
     method:  "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body:    JSON.stringify({ raw: encoded }),
   });
+  // The in-app alert exists either way; the email copy failing must still be said.
+  if (!resp.ok) throw new Error(`alert email not sent: ${resp.status} ${await resp.text()}`);
 }
 
 // ─── Drive filename helpers ────────────────────────────────────────────────
@@ -473,6 +493,21 @@ function buildStorageKey(
   if (num) parts.push(num);
   parts.push(msgId);
   return parts.join("-") + "." + ext;
+}
+
+/**
+ * A short, stable tag for one file's CONTENT — the per-file discriminator for a
+ * document that has no number of its own.
+ *
+ * Not the Gmail attachmentId: Gmail does not promise the same id on a second
+ * fetch of the message, so a key built from it made a retried email look new and
+ * filed its numberless documents twice. Not the file's position either: two
+ * numberless notes in one email must not share a key. The bytes are the same on
+ * every fetch and differ between two real documents.
+ */
+async function fileFingerprint(bytes: Uint8Array): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(digest.slice(0, 8), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 // ─── Drive helpers ─────────────────────────────────────────────────────────
@@ -1117,6 +1152,41 @@ interface AnthropicCallOptions {
   logContext?: Record<string, unknown>;
 }
 
+
+// ── An outage, told apart by its STATUS CODE (review 01.12, finding 1) ─────────
+// Outages (429 / 5xx / Anthropic's 529 "overloaded") must not count toward an
+// email's retry cap: ten minutes of "overloaded" would otherwise park every email
+// in the window. This used to be decided by searching the error TEXT for those
+// numbers — and an extraction error carries the model's raw answer, so an invoice
+// whose total was 500 never counted, never parked, re-ran Sonnet every five
+// minutes and fell out of the 14-day search unseen. Now only the call itself,
+// which knows its HTTP status, can say "outage" — never the words in a message.
+const TRANSIENT_STATUS = new Set([429, 500, 502, 503, 504, 529]);
+/** Set when an upstream call of the CURRENT email answered with an outage status. */
+let transientThisEmail = false;
+// A camera capture or a handwritten sheet runs in its own scope (second review,
+// ק2): it can overlap the mailbox run in the same worker, and its outage must
+// not mark — or clear — the flag of the email the mailbox run is on. Mailbox
+// runs cannot overlap each other (ingest_lock).
+const ownScope = new AsyncLocalStorage<{ transient: boolean }>();
+/**
+ * A PostgREST `match` (Postgres ~) pattern for an invoice number compared the
+ * way the unique index compares it — btrim — and EXACTLY, on the server
+ * (second review, 01.12, ח1). A containment `like` with a row cap could miss
+ * the exact row behind 50 longer numbers that contain it ("12" in 112, 120…).
+ */
+function trimmedNumberPattern(num: string): string {
+  return `^\\s*${num.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`;
+}
+
+function upstreamError(what: string, status: number, body = ""): Error {
+  if (TRANSIENT_STATUS.has(status)) {
+    const sc = ownScope.getStore();
+    if (sc) sc.transient = true; else transientThisEmail = true;
+  }
+  return Object.assign(new Error(`${what}: ${status}${body ? ` ${body}` : ""}`), { status });
+}
+
 async function anthropicMessage(
   model: string,
   messages: AnthropicMessage[],
@@ -1137,7 +1207,7 @@ async function anthropicMessage(
   });
   if (!resp.ok) {
     const txt = await resp.text();
-    throw new Error(`Anthropic API ${resp.status}: ${txt}`);
+    throw upstreamError("Anthropic API", resp.status, txt);
   }
   const data = await resp.json() as {
     content?:     Array<{ type: string; text?: string }>;
@@ -1405,7 +1475,9 @@ ${hintLine}`;
   return {
     vendor_name:       String(p.vendor_name ?? ""),
     hp:                String(p.hp ?? ""),
-    invoice_number:    String(p.invoice_number ?? ""),
+    // Trimmed (review 01.12, finding 6): the unique index compares btrim(number),
+    // so a stray space must not make two rows look different to every check here.
+    invoice_number:    String(p.invoice_number ?? "").trim(),
     invoice_date,
     total_amount:      s * filled.gross,
     amount_before_vat: s * filled.net,
@@ -1621,6 +1693,14 @@ async function insertAlertOnce(
   // dedup is (type, gmailMessageId) = one alert of a type per email; pass e.g.
   // ["supplierId"] so multiple invoices in ONE email each get their own alert.
   dedupKeys: string[] = [],
+  // true = a RESOLVED alert does not block a new one (the rule hadas-api's own
+  // helpers follow). For alerts that report an EVENT that can recur on the same
+  // email — a parked failure after the owner requeued it — where suppressing the
+  // second one would park the email silently. Off by default: the per-document
+  // alerts (low confidence, duplicate, supplier review…) describe the document
+  // itself, and re-raising one she already resolved, because a retry re-read the
+  // same file, would be noise.
+  activeOnly = false,
 ): Promise<boolean> {
   let query = supabase
     .from("alerts")
@@ -1630,7 +1710,14 @@ async function insertAlertOnce(
   for (const key of dedupKeys) {
     query = query.filter(`payload->>${key}`, "eq", String(alert.payload[key] ?? ""));
   }
-  const { data: existing } = await query.limit(1);
+  if (activeOnly) query = query.neq("status", "resolved");
+  const { data: existing, error: existErr } = await query.limit(1);
+  // Unreadable is treated as "exists": a missed alert this run is retried next
+  // run; a duplicate alert every five minutes is noise she has to clear.
+  if (existErr) {
+    await log("warn", `alert check failed — not raising ${alert.type} this run: ${existErr.message}`, undefined, msgId);
+    return false;
+  }
   if (existing && existing.length > 0) {
     await log("info", `alert suppressed (already exists): ${alert.type}`, { existingId: existing[0].id }, msgId);
     return false;
@@ -1674,8 +1761,16 @@ async function markProcessed(
   processedLabelId: string,
   sourceLabelId: string,
 ): Promise<void> {
-  await gmailModifyLabels(token, msgId, [processedLabelId], [sourceLabelId, "UNREAD"]);
-  await supabase.from("ingest_failures").delete().eq("gmail_message_id", msgId);
+  try {
+    await gmailModifyLabels(token, msgId, [processedLabelId], [sourceLabelId, "UNREAD"]);
+  } catch (e) {
+    // Marked, so the parking alert can tell "saved, only the label failed" from
+    // a document that was never saved (second review, ח2).
+    throw Object.assign(e instanceof Error ? e : new Error(String(e)), { labelFailure: true });
+  }
+  const { error: clrErr } = await supabase.from("ingest_failures").delete().eq("gmail_message_id", msgId);
+  // Left in place, a stale row reads as a live problem (see the comment above).
+  if (clrErr) console.error(`[markProcessed] failure row not cleared for ${msgId}: ${clrErr.message}`);
 }
 
 async function recordFailureAndMaybePark(
@@ -1691,14 +1786,48 @@ async function recordFailureAndMaybePark(
   // invoice (see FAILED_ALERT). `unknown` keeps the invoice wording, which is the
   // honest default when nothing identified the document.
   docType:  DocType = "unknown",
+  emailArrivedAt = "",
+  // True ONLY when what failed was marking the email processed (markProcessed).
+  // A partly-saved email ("N files errored", "a document write failed") is NOT
+  // this: a row from the same email does not mean the failed document is safe.
+  labelOnly = false,
 ): Promise<boolean> {
+  // An OUTAGE is not this document's fault (29.11.2026). With a cap of 2 and a
+  // five-minute tick, ten minutes of Anthropic "overloaded" / 429 / 5xx parked
+  // every email in the window — one alert and one manual requeue each. Those
+  // answers do not count toward the cap; the next tick simply tries again.
+  // (A timeout still counts: a document can be the reason a call times out.)
+  // …but not for ever: a document the API answers 5xx about for a whole day is
+  // not an outage any more — count it, so it parks and raises its alert before
+  // it ages out of the 14-day search with nobody told.
+  // Measured from this email's FIRST failure (ingest_failures.first_failed_at),
+  // not from its arrival — an old email re-queued during an outage would
+  // otherwise be parked at once (second review, ק1). The row is written on the
+  // first outage so the clock exists; attempts stay as they are.
+  void emailArrivedAt;
+  if (transientThisEmail) {
+    const { data: fr, error: frErr } = await supabase.from("ingest_failures")
+      .select("first_failed_at").eq("gmail_message_id", msgId).maybeSingle();
+    let firstAt = fr?.first_failed_at ? new Date(fr.first_failed_at).getTime() : NaN;
+    if (!frErr && !fr) {
+      await supabase.from("ingest_failures").insert({
+        gmail_message_id: msgId, attempts: 0, last_error: errorMsg.slice(0, 500),
+        last_attempt_at: new Date().toISOString(),
+      });
+      firstAt = Date.now();
+    }
+    if (Number.isFinite(firstAt) && Date.now() - firstAt < 24 * 3600 * 1000) {
+      await log("warn", "upstream outage (HTTP status) — not counted toward the retry cap", { error: errorMsg.slice(0, 300) }, msgId);
+      return false;
+    }
+  }
   const { data: row } = await supabase
     .from("ingest_failures")
     .select("attempts")
     .eq("gmail_message_id", msgId)
     .maybeSingle();
   const attempts = (row?.attempts ?? 0) + 1;
-  await supabase.from("ingest_failures").upsert(
+  const { error: upErr } = await supabase.from("ingest_failures").upsert(
     {
       gmail_message_id: msgId,
       attempts,
@@ -1707,33 +1836,109 @@ async function recordFailureAndMaybePark(
     },
     { onConflict: "gmail_message_id" },
   );
+  // A counter that cannot be written never reaches the cap — retry forever.
+  // Say so and park now instead.
+  if (upErr) {
+    await log("error", `failure counter not written — parking now: ${upErr.message}`, undefined, msgId);
+  }
 
-  if (attempts < MAX_INGEST_ATTEMPTS) {
+  if (attempts < MAX_INGEST_ATTEMPTS && !upErr) {
     await log("warn",
       `ingest failed (attempt ${attempts}/${MAX_INGEST_ATTEMPTS}) — leaving unlabeled for retry`,
       { error: errorMsg }, msgId);
     return false;
   }
 
-  // Cap reached → park out of the query and surface it.
-  await gmailModifyLabels(token, msgId, [failedLabelId], ["UNREAD"]);
+  // Cap reached → park out of the query and surface it. A park that fails is
+  // logged and the alert still goes out: the email is the one thing she must see.
+  try { await gmailModifyLabels(token, msgId, [failedLabelId], ["UNREAD"]) }
+  catch (e) { await log("error", `could not park behind "${FAILED_LABEL_NAME}": ${e instanceof Error ? e.message : String(e)}`, undefined, msgId) }
   const failedAlert = FAILED_ALERT[docType] ??
     { type: "invoice_ingest_failed", title: "פענוח חשבונית נכשל — דורש טיפול ידני" };
+  // Saved, and only the Gmail label kept failing (review 01.12, small 2)? Then
+  // "דורש טיפול ידני" invites her to type in a document that IS on file — a
+  // duplicate by instruction. Look before saying it.
+  // (Statements carry no gmail_message_id — their Storage key ends in it.)
+  const savedRows = !labelOnly ? [] : await Promise.all([
+    supabase.from("invoices").select("id", { count: "exact", head: true }).eq("gmail_message_id", msgId),
+    supabase.from("delivery_notes").select("id", { count: "exact", head: true }).eq("gmail_message_id", msgId),
+    supabase.from("vendor_statements").select("id", { count: "exact", head: true }).like("storage_url", `%-${msgId}.%`),
+  ]);
+  const alreadySaved = savedRows.reduce((n: number, r: { count: number | null }) => n + (r.count ?? 0), 0);
   await insertAlertOnce(supabase, log, msgId, {
     type:    failedAlert.type,
-    title:   failedAlert.title,
-    message: `המייל "${meta.subject}" נכשל בפענוח ${attempts} פעמים ולא יעובד שוב אוטומטית. ` +
-             `להסרת החסימה ולניסיון חוזר — הסר/י את התווית "${FAILED_LABEL_NAME}" מהמייל.`,
+    title:   alreadySaved > 0 ? "המסמך נשמר — רק התיוג בג'ימייל נכשל" : failedAlert.title,
+    message: alreadySaved > 0
+      ? `המייל "${meta.subject}" נשמר במערכת (${alreadySaved} ${alreadySaved === 1 ? "רשומה" : "רשומות"}), אבל התיוג שלו בג'ימייל נכשל ${attempts} פעמים. ` +
+        `אין צורך להזין אותו ידנית — רק לוודא שהוא במערכת ולסמן את ההתראה כטופלה.`
+      : `המייל "${meta.subject}" נכשל בפענוח ${attempts} פעמים ולא יעובד שוב אוטומטית. ` +
+        `להסרת החסימה ולניסיון חוזר — הסר/י את התווית "${FAILED_LABEL_NAME}" מהמייל.`,
     payload: {
       gmailMessageId: msgId, subject: meta.subject, from: meta.from,
       messageLink: meta.messageLink, attempts, lastError: errorMsg.slice(0, 300),
       docType,
     },
-  });
+  }, [], true);
   await log("error",
     `ingest failed ${attempts}× — parked behind "${FAILED_LABEL_NAME}", will not retry`,
     { error: errorMsg }, msgId);
   return true;
+}
+
+// ─── Parked emails must be visible ─────────────────────────────────────────
+//
+// Owner, 29.11.2026: an email parked behind "פענוח נכשל" must have an alert on
+// screen until someone deals with it. Parking and alerting happen together in
+// recordFailureAndMaybePark — but an alert insert can fail, and emails parked
+// before an alert type existed have none. This sweep closes that gap: every
+// parked email with NO alert of the failed family, in any state, gets one.
+//
+// "In any state" is deliberate: an alert she marked handled is her decision, and
+// re-raising it every five minutes would overrule it. Removing the label is the
+// other way out, and takes the email out of this list by itself.
+const PARKED_ALERT_TYPES = [
+  "invoice_ingest_failed", "extraction_failed", "delivery_note_ingest_failed",
+  "statement_ingest_failed", "return_ingest_failed",
+];
+
+async function sweepParkedWithoutAlert(
+  supabase: SupabaseClient, log: Logger, token: string, failedLabelId: string,
+): Promise<void> {
+  try {
+    const parked = await gmailListMessages(token, "newer_than:180d", [failedLabelId], 100);
+    if (parked.length === 0) return;
+    const { data: rows, error } = await supabase
+      .from("alerts").select("payload")
+      .in("type", PARKED_ALERT_TYPES)
+      .in("payload->>gmailMessageId", parked);
+    if (error) {
+      await log("warn", `parked sweep: alerts unreadable — skipped: ${error.message}`, {});
+      return;
+    }
+    const covered = new Set((rows ?? []).map((r: { payload: unknown }) => String((r.payload as Record<string, unknown>)?.gmailMessageId ?? "")));
+    for (const id of parked.filter((x) => !covered.has(x))) {
+      const msg = await gmailGetMessage(token, id);
+      const subject = extractHeader(msg, "Subject") || "(no subject)";
+      const from    = extractHeader(msg, "From");
+      const { data: fail } = await supabase
+        .from("ingest_failures").select("attempts, last_error").eq("gmail_message_id", id).maybeSingle();
+      const messageLink = buildGmailLink(id, await getIngestMailbox(token, log, id), msg.threadId);
+      await insertAlertOnce(supabase, log, id, {
+        type:    "invoice_ingest_failed",
+        title:   "מייל חונה תחת \"פענוח נכשל\" — דורש טיפול ידני",
+        message: `המייל "${subject}" חונה תחת התווית "${FAILED_LABEL_NAME}" ולא יעובד שוב אוטומטית, ` +
+                 `ועד עכשיו לא הייתה עליו התראה. אפשר להזין ידנית, או להסיר את התווית לניסיון חוזר.`,
+        payload: {
+          gmailMessageId: id, subject, from, messageLink,
+          attempts: fail?.attempts ?? null, lastError: fail?.last_error ?? null, raisedBy: "parked-sweep",
+        },
+      });
+      await log("warn", "parked email had no alert — raised one", { subject }, id);
+    }
+  } catch (e) {
+    // The sweep is a safety net; it must never fail the run it rides on.
+    await log("warn", `parked sweep failed: ${e instanceof Error ? e.message : String(e)}`, {});
+  }
 }
 
 // ─── Main ingest ───────────────────────────────────────────────────────────
@@ -1812,6 +2017,72 @@ async function loadApprovalThreshold(supabase: SupabaseClient, log: Logger): Pro
   return n;
 }
 
+// ─── Emails that never enter the system ─────────────────────────────────────
+//
+// Two owner rules (29.11.2026), checked before anything is downloaded:
+//
+//   1. Donation receipts. A קבלה על תרומה is not a supplier document. Recognised
+//      by the subject ("מסמך תרומה") or by the attachment name the donations
+//      system gives its files (Asakim_…). Neither is ingested, and neither may
+//      open a supplier card — which is exactly what one did in production.
+//   2. Excluded senders, a list she keeps in Settings (app_settings
+//      `ingest_excluded_senders`, one entry per line: a full address, or
+//      "@domain" for every address at a domain).
+//
+// Both are labelled processed and LOGGED, with no alert: she chose these, and an
+// alert for every newsletter she has already excluded would be a queue made of
+// her own decision.
+const DONATION_SUBJECT_MARK  = "מסמך תרומה";
+const DONATION_FILE_PREFIX   = "asakim_";
+const EXCLUDED_SENDERS_KEY   = "ingest_excluded_senders";
+
+function isDonationReceipt(subject: string, filenames: string[]): boolean {
+  if (subject.includes(DONATION_SUBJECT_MARK)) return true;
+  return filenames.some((f) => f.trim().toLowerCase().startsWith(DONATION_FILE_PREFIX));
+}
+
+/** The excluded-senders list, lower-cased. Empty on a missing or unreadable setting. */
+async function loadExcludedSenders(supabase: SupabaseClient, log: Logger): Promise<string[]> {
+  const { data, error } = await supabase
+    .from("app_settings").select("value").eq("key", EXCLUDED_SENDERS_KEY).maybeSingle();
+  if (error) {
+    await log("warn", `excluded senders unreadable — none excluded: ${error.message}`, {});
+    return [];
+  }
+  return String(data?.value ?? "")
+    .split(/[\n,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+}
+
+/**
+ * Every supplier, for matching. Paged (PostgREST stops at 1000 rows), and a
+ * failed read THROWS: an empty list used to stand in for an unreadable one, and
+ * then every document of the run matched nobody — a duplicate supplier card each,
+ * and a queue of "supplier incomplete" alerts. Aborting is the honest answer;
+ * nothing is labelled, so the next tick retries.
+ */
+async function loadAllSuppliers(supabase: SupabaseClient): Promise<SupplierRow[]> {
+  const out: SupplierRow[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from("suppliers")
+      .select("id, name, category, hp, alt_names, email").order("id").range(from, from + 999);
+    if (error) throw new Error(`suppliers read failed — run stopped before matching anything: ${error.message}`);
+    out.push(...((data ?? []) as SupplierRow[]));
+    if (!data || data.length < 1000) return out;
+  }
+}
+
+/** "YYYY-MM-DD…" → the date; anything else → null. */
+function isoDateOrNull(raw: string | null | undefined): string | null {
+  const v = String(raw ?? "").trim().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
+}
+
+function isExcludedSender(fromHeader: string, excluded: string[]): boolean {
+  const addr = extractEmailAddress(fromHeader);
+  if (!addr || excluded.length === 0) return false;
+  return excluded.some((e) => e.startsWith("@") ? addr.endsWith(e) : addr === e);
+}
+
 interface InvoiceFileCtx {
   token:                string;
   msgId:                string;
@@ -1855,7 +2126,12 @@ type InvoiceFileOutcome = "created" | "skipped" | "alerted" | "error";
  * open, and nothing is filed.
  */
 interface InvoiceAlreadyOnFile {
-  existing: { invoiceId: string; invoiceNumber: string; supplierName: string };
+  existing: {
+    invoiceId: string; invoiceNumber: string; supplierName: string;
+    invoiceDate?: string;
+    /** Stripped before the reply when the caller is an employee (callerIsEmployee). */
+    amount?: number | null;
+  };
 }
 
 // Runs the full invoice pipeline for ONE file: extract → supplier → category →
@@ -1921,17 +2197,25 @@ async function handleInvoiceFile(
 
   if (extracted.confidence === "low") {
     await log("warn", "low confidence extraction — flagging for manual review", { extracted }, msgId);
-    if (managerEmail) {
-      await gmailSendAlertEmail(token, managerEmail,
-        "חשבונית — נדרשת בדיקה ידנית",
-        `נושא: ${subject}\nספק (מזוהה): ${extracted.vendor_name}\nשדות חסרים: ${extracted.missing_fields.join(", ")}\nקישור למייל: ${messageLink}`);
-    }
-    await insertAlertOnce(supabase, log, msgId, {
+    const raised = await insertAlertOnce(supabase, log, msgId, {
       type:    "invoice_low_confidence",
       title:   "חשבונית בוודאות נמוכה",
       message: `החשבונית מ-${extracted.vendor_name || "ספק לא ידוע"} נשמרה בסטטוס 'נדרש בירור' — נא לבדוק.`,
       payload: { gmailMessageId: msgId, subject, from, messageLink, extracted },
     });
+    // The email follows the alert's dedup: a retry of the same email re-extracts
+    // this file, and must not send the owner the same message a second time.
+    if (raised && managerEmail) {
+      // The in-app alert is the record; the email is a courtesy copy. A failure
+      // is logged and never fails the invoice.
+      try {
+        await gmailSendAlertEmail(token, managerEmail,
+          "חשבונית — נדרשת בדיקה ידנית",
+          `נושא: ${subject}\nספק (מזוהה): ${extracted.vendor_name}\nשדות חסרים: ${extracted.missing_fields.join(", ")}\nקישור למייל: ${messageLink}`);
+      } catch (e) {
+        await log("warn", `alert email copy not sent: ${e instanceof Error ? e.message : String(e)}`, undefined, msgId);
+      }
+    }
   }
 
   // Find or create supplier — precedence: ח.פ (hp) exact match → name fuzzy → create new.
@@ -1977,7 +2261,7 @@ async function handleInvoiceFile(
     const seedCategory = (extracted.category ?? "").trim() || null;
     const { data: created, error: supErr } = await supabase
       .from("suppliers")
-      .insert({ name: extracted.vendor_name, category: seedCategory, hp: extractedHp || null })
+      .insert({ name: extracted.vendor_name, category: seedCategory, hp: extractedHp || null, needs_details: true })
       .select("id, category")
       .single();
     if (supErr) {
@@ -2014,12 +2298,32 @@ async function handleInvoiceFile(
   // Duplicate invoice-number alert (non-terminal — still insert with is_duplicate)
   let isDuplicate = false;
   if (supplierId && extracted.invoice_number) {
-    const { data: dupInv } = await supabase
-      .from("invoices").select("id")
+    // A row from THIS email is not a duplicate of it — it is this same file filed
+    // by an earlier attempt, and the dedup guard below skips it. Without the
+    // exclusion a retry of a partly-failed email raised `invoice_duplicate`
+    // against its own invoice. NULL-safe: rows with no message id still count.
+    //
+    // Two rules (review 01.12, findings 2 and 6):
+    //  · THE SIGN. A credit note legitimately reuses an invoice's number (the
+    //    unique index exempts negatives for exactly that reason). Matching across
+    //    signs answered a photographed credit note "already on file" and filed
+    //    nothing — the credit existed nowhere.
+    //  · THE SPACES. Numbers compare TRIMMED, as the index does: "12345 " on file
+    //    and "12345" in the email are one number. Fetched by containment, then
+    //    filtered exactly here, because PostgREST cannot btrim a column.
+    const wantNum = extracted.invoice_number.trim();
+    const isCreditDoc = ctx.isCreditNote || Number(extracted.total_amount) < 0;
+    const { data: dupCand, error: dupInvErr } = await supabase
+      .from("invoices").select("id, invoice_date, total_amount, supplier_name, invoice_number")
       .eq("supplier_id", supplierId)
-      .eq("invoice_number", extracted.invoice_number)
-      .limit(1);
-    if (dupInv && dupInv.length > 0) {
+      .filter("invoice_number", "match", trimmedNumberPattern(wantNum))
+      .or(`gmail_message_id.is.null,gmail_message_id.neq.${msgId}`)
+      .limit(50);
+    if (dupInvErr) throw new Error(`duplicate-number check failed: ${dupInvErr.message}`);
+    const dupInv = (dupCand ?? []).filter((r: { invoice_number?: string | null; total_amount?: number | null }) =>
+      String(r.invoice_number ?? "").trim() === wantNum
+      && (Number(r.total_amount ?? 0) < 0) === isCreditDoc);
+    if (dupInv.length > 0) {
       // ── She is holding the paper and asking ──────────────────────────────
       //
       // The camera path answers "we already have it" and files NOTHING: no row,
@@ -2031,9 +2335,14 @@ async function handleInvoiceFile(
           { existingId: dupInv[0].id, invoiceNumber: extracted.invoice_number }, msgId);
         return {
           existing: {
+      // `supplierDisplayName` is declared further down — reading it here was a
+      // ReferenceError (TDZ) on every camera capture of an invoice already on file.
             invoiceId:     String(dupInv[0].id),
             invoiceNumber: extracted.invoice_number ?? "",
-            supplierName:  supplierDisplayName || extracted.vendor_name || "",
+            // The row on file, not the photo: this is what she will see on opening it.
+            supplierName:  String(dupInv[0].supplier_name ?? "") || matched?.name || extracted.vendor_name || "",
+            invoiceDate:   String(dupInv[0].invoice_date ?? ""),
+            amount:        dupInv[0].total_amount != null ? Number(dupInv[0].total_amount) : null,
           },
         };
       }
@@ -2054,10 +2363,13 @@ async function handleInvoiceFile(
     (ctx.partialRefundLabelId !== null && ctx.labelIds.includes(ctx.partialRefundLabelId)) ||
     (supplierId ? await supplierIsPartialReturn(supabase, supplierId) : false);
 
-  // Per-file dedup discriminator: invoice_number when present, else the stable
-  // Gmail attachmentId ("link" for link docs). Goes into the Storage key so two
-  // numberless invoices in the same email produce two distinct storage paths.
-  const fileTag = extracted.invoice_number || (file.attachmentId ?? "link");
+  // Per-file dedup discriminator: invoice_number when present, else a hash of
+  // the file's bytes (see fileFingerprint — the Gmail attachmentId it replaces is
+  // not stable across fetches). Goes into the Storage key so two numberless
+  // invoices in the same email produce two distinct storage paths, and a retry of
+  // the same file produces the same one.
+  const contentTag = await fileFingerprint(file.bytes);
+  const fileTag = extracted.invoice_number || contentTag;
 
   // Supabase Storage (in-app preview). NB: the Drive upload is deferred until
   // AFTER the dedup guard below. Storage is upsert-idempotent (deterministic key)
@@ -2065,7 +2377,16 @@ async function handleInvoiceFile(
   // before the guard was what let a reprocessed/retried email leave a second
   // (orphan) Drive file while the DB stayed correctly deduped.
   const supplierDisplayName = matched?.name ?? extracted.vendor_name;
-  const invoiceDateObj = new Date(extracted.invoice_date || new Date().toISOString().slice(0, 10));
+
+  // Is the date believable? (../_shared/doc-date.ts). A MISSING invoice date is
+  // not held here — the ledger already carries an undated row as `undated` and
+  // says so; what is held is a date that is there and implausible.
+  const judged: JudgedDate = judgeDocDate(extracted.invoice_date, { capture: ctx.captureMode });
+  if (judged.yearAdjusted) extracted.invoice_date = judged.date ?? extracted.invoice_date;
+  const dateHeld = judged.suspect === "old" || judged.suspect === "future";
+  // Storage prefix and Drive folder come from a date that cannot open a folder
+  // for a year that is over (see filingDay / resolveInvoiceFolder).
+  const invoiceDateObj = new Date(filingDay(judged, emailTs));
 
   let storagePath = "";
   try {
@@ -2079,42 +2400,64 @@ async function handleInvoiceFile(
     result.errors.push(`Storage upload failed for ${msgId}`);
   }
 
-  // Suspicious-date check (non-terminal). The filing rule already routes normal
-  // prior-month invoices automatically (own month / grace / עודפים overflow), so a
-  // plain "previous month" alert was redundant noise. Only flag dates that are
-  // implausibly old — a likely AI date-parse error (e.g. wrong year 2024/2025).
-  const now = new Date();
-  const SUSPICIOUS_MONTHS_BACK = 3;
-  const suspiciousBefore = new Date(Date.UTC(
-    now.getUTCFullYear(), now.getUTCMonth() - SUSPICIOUS_MONTHS_BACK, 1));
-  if (extracted.invoice_date && new Date(extracted.invoice_date) < suspiciousBefore) {
-    await log("warn", "invoice date implausibly old — possible parse error",
-      { invoiceDate: extracted.invoice_date }, msgId);
-    await insertAlertOnce(supabase, log, msgId, {
-      type:    "invoice_old_date",                      // keep id → no frontend change
-      title:   "חשבונית בתאריך חשוד",
-      message: `תאריך החשבונית מ-${extracted.vendor_name} הוא ${extracted.invoice_date} — מעל 3 חודשים אחורה, ייתכן שגיאת קריאה בתאריך. נא לוודא.`,
-      payload: { gmailMessageId: msgId, subject, invoiceDate: extracted.invoice_date, vendor: extracted.vendor_name, messageLink },
-    });
+  // Suspicious date: logged here, held below (awaiting_approval) and alerted
+  // once the row has an id. Replaces the old "over 3 months" info alert, which
+  // only said so and let the row count as if nothing were wrong.
+  if (dateHeld) {
+    await log("warn", "invoice date suspect — held for review",
+      { invoiceDate: judged.original, stored: judged.date, suspect: judged.suspect, yearAdjusted: judged.yearAdjusted }, msgId);
   }
 
   // Dedup guard then insert.
   // Numbered:    gmail_message_id + invoice_number + supplier_id.
-  // Numberless:  gmail_message_id + storage_url (unique per file via fileTag) —
-  //              supports multiple numberless invoices from one email.
+  // Numberless:  gmail_message_id + the file's content tag inside storage_url
+  //              (unique per file via fileTag) — supports multiple numberless
+  //              invoices from one email. Matched on the tag, not the whole path,
+  //              so a retry whose extraction read a different date or supplier
+  //              (both part of the path) still finds the row it filed before.
   let existingInv: { id: string } | null = null;
   if (supplierId && extracted.invoice_number) {
-    const { data } = await supabase.from("invoices").select("id")
+    const { data, error: dedupErr } = await supabase.from("invoices").select("id")
       .eq("gmail_message_id", msgId)
-      .eq("invoice_number", extracted.invoice_number)
+      .filter("invoice_number", "match", trimmedNumberPattern(extracted.invoice_number))
       .eq("supplier_id", supplierId)
       .limit(1);
+    // A failed dedup read is NOT "no duplicate": it filed a second row and a
+    // second Drive copy. Throw — the email is retried, nothing is filed twice.
+    if (dedupErr) throw new Error(`dedup check failed: ${dedupErr.message}`);
     existingInv = data?.[0] ?? null;
+  } else if (!extracted.invoice_number) {
+    const { data, error: dedupErr } = await supabase.from("invoices").select("id")
+      .eq("gmail_message_id", msgId)
+      .like("storage_url", `%-${contentTag}-${msgId}.%`)
+      .limit(1);
+    // A failed dedup read is NOT "no duplicate": it filed a second row and a
+    // second Drive copy. Throw — the email is retried, nothing is filed twice.
+    if (dedupErr) throw new Error(`dedup check failed: ${dedupErr.message}`);
+    existingInv = data?.[0] ?? null;
+    // The tag lives in storage_url — so a row whose Storage upload FAILED has
+    // none, and neither do rows filed before the tag (they carry the old
+    // attachment-id key). Without a second look a retry, or a requeue of an old
+    // email, filed the same document again (review 01.12, small 4). The second
+    // look: this email, no number, the same total on the same date.
+    if (!existingInv) {
+      let q = supabase.from("invoices").select("id")
+        .eq("gmail_message_id", msgId)
+        .or("invoice_number.is.null,invoice_number.eq.")
+        .eq("total_amount", extracted.total_amount);
+      q = extracted.invoice_date ? q.eq("invoice_date", extracted.invoice_date) : q.is("invoice_date", null);
+      const { data: same, error: sameErr } = await q.limit(1);
+      if (sameErr) throw new Error(`dedup check failed: ${sameErr.message}`);
+      existingInv = same?.[0] ?? null;
+    }
   } else if (storagePath) {
-    const { data } = await supabase.from("invoices").select("id")
+    const { data, error: dedupErr } = await supabase.from("invoices").select("id")
       .eq("gmail_message_id", msgId)
       .eq("storage_url", storagePath)
       .limit(1);
+    // A failed dedup read is NOT "no duplicate": it filed a second row and a
+    // second Drive copy. Throw — the email is retried, nothing is filed twice.
+    if (dedupErr) throw new Error(`dedup check failed: ${dedupErr.message}`);
     existingInv = data?.[0] ?? null;
   }
   if (existingInv) {
@@ -2130,14 +2473,15 @@ async function handleInvoiceFile(
   // duplicate filenames and mints a fresh id every call — so this MUST stay below
   // the guard. A Drive failure here is non-fatal (empty link, still inserts) — the
   // same behaviour as before.
-  let driveFileLink = "", monthFolderLink = "";
+  let driveFileLink = "", monthFolderLink = "", driveFileId = "";
   const invoiceFilename = buildInvoiceFilename(
     supplierDisplayName, extracted.invoice_number, extracted.invoice_date, file.filename, file.mimeType,
   );
   try {
-    const target = await resolveInvoiceFolder(token, extracted.invoice_date || new Date().toISOString().slice(0, 10), partialReturn);
+    const target = await resolveInvoiceFolder(token, driveDay(judged, emailTs), partialReturn);
     const uploaded = await driveUploadFile(token, target.fileFolderId, invoiceFilename, file.mimeType, file.bytes);
     driveFileLink   = uploaded.webViewLink;
+    driveFileId     = uploaded.id;
     monthFolderLink = await driveGetFolderLink(token, target.monthFolderId);
     await log("info", "uploaded to Drive", { fileId: uploaded.id }, msgId);
   } catch (e) {
@@ -2189,7 +2533,9 @@ async function handleInvoiceFile(
     has_error:          amountUnreadable,
     error_reason:       amountUnreadable
                           ? `סכום לא קריא: ${money.dropped.join(", ")}` : null,
-    awaiting_approval:  overThreshold,
+    // Held for the owner: over the approval threshold, OR a date nobody should
+    // trust. Both count and mark (ledger `pendingApproval`), neither hides.
+    awaiting_approval:  overThreshold || dateHeld,
     partial_return:     partialReturn,
     drive_file_link:    driveFileLink,
     storage_url:        storagePath || null,
@@ -2210,16 +2556,58 @@ async function handleInvoiceFile(
   // for it by gmail_message_id afterwards.
   const { data: insertedRows, error: insErr } = await supabase
     .from("invoices").insert(insertRow).select("id");
+  let dupInsertedId: string | null = null;
   if (insErr) {
-    if (insErr.code === "23505") {
-      await log("info", "concurrent insert race — skipping", { code: insErr.code }, msgId);
+    // Two different unique indexes can refuse the row (review 01.12, finding 6):
+    //  · invoices_msg_invnum_supplier_uidx — THIS email's own row, written by a
+    //    concurrent run of it. Skipping is right: the row exists.
+    //  · invoices_supplier_number_unique — ANOTHER document with this supplier's
+    //    number got there first (the camera and the mailbox at the same moment,
+    //    or a number the check above missed). Skipping lost a real document with
+    //    the email marked processed and its file orphaned in Drive. It is filed
+    //    as a duplicate instead, with the alert, like every other duplicate.
+    if (insErr.code === "23505" && /invoices_supplier_number_unique/.test(insErr.message ?? "")) {
+      await log("warn", "number taken by another document — filing as a duplicate", { code: insErr.code }, msgId);
+      const { data: dupRows, error: dupErr } = await supabase
+        .from("invoices").insert({ ...insertRow, is_duplicate: true }).select("id");
+      if (dupErr) {
+        await log("error", `duplicate insert failed: ${dupErr.message}`, { code: dupErr.code }, msgId);
+        result.errors.push(`Invoice insert failed for ${msgId}: ${dupErr.message}`);
+        return "error";
+      }
+      const { data: keeper } = await supabase.from("invoices").select("id")
+        .eq("supplier_id", supplierId!).neq("id", dupRows?.[0]?.id ?? "")
+        .filter("invoice_number", "match", trimmedNumberPattern(String(extracted.invoice_number)))
+        .eq("is_duplicate", false).gte("total_amount", 0).order("created_at").limit(1);
+      await insertAlertOnce(supabase, log, msgId, {
+        type:    "invoice_duplicate",
+        title:   "חשבונית כפולה",
+        message: `חשבונית ${extracted.invoice_number} כבר קיימת לספק הזה. נשמרה ומסומנת ככפולה — יש להשוות ולהחליט.`,
+        payload: { invoiceId: dupRows?.[0]?.id ?? null, existingInvoiceId: keeper?.[0]?.id ?? null,
+                   supplierId, invoiceNumber: extracted.invoice_number, gmailMessageId: msgId, messageLink },
+      });
+      // NOT returned here (second review, ק4): the row goes on through the
+      // alerts below like any other — over the approval threshold, a suspect
+      // date, an unreadable amount, a missing file. A duplicate held for
+      // approval that nobody is asked about is the gate quietly skipped.
+      dupInsertedId = dupRows?.[0]?.id ?? null;
+      isDuplicate = true;
+    } else if (insErr.code === "23505") {
+      // This email's own row, filed by a concurrent run. Its file was uploaded
+      // a second time above — put that copy in the bin (ק5), best-effort.
+      await log("info", "concurrent insert race (same email) — skipping", { code: insErr.code }, msgId);
+      if (driveFileId) {
+        try { await driveTrashFile(token, driveFileId) }
+        catch (e) { await log("warn", `orphan Drive copy not trashed: ${e instanceof Error ? e.message : e}`, { fileId: driveFileId }, msgId) }
+      }
       return "skipped";
+    } else {
+      await log("error", `invoice insert failed: ${insErr.message}`, { code: insErr.code }, msgId);
+      result.errors.push(`Invoice insert failed for ${msgId}: ${insErr.message}`);
+      return "error";
     }
-    await log("error", `invoice insert failed: ${insErr.message}`, { code: insErr.code }, msgId);
-    result.errors.push(`Invoice insert failed for ${msgId}: ${insErr.message}`);
-    return "error";
   }
-  const insertedId: string | null = insertedRows?.[0]?.id ?? null;
+  const insertedId: string | null = dupInsertedId ?? insertedRows?.[0]?.id ?? null;
 
   // ── the approval alert ──────────────────────────────────────────────────────
   // Everything needed to decide travels IN THE PAYLOAD — supplier, number, date,
@@ -2290,6 +2678,80 @@ async function handleInvoiceFile(
     result.alerts++;
   }
 
+  // The date gate. Same payload as the approval gate above, so the same
+  // approve / reject dialog serves it; a separate type, because the question
+  // is different — "is this the date?" rather than "is this much expected?".
+  if (dateHeld) {
+    await insertAlertOnce(supabase, log, msgId, {
+      type:    "invoice_date_suspect",
+      title:   "תאריך חשוד בחשבונית — נדרש אישור",
+      message: `חשבונית ${extracted.invoice_number || ""} מ-${supplierDisplayName || extracted.vendor_name || "ספק לא ידוע"}: ${suspicionText(judged)} ` +
+               `החשבונית נשמרה ונספרת ביתרה, ומסומנת כממתינה עד אישור.`,
+      payload: {
+        gmailMessageId:  msgId,
+        invoiceId:       insertedId,
+        supplierId,
+        supplierName:    supplierDisplayName || extracted.vendor_name || "",
+        invoiceNumber:   extracted.invoice_number ?? "",
+        invoiceDate:     extracted.invoice_date ?? "",
+        originalDate:    judged.original,
+        dateSuspect:     judged.suspect,
+        yearAdjusted:    judged.yearAdjusted,
+        amountBeforeVat: extracted.amount_before_vat,
+        vatAmount:       extracted.vat_amount,
+        totalAmount:     extracted.total_amount,
+        isCreditNote:    ctx.isCreditNote,
+        category:        finalCategory,
+        lineItems:       extracted.line_items.join("\n"),
+        driveFileLink,
+        storageUrl:      storagePath || null,
+        subject,
+        from,
+        messageLink,
+      },
+    }, ["invoiceId"]);
+    result.alerts++;
+  }
+
+  // A zero total, or no supplier at all, used to be filed in silence: a row
+  // that moves no balance, or one that belongs to nobody, looks exactly like a
+  // finished invoice on every list. (An UNREADABLE amount has its own alert
+  // above; this is a figure that was read and is 0.)
+  // Filed with NO copy of the document anywhere — Drive and Storage both
+  // failed (each is logged where it happened). The row looks complete and its
+  // "view document" opens nothing; the email is the only copy left.
+  if (!driveFileLink && !storagePath) {
+    await insertAlertOnce(supabase, log, msgId, {
+      type:    "document_file_missing",
+      title:   "מסמך נשמר בלי קובץ — לבדיקה",
+      message: `חשבונית ${extracted.invoice_number || ""} מ-${supplierDisplayName || extracted.vendor_name || "ספק לא ידוע"} נקלטה, ` +
+               `אבל הקובץ לא נשמר לא בדרייב ולא באחסון. המייל המקורי הוא העותק היחיד — כדאי לשמור אותו.`,
+      payload: { gmailMessageId: msgId, invoiceId: insertedId, subject, from, messageLink },
+    }, ["invoiceId"]);
+    result.alerts++;
+  }
+
+  const zeroTotal = !amountUnreadable && money.values.total_amount != null &&
+    Number(money.values.total_amount) === 0;
+  if (!supplierId || zeroTotal) {
+    const what = !supplierId && zeroTotal ? "בלי ספק ובסכום 0"
+      : !supplierId ? "בלי ספק" : "בסכום 0";
+    await log("warn", `invoice filed ${!supplierId ? "without a supplier" : "with a zero total"} — alerting`,
+      { invoiceId: insertedId }, msgId);
+    await insertAlertOnce(supabase, log, msgId, {
+      type:    "invoice_incomplete",
+      title:   `חשבונית ${what} — לבדיקה`,
+      message: `חשבונית ${extracted.invoice_number || ""} מ-${extracted.vendor_name || "שולח לא מזוהה"} נקלטה ${what}. ` +
+               `נא לפתוח ולהשלים${!supplierId ? " ספק" : ""}${zeroTotal ? (!supplierId ? " וסכום" : " סכום") : ""}, או למחוק אם אינה חשבונית.`,
+      payload: {
+        gmailMessageId: msgId, invoiceId: insertedId, supplierId,
+        invoiceNumber: extracted.invoice_number ?? "", noSupplier: !supplierId, zeroTotal,
+        subject, from, messageLink,
+      },
+    }, ["invoiceId"]);
+    result.alerts++;
+  }
+
   // Update supplier_categories + categories usage (tracks the FINAL category)
   if (supplierId && finalCategory) {
     const { data: existingSc } = await supabase
@@ -2298,22 +2760,25 @@ async function handleInvoiceFile(
       .eq("supplier_id", supplierId)
       .eq("category", finalCategory)
       .maybeSingle();
-    if (existingSc) {
-      await supabase.from("supplier_categories")
-        .update({ usage_count: (existingSc.usage_count ?? 0) + 1, last_used_at: new Date().toISOString() })
-        .eq("id", existingSc.id);
-    } else {
-      await supabase.from("supplier_categories")
-        .insert({ supplier_id: supplierId, category: finalCategory, usage_count: 1 });
-    }
+    // Bookkeeping, not the invoice: a failure is logged (it decides the next
+    // invoice's default category) and never fails the document.
+    const scRes = existingSc
+      ? await supabase.from("supplier_categories")
+          .update({ usage_count: (existingSc.usage_count ?? 0) + 1, last_used_at: new Date().toISOString() })
+          .eq("id", existingSc.id)
+      : await supabase.from("supplier_categories")
+          .insert({ supplier_id: supplierId, category: finalCategory, usage_count: 1 });
+    if (scRes.error) await log("warn", `supplier category usage not recorded: ${scRes.error.message}`, { supplierId, finalCategory }, msgId);
 
     if (!categoryNames.includes(finalCategory)) {
-      await supabase.from("categories").insert({ name: finalCategory, usage_count: 1 });
+      const { error: cErr } = await supabase.from("categories").insert({ name: finalCategory, usage_count: 1 });
+      if (cErr) await log("warn", `new category not recorded: ${cErr.message}`, { finalCategory }, msgId);
       categoryNames.push(finalCategory);
     } else {
       const { data: cat } = await supabase.from("categories").select("usage_count").eq("name", finalCategory).single();
       if (cat) {
-        await supabase.from("categories").update({ usage_count: (cat.usage_count ?? 0) + 1 }).eq("name", finalCategory);
+        const { error: cErr } = await supabase.from("categories").update({ usage_count: (cat.usage_count ?? 0) + 1 }).eq("name", finalCategory);
+        if (cErr) await log("warn", `category usage not recorded: ${cErr.message}`, { finalCategory }, msgId);
       }
     }
   }
@@ -2321,12 +2786,39 @@ async function handleInvoiceFile(
   // The third leg of the chain, opened by the invoice itself — see
   // `openPipelineForInvoice` below. Never for a credit note (nothing arrived) and
   // never for a duplicate (the original already carries the chain).
+  //
+  // FIRST the automatic match (`autoLinkDelivery`): when exactly one delivery of
+  // this supplier fits this invoice, the invoice belongs to IT, and opening a
+  // shell beside it would put two rows on the screen for one shipment. Only an
+  // invoice that matched nothing goes on to open a pipeline of its own.
   if (insertedId && supplierId && !isDuplicate && !ctx.isCreditNote) {
-    await openPipelineForInvoice(supabase, log, msgId, {
+    const linkedNote = await autoLinkDelivery(supabase, log, msgId, supplierId, {
+      invoiceId: String(insertedId), date: extracted.invoice_date ?? null,
+    });
+    if (!linkedNote) {
+      await openPipelineForInvoice(supabase, log, msgId, {
+        invoiceId:     String(insertedId),
+        supplierId,
+        supplierName:  supplierDisplayName || extracted.vendor_name || "",
+        invoiceDate:   extracted.invoice_date ?? null,
+      });
+    }
+  }
+
+  // A credit note is a negative invoice AND a returns row (owner, 31.10). The
+  // invoice moves the balance; the returns row is documentation — the open
+  // return it answers, closed, or a new closed one that says where it came from.
+  // Never for a duplicate: the original already found (or opened) its return.
+  if (insertedId && supplierId && !isDuplicate && ctx.isCreditNote) {
+    await autoLinkCreditToReturn(supabase, log, msgId, {
       invoiceId:     String(insertedId),
       supplierId,
-      supplierName:  supplierDisplayName || extracted.vendor_name || "",
+      invoiceNumber: extracted.invoice_number ?? "",
       invoiceDate:   extracted.invoice_date ?? null,
+      totalAmount:   Number(money.values.total_amount ?? 0),
+      storagePath:   storagePath || null,
+      from,
+      supplierName:  supplierDisplayName || extracted.vendor_name || "",
     });
   }
 
@@ -2431,6 +2923,392 @@ async function openPipelineForInvoice(
   }
 }
 
+// ═══ Automatic matching on arrival ═══════════════════════════════════════════
+//
+// The owner's rules (31.10 / 05.11.2026), decided by `_shared/matching.ts` — the
+// byte twin of the file the demo and the screens use — and only WRITTEN here:
+//
+//   · nothing links before `matching_start_date`, and with no start date nothing
+//     links at all — a start date nobody chose is a decision nobody made;
+//   · a delivery note and an invoice link only when each is the other's ONLY
+//     candidate (same supplier, same amount to the agora, within DN_WINDOW_DAYS,
+//     neither side already taken). Two candidates, a partial, a combination —
+//     nothing is linked, and Settings → התאמות says why;
+//   · a link is final, automatic or not (owner, 28.11 — no approval step);
+//   · a credit note lands on the one open return of the same amount, opens a
+//     closed one of its own when there is none, and raises an
+//     `ambiguous_credit_note` alert — touching nothing — when there are two or
+//     more (`returnForCredit`, owner 25.11.2026).
+//
+// Every helper here is best-effort and never fails the ingest: the document is
+// already filed, and the weekly run (hadas-api `POST /matching/run`) applies the
+// same rules again. Losing a document over a link would be the larger loss.
+
+type MatchingSettings = { startDate: string | null };
+
+/**
+ * `matching_start_date`, read per document — the owner moves it in Settings and
+ * a run must not act on a value she already changed. An
+ * unreadable setting means NO start date, i.e. nothing links: guessing one would
+ * link history nobody asked to have linked.
+ */
+async function loadMatchingSettings(
+  supabase: SupabaseClient, log: Logger, msgId: string,
+): Promise<MatchingSettings> {
+  const { data, error } = await supabase.from("app_settings")
+    .select("key, value").in("key", [MATCHING_START_KEY]);
+  if (error) {
+    await log("warn", `matching settings unreadable — no automatic linking: ${error.message}`, {}, msgId);
+    return { startDate: null };
+  }
+  const rows = (data ?? []) as Array<{ key: string; value: unknown }>;
+  const get = (k: string) => String(rows.find(r => r.key === k)?.value ?? "").trim();
+  const start = get(MATCHING_START_KEY);
+  return {
+    // Same test as the screen's useMatchingStart: a YYYY-MM-DD or nothing.
+    startDate: /^\d{4}-\d{2}-\d{2}$/.test(start) ? start : null,
+  };
+}
+
+/** `2026-11-01` ± n days, as YYYY-MM-DD (UTC, so no DST edge moves the day). */
+function shiftIsoDay(iso: string, days: number): string {
+  const t = Date.parse(iso.slice(0, 10));
+  return new Date(t + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** The legacy `status` mirror for a stage — the same table as hadas-api's legacyStatusFor. */
+function legacyNoteStatusFor(stage: string, linkCount: number): string {
+  switch (stage) {
+    case "in_ledger":         return "archived";
+    case "awaiting_invoice":  return "unlinked";
+    default:                  return linkCount > 0 ? "linked" : "pending";
+  }
+}
+
+/**
+ * Re-derive a delivery note's stage after a link was added — a deliberate MIRROR
+ * of hadas-api's `recomputeNoteStage` (this function cannot import from there),
+ * without its `goodsArrived` branch: nothing at ingest witnesses goods arriving.
+ *
+ *   still awaiting_goods                  → stays awaiting_goods
+ *   has invoices                          → in_ledger  (a link is final — owner, 28.11)
+ *   no invoices, settled by a receipt     → in_ledger
+ *   no invoices                           → awaiting_invoice
+ *
+ * Writes stage + the `status` and `invoice_id` mirrors together, so the three
+ * never disagree. Returns the error text, or null.
+ */
+async function recomputeNoteStageAtIngest(supabase: SupabaseClient, noteId: string): Promise<string | null> {
+  const { data: note, error: readErr } = await supabase.from("delivery_notes")
+    .select("id, stage, invoice_id, receipt_settled_at").eq("id", noteId).maybeSingle();
+  if (readErr) return readErr.message;
+  if (!note) return `delivery note ${noteId} not found`;
+  const { data: linkRows, error: linkErr } = await supabase.from("delivery_note_invoices")
+    .select("invoice_id").eq("delivery_note_id", noteId);
+  if (linkErr) return linkErr.message;
+  const links = ((linkRows ?? []) as Array<{ invoice_id: string }>).map(r => String(r.invoice_id));
+
+  let stage: string;
+  if (note.stage === "awaiting_goods") {
+    stage = "awaiting_goods";
+  } else if (links.length > 0) {
+    stage = "in_ledger";
+  } else {
+    stage = note.receipt_settled_at ? "in_ledger" : "awaiting_invoice";
+  }
+  const current = note.invoice_id ? String(note.invoice_id) : null;
+  const mirror  = current && links.includes(current) ? current : (links[0] ?? null);
+  const { error } = await supabase.from("delivery_notes")
+    .update({ stage, status: legacyNoteStatusFor(stage, links.length), invoice_id: mirror })
+    .eq("id", noteId);
+  return error ? error.message : null;
+}
+
+/**
+ * Link a just-filed invoice to its delivery note — or a just-filed delivery note
+ * to its invoice — when `matchDeliveries` finds exactly one pair for it.
+ * Returns the id of the document on the other side, or null when nothing linked.
+ *
+ * The pool is the supplier's own documents: every rule in the match is
+ * per-supplier, so nothing outside it can change the answer. Invoices are read
+ * within 2×DN_WINDOW_DAYS of the new document — the only ones that can be a
+ * candidate of a note that can be a candidate of it — and open notes are read
+ * whole from the start date, because a rival note of the same amount makes the
+ * pair ambiguous wherever its date falls.
+ */
+async function autoLinkDelivery(
+  supabase: SupabaseClient,
+  log: Logger,
+  msgId: string,
+  supplierId: string,
+  doc: { invoiceId: string; date: string | null } | { noteId: string; date: string | null },
+): Promise<string | null> {
+  const isInvoice = "invoiceId" in doc;
+  const selfId = isInvoice ? doc.invoiceId : doc.noteId;
+  const ctx = isInvoice ? { invoiceId: selfId } : { deliveryNoteId: selfId };
+  try {
+    const settings = await loadMatchingSettings(supabase, log, msgId);
+    if (!settings.startDate) {
+      await log("info", "auto-match skipped — no matching_start_date set", ctx, msgId);
+      return null;
+    }
+    const d = String(doc.date ?? "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d < settings.startDate) {
+      await log("info", "auto-match skipped — dated before matching_start_date (or undated)",
+        { ...ctx, date: d || null, startDate: settings.startDate }, msgId);
+      return null;
+    }
+
+    const lo = shiftIsoDay(d, -2 * DN_WINDOW_DAYS);
+    const fromDay = lo > settings.startDate ? lo : settings.startDate;
+    const { data: invRows, error: invErr } = await supabase.from("invoices")
+      .select("id, supplier_id, invoice_date, total_amount, is_duplicate, has_error")
+      .eq("supplier_id", supplierId)
+      .gte("invoice_date", fromDay)
+      .lte("invoice_date", shiftIsoDay(d, 2 * DN_WINDOW_DAYS));
+    if (invErr) throw new Error(`invoices read failed: ${invErr.message}`);
+    const invoices = (invRows ?? []) as Array<Record<string, unknown>>;
+    const invIds = invoices.map(i => String(i.id));
+
+    const noteCols = "id, supplier_id, date, amount, invoice_id, intake_source, is_duplicate, receipt_settled_at";
+    // Open candidates: from the start date, no invoice on the row (the rest of
+    // "open" — no link row, not settled, a real delivery — is matching.ts's call).
+    const { data: openRows, error: openErr } = await supabase.from("delivery_notes")
+      .select(noteCols).eq("supplier_id", supplierId)
+      .gte("date", settings.startDate).is("invoice_id", null);
+    if (openErr) throw new Error(`delivery notes read failed: ${openErr.message}`);
+    // Notes that hold one of these invoices through the legacy column — they make
+    // that invoice taken even when no link row says so.
+    const { data: holdRows, error: holdErr } = invIds.length
+      ? await supabase.from("delivery_notes").select(noteCols).in("invoice_id", invIds)
+      : { data: [], error: null };
+    if (holdErr) throw new Error(`delivery notes read failed: ${holdErr.message}`);
+    const notesById = new Map<string, Record<string, unknown>>();
+    for (const n of [...(openRows ?? []), ...(holdRows ?? [])] as Array<Record<string, unknown>>) {
+      notesById.set(String(n.id), n);
+    }
+    const notes = [...notesById.values()];
+    const noteIds = notes.map(n => String(n.id));
+
+    // Link rows touching either side — a note with one is not open, an invoice
+    // with one is taken (an invoice-opened pipeline shell included).
+    const linkMap = new Map<string, DnLink>();
+    for (const [col, ids] of [["invoice_id", invIds], ["delivery_note_id", noteIds]] as const) {
+      if (!ids.length) continue;
+      const { data, error } = await supabase.from("delivery_note_invoices")
+        .select("delivery_note_id, invoice_id").in(col, ids);
+      if (error) throw new Error(`delivery_note_invoices read failed: ${error.message}`);
+      for (const l of (data ?? []) as Array<{ delivery_note_id: string; invoice_id: string }>) {
+        linkMap.set(`${l.delivery_note_id}|${l.invoice_id}`,
+          { delivery_note_id: String(l.delivery_note_id), invoice_id: String(l.invoice_id) });
+      }
+    }
+
+    const now = new Date().toISOString();
+    const { add, ambiguous } = matchDeliveries({
+      notes, invoices, links: [...linkMap.values()], startDate: settings.startDate, now,
+    });
+    const mine = add.find(l => isInvoice ? l.invoice_id === selfId : l.delivery_note_id === selfId);
+    if (!mine) {
+      const amb = ambiguous.filter(a => isInvoice
+        ? a.candidates.some(c => String(c.id) === selfId)
+        : String(a.note.id) === selfId);
+      if (amb.length) {
+        await log("info", "auto-match: more than one candidate — left for a person", {
+          ...ctx,
+          notes:      amb.map(a => String(a.note.id)),
+          candidates: [...new Set(amb.flatMap(a => a.candidates.map(c => String(c.id))))],
+        }, msgId);
+      } else {
+        await log("info", "auto-match: no matching " + (isInvoice ? "delivery note" : "invoice"), ctx, msgId);
+      }
+      return null;
+    }
+
+    // A link is final (owner, 28.11) — no approval step.
+    const { error: insErr } = await supabase.from("delivery_note_invoices").insert({
+      delivery_note_id: mine.delivery_note_id,
+      invoice_id:       mine.invoice_id,
+      matched_by:       "auto",
+    });
+    if (insErr) {
+      // 23505: the pair exists already (a concurrent run made it) — that is the
+      // outcome we wanted, so re-derive the stage and report it as linked.
+      if (insErr.code !== "23505") throw new Error(`link insert failed: ${insErr.message}`);
+    }
+    const stageErr = await recomputeNoteStageAtIngest(supabase, mine.delivery_note_id);
+    if (stageErr) {
+      await log("warn", `auto-match linked, but the note's stage was not re-derived: ${stageErr}`,
+        { deliveryNoteId: mine.delivery_note_id, invoiceId: mine.invoice_id }, msgId);
+    }
+    await log("info", "auto-matched delivery note ↔ invoice", {
+      deliveryNoteId: mine.delivery_note_id,
+      invoiceId:      mine.invoice_id,
+      from:           isInvoice ? "invoice" : "delivery_note",
+    }, msgId);
+    return isInvoice ? mine.delivery_note_id : mine.invoice_id;
+  } catch (e) {
+    await log("warn", `auto-match step failed: ${e instanceof Error ? e.message : String(e)}`, ctx, msgId);
+    return null;
+  }
+}
+
+/**
+ * A credit note filed as a negative invoice finds its return (owner, 31.10: "a
+ * credit note is a negative invoice AND a returns row").
+ *
+ * Emailed AND photographed credit notes both arrive here (25.11.2026 — the
+ * camera's own "close the latest open return" branch is gone). A credit already
+ * spent is never spent twice, the closing status is `RETURN_CREDITED_STATUS`, and
+ * the choice is made by `returnForCredit`: exactly one open return of the same
+ * amount → attach; none → a new closed one; two or more → an
+ * `ambiguous_credit_note` alert carrying the candidates, and nothing written to
+ * `returns`. A return the OLD camera path closed with this credit note's number
+ * is adopted (its invoice filled in), never answered with a second return.
+ */
+async function autoLinkCreditToReturn(
+  supabase: SupabaseClient,
+  log: Logger,
+  msgId: string,
+  c: {
+    invoiceId: string; supplierId: string; invoiceNumber: string; invoiceDate: string | null;
+    totalAmount: number; storagePath: string | null; from: string; supplierName: string;
+  },
+): Promise<void> {
+  const ctx = { invoiceId: c.invoiceId, supplierId: c.supplierId };
+  try {
+    const settings = await loadMatchingSettings(supabase, log, msgId);
+    if (!settings.startDate) {
+      await log("info", "credit note not matched to a return — no matching_start_date set", ctx, msgId);
+      return;
+    }
+    const d = String(c.invoiceDate ?? "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d < settings.startDate) {
+      await log("info", "credit note not matched to a return — dated before matching_start_date (or undated)",
+        { ...ctx, date: d || null, startDate: settings.startDate }, msgId);
+      return;
+    }
+    const amount = round2(Math.abs(c.totalAmount));
+    if (!(amount > 0)) {
+      await log("info", "credit note not matched to a return — no readable amount", ctx, msgId);
+      return;
+    }
+
+    // Already answered: a return carries this very credit invoice.
+    const { data: done, error: doneErr } = await supabase.from("returns")
+      .select("id").eq("credit_invoice_id", c.invoiceId).limit(1);
+    if (doneErr) throw new Error(`returns lookup failed: ${doneErr.message}`);
+    if (done && done.length > 0) {
+      await log("info", `credit note already on return ${done[0].id} — not matched again`, ctx, msgId);
+      return;
+    }
+
+    const number = c.invoiceNumber.trim();
+    const creditFields = {
+      credit_invoice_id:           c.invoiceId,
+      matched_by:                  "auto",
+      supplier_credit_note_number: number || null,
+      supplier_credit_note_date:   d,
+      supplier_credit_note_amount: amount,
+      email_sender:                c.from || null,
+      status:                      RETURN_CREDITED_STATUS,
+    };
+
+    // The same paper, already applied by the camera path (by its number): adopt
+    // that return — fill in the invoice — instead of opening a second one.
+    if (number) {
+      const { data: byNum, error: numErr } = await supabase.from("returns")
+        .select("id, credit_invoice_id").eq("supplier_id", c.supplierId)
+        .eq("supplier_credit_note_number", number).limit(1);
+      if (numErr) throw new Error(`returns lookup failed: ${numErr.message}`);
+      const hit = byNum?.[0];
+      if (hit) {
+        if (!hit.credit_invoice_id) {
+          const { error } = await supabase.from("returns")
+            .update({ credit_invoice_id: c.invoiceId, status: RETURN_CREDITED_STATUS }).eq("id", hit.id).is("credit_invoice_id", null);
+          if (error) throw new Error(`return update failed: ${error.message}`);
+          await log("info", `credit note joined return ${hit.id}, already closed by the same credit-note number`,
+            { ...ctx, returnId: hit.id, creditNoteNumber: number }, msgId);
+        } else {
+          await log("info", `credit-note number already applied to return ${hit.id} — not matched again`,
+            { ...ctx, returnId: hit.id, creditNoteNumber: number }, msgId);
+        }
+        return;
+      }
+    }
+
+    // Which returns are still open is `isOpenReturn`'s call (inside
+    // returnForCredit) — the same test the weekly run and the demo apply.
+    const { data: openRows, error: openErr } = await supabase.from("returns")
+      .select("id, supplier_id, amount, status, date, reason, created_by, credit_invoice_id, supplier_credit_note_number")
+      .eq("supplier_id", c.supplierId).is("credit_invoice_id", null);
+    if (openErr) throw new Error(`returns search failed: ${openErr.message}`);
+
+    const credit = {
+      id: c.invoiceId, supplier_id: c.supplierId, total_amount: -amount,
+      invoice_number: number, invoice_date: d,
+    };
+    const where = returnForCredit(credit, (openRows ?? []) as Array<Record<string, unknown>>);
+
+    if ("ambiguous" in where) {
+      // Two or more open returns fit: no return is touched and none is opened.
+      // She picks, from the alert. One alert per credit note, ever — keyed on
+      // the invoice id, not on the email, so the weekly run sees it too.
+      const { data: had, error: hadErr } = await supabase.from("alerts").select("id")
+        .eq("type", AMBIGUOUS_CREDIT_ALERT).filter("payload->>invoiceId", "eq", c.invoiceId).limit(1);
+      if (hadErr) throw new Error(`alerts lookup failed: ${hadErr.message}`);
+      if (had && had.length > 0) {
+        await log("info", "credit note fits several open returns — alert already raised", ctx, msgId);
+        return;
+      }
+      const alert = ambiguousCreditAlert(credit, where.ambiguous, c.supplierName);
+      const { error: alErr } = await supabase.from("alerts").insert({
+        ...alert,
+        payload: { ...alert.payload, gmailMessageId: msgId, storageUrl: c.storagePath, senderEmail: c.from || null },
+        status: "unread",
+      });
+      if (alErr) throw new Error(`alert insert failed: ${alErr.message}`);
+      await log("info", `credit note fits ${where.ambiguous.length} open returns — left for her to pick`,
+        { ...ctx, candidates: where.ambiguous.map(r => r.id), amount }, msgId);
+      return;
+    }
+    if ("attachTo" in where) {
+      const returnId = String(where.attachTo.id);
+      // `.is(credit_invoice_id, null)`: a concurrent run that got there first wins,
+      // and this one does not overwrite it.
+      const { data: upd, error } = await supabase.from("returns")
+        .update(creditFields).eq("id", returnId).is("credit_invoice_id", null).select("id");
+      if (error) throw new Error(`return update failed: ${error.message}`);
+      if (!upd || upd.length === 0) {
+        await log("info", `return ${returnId} was answered by another credit meanwhile — left as is`, ctx, msgId);
+        return;
+      }
+      await log("info", `credit note auto-matched to return ${returnId} and closed it`,
+        { ...ctx, returnId, amount }, msgId);
+      return;
+    }
+
+    // No open return of this amount at all: the credit opens its own, already
+    // closed, row.
+    const { data: created, error: insErr } = await supabase.from("returns").insert({
+      supplier_id:      c.supplierId,
+      date:             d,
+      amount,
+      reason:           "נפתח מחשבונית זיכוי",
+      opened_by_credit: true,
+      created_by:       "מהמייל",
+      gmail_message_id: msgId,
+      storage_url:      c.storagePath,
+      ...creditFields,
+    }).select("id").single();
+    if (insErr) throw new Error(`return insert failed: ${insErr.message}`);
+    await log("info", `credit note opened closed return ${created?.id ?? "?"} — no open return of this amount`,
+      { ...ctx, returnId: created?.id ?? null, amount }, msgId);
+  } catch (e) {
+    await log("warn", `credit-note → return step failed: ${e instanceof Error ? e.message : String(e)}`, ctx, msgId);
+  }
+}
+
 async function ingestInvoices(
   supabase: SupabaseClient,
   opts: IngestOptions = {},
@@ -2458,9 +3336,14 @@ async function ingestInvoices(
     .lt("locked_at", new Date(Date.now() - LEASE_TTL_MS).toISOString())
     .select("id");
   if (leaseErr) {
-    // Fail OPEN: if the lock row/table is unreachable (e.g. migration not yet
-    // applied) proceed without single-flight rather than halt ingestion entirely.
-    await log("warn", `ingest_lock unavailable — proceeding without single-flight`, { error: leaseErr.message });
+    // Fail CLOSED. This used to proceed without single-flight, but an error here
+    // says nothing about whether another run is mid-email — and two runs on one
+    // email file it twice (a second Drive copy at the least). Skipping one tick
+    // costs a few minutes; the next tick retries. The lock migration
+    // (20260719000000) has long been applied, so this is a transient DB error.
+    await log("error", `ingest_lock unavailable — skipping this run`, { error: leaseErr.message });
+    result.errors.push(`ingest_lock unavailable: ${leaseErr.message}`);
+    return result;
   } else if (!leased || leased.length === 0) {
     await log("info", "another ingest run holds the lease — exiting");
     return result;
@@ -2561,18 +3444,21 @@ async function ingestInvoices(
   if (messageIds.length === 0) return result;
 
   // Load suppliers + categories once
-  const { data: supplierRows } = await supabase.from("suppliers").select("id, name, category, hp, alt_names, email");
+  // Every supplier, paged, and a failed read STOPS the run (loadAllSuppliers).
+  const supplierRows = await loadAllSuppliers(supabase);
   const suppliers: SupplierRow[] = supplierRows ?? [];
   const { data: catRows } = await supabase.from("categories").select("name");
   const categoryNames: string[] = (catRows ?? []).map((r: { name: string }) => r.name);
 
   const managerEmail = Deno.env.get("GMAIL_USER_EMAIL") ?? "";
   const approvalThreshold = await loadApprovalThreshold(supabase, log);
+  const excludedSenders   = await loadExcludedSenders(supabase, log);
   await log("info", "invoice approval gate", {
     threshold: approvalThreshold, active: approvalThreshold !== null,
   });
 
   for (const msgId of messageIds) {
+    transientThisEmail = false;
     // Hoisted so the per-message catch below can reference them when a failure
     // (e.g. extractInvoice throwing) unwinds out of the try. `docType` is hoisted
     // for the same reason and one more: the parked-failure alert is chosen by it,
@@ -2581,18 +3467,45 @@ async function ingestInvoices(
     let from        = "";
     let messageLink = `https://mail.google.com/mail/u/0/#all/${msgId}`;
     let docType: DocType = "unknown";
+    // When the email arrived — so an "outage" that has lasted a day stops being
+    // one (see recordFailureAndMaybePark). Empty until the message is read.
+    let emailArrivedAt = "";
     try {
       // Idempotency fast-path: if this email already produced any invoice row,
       // skip it. limit(1) (not maybeSingle) because one email can now legitimately
       // hold multiple invoice rows; the processed-label Gmail filter is the real
       // idempotency guard, this is just a cheap re-run short-circuit.
-      const { data: dupRows } = await supabase
+      //
+      // NOT when the email has a live `ingest_failures` row. That row means a
+      // previous run filed SOME of its files and failed on others, and left the
+      // email unlabeled precisely so this run would retry the rest. Short-
+      // circuiting on "any row exists" labelled it processed and deleted the
+      // failure record, so the failed file was never retried and nothing said so.
+      // Such an email goes through the full path instead; the files already filed
+      // are skipped there by the per-file dedup guard in handleInvoiceFile.
+      const { data: dupRows, error: dupRowsErr } = await supabase
         .from("invoices")
         .select("id")
         .eq("gmail_message_id", msgId)
         .limit(1);
+      if (dupRowsErr) throw new Error(`already-ingested check failed: ${dupRowsErr.message}`);
       const dup = dupRows?.[0] ?? null;
+      let pendingRetry = false;
       if (dup) {
+        const { data: failRows, error: failErr } = await supabase
+          .from("ingest_failures")
+          .select("gmail_message_id")
+          .eq("gmail_message_id", msgId)
+          .limit(1);
+        // A failed read cannot rule a retry out — take the full path, which is
+        // dedup-guarded, rather than label an email that may be half-filed.
+        pendingRetry = !!failErr || (failRows?.length ?? 0) > 0;
+        if (pendingRetry) {
+          await log("info", "partly ingested with a recorded failure — reprocessing for retry",
+            { invoiceId: dup.id, failureReadError: failErr?.message }, msgId);
+        }
+      }
+      if (dup && !pendingRetry) {
         await log("info", "already ingested, applying processed label", { invoiceId: dup.id }, msgId);
         await markProcessed(supabase, token, msgId, destProcessed, sourceLabelId);
         result.skipped++;
@@ -2605,6 +3518,7 @@ async function ingestInvoices(
       const bodyText   = extractBodyText(message);
       const rawHtml    = extractRawHtml(message);
       const emailTs    = new Date(parseInt(message.internalDate, 10)).toISOString();
+      emailArrivedAt = emailTs;
       messageLink = buildGmailLink(
         msgId, await getIngestMailbox(token, log, msgId), message.threadId,
       );
@@ -2620,6 +3534,31 @@ async function ingestInvoices(
       // all. classifyBySubject depends on nothing but the subject string, so it
       // belongs up here; the AI CONTENT fallback stays below, where a file exists.
       docType = classifyBySubject(subject);
+
+      // ── Never ingested: donation receipts and senders she excluded ──
+      // (see isDonationReceipt). Before the receipt check, before any download,
+      // and before any supplier lookup — a donation must not open a card.
+      {
+        const names = findAttachments(message).map((a) => a.filename ?? "");
+        const why = isDonationReceipt(subject, names) ? "donation receipt"
+          : isExcludedSender(from, excludedSenders) ? "excluded sender"
+          : null;
+        if (why) {
+          await log("info", `${why} — deliberately NOT ingested`, { subject, from, files: names }, msgId);
+          // Visible beyond the log's 30 days (review 01.12, small 5): one quiet
+          // "info" alert per email, as for a receipt. A rule that skips the wrong
+          // file — any name starting "Asakim_" — shows up on screen, not nowhere.
+          await insertAlertOnce(supabase, log, msgId, {
+            type:    "ingest_skipped",
+            title:   why === "donation receipt" ? "קבלת תרומה — לא נקלטה" : "שולח מוחרג — לא נקלט",
+            message: `המייל "${subject}" מ-${from} לא נקלט בכוונה (${why === "donation receipt" ? "זוהה כקבלת תרומה" : "השולח ברשימת המוחרגים"}). אם זו טעות — לפתוח את המייל ולקלוט ידנית.`,
+            payload: { gmailMessageId: msgId, subject, from, messageLink, files: names, reason: why },
+          });
+          await markProcessed(supabase, token, msgId, destProcessed, sourceLabelId);
+          result.skipped++;
+          continue;
+        }
+      }
 
       // ── RECEIPTS DO NOT ENTER THE SYSTEM (owner's rule, 2026-08-05) ──
       // A קבלה is proof that a payment was made; it carries no tax obligation and
@@ -2770,7 +3709,7 @@ async function ingestInvoices(
       // These are NEVER subjected to quickInvoiceCheck (that ad-gate is
       // invoice-only — it's what previously discarded statements). Credit notes
       // fall through to the invoice path below.
-      if (docType !== "invoice" && !isCreditNote) {
+      if (docType !== "invoice" && docType !== "return_doc") {
         let allSaved = true;
         for (const f of usableFiles) {
           const ok = await handleNonInvoice(supabase, log, msgId, suppliers, {
@@ -2791,7 +3730,7 @@ async function ingestInvoices(
           await log("warn", "a document write failed — leaving email unlabeled for retry", { docType }, msgId);
           await recordFailureAndMaybePark(
             supabase, log, token, msgId, destFailed,
-            { subject, from, messageLink }, "a document write failed", docType);
+            { subject, from, messageLink }, "a document write failed", docType, emailArrivedAt);
           continue;
         }
         await markProcessed(supabase, token, msgId, destProcessed, sourceLabelId);
@@ -2853,7 +3792,7 @@ async function ingestInvoices(
           { created, alerted, skipped, ads, errored }, msgId);
         await recordFailureAndMaybePark(
           supabase, log, token, msgId, destFailed,
-          { subject, from, messageLink }, `${errored} invoice file(s) errored`, docType);
+          { subject, from, messageLink }, `${errored} invoice file(s) errored`, docType, emailArrivedAt);
         continue;
       }
 
@@ -2868,20 +3807,30 @@ async function ingestInvoices(
 
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      // A Drive call (shared module) carries its status on the error itself.
+      const st = (err as { status?: unknown })?.status;
+      if (typeof st === "number" && TRANSIENT_STATUS.has(st)) transientThisEmail = true;
+      const labelOnly = !!(err as { labelFailure?: unknown })?.labelFailure;
       await log("error", `unhandled exception: ${msg}`, undefined, msgId);
       result.errors.push(`Error processing ${msgId}: ${msg}`);
       await recordFailureAndMaybePark(
         supabase, log, token, msgId, destFailed,
-        { subject, from, messageLink }, msg, docType);
+        { subject, from, messageLink }, msg, docType, emailArrivedAt, labelOnly);
     }
+  }
+
+  if (!opts.requeueFailed) {
+    await sweepParkedWithoutAlert(supabase, log, token, destFailed);
   }
 
   return result;
   } finally {
     // Release only our own lease (reset to epoch) so the next run starts at once.
-    await supabase.from("ingest_lock")
+    const { error: relErr } = await supabase.from("ingest_lock")
       .update({ locked_at: new Date(0).toISOString() })
       .eq("id", 1).eq("holder", runId);
+    // Not fatal (the lease expires by itself), but the next run waits for it.
+    if (relErr) await log("warn", `ingest lock not released — next run waits for the lease to expire: ${relErr.message}`, {});
   }
 }
 
@@ -2944,8 +3893,8 @@ async function extractDeliveryNote(
   // was cut mid-array, the JSON never closed, parseJsonRobust returned null, the retry
   // ran under the SAME cap and was cut at the same place, and the note was parked as a
   // failed *invoice* after MAX_INGEST_ATTEMPTS. extractInvoice has always used the full
-  // budget for the same reason; extractReturn/extractStatement stay small because their
-  // schemas are fixed-size.
+  // budget for the same reason; extractStatement stays small because its
+  // schema is fixed-size.
   const raw = await anthropicMessage(
     ANTHROPIC_MODEL_EXTRACTOR,
     [{ role: "user", content: [buildDocumentBlock(doc.mimeType, doc.bytes), { type: "text", text: prompt }] }],
@@ -3020,58 +3969,6 @@ function readLineItems(raw: unknown): ParsedLine[] {
       return { item: String(entry ?? "").trim(), quantity: "", price: "" };
     })
     .filter(l => l.item || l.quantity || l.price);
-}
-
-interface ExtractedReturn {
-  vendor_name:        string;
-  /** Issuer's company number. Empty when the document does not carry one. */
-  hp:                 string;
-  credit_note_number: string;
-  date:               string; // YYYY-MM-DD
-  amount:             number;
-  reason:             string;
-  detail:             string;
-}
-
-async function extractReturn(
-  doc: { mimeType: string; bytes: Uint8Array },
-): Promise<ExtractedReturn> {
-  const prompt =
-    "אתה מנתח תעודות זיכוי וחזרות. חלץ את הפרטים מהמסמך וחזור ב-JSON בלבד.\n" +
-    '{"vendor_name":"","hp":"","credit_note_number":"","date":"","amount":0,"reason":"","detail":""}\n' +
-    "כללים: תאריך YYYY-MM-DD, amount = סכום מוחזר (מספר חיובי), credit_note_number = מספר תעודת הזיכוי שהונפק על ידי הספק, " +
-    "hp = ח.פ / ע.מ של הספק המנפיק (ולא של העסק המקבל) — ספרות בלבד, ריק אם אינו מופיע.";
-  const raw = await anthropicMessage(
-    ANTHROPIC_MODEL_EXTRACTOR,
-    [{ role: "user", content: [buildDocumentBlock(doc.mimeType, doc.bytes), { type: "text", text: prompt }] }],
-    512,
-  );
-  let parsed = parseJsonRobust(raw);
-  if (parsed === null) {
-    const retryRaw = await anthropicMessage(
-      ANTHROPIC_MODEL_EXTRACTOR,
-      [{ role: "user", content: [
-        buildDocumentBlock(doc.mimeType, doc.bytes),
-        { type: "text", text: "ענה ב-JSON בלבד ללא markdown וללא הסבר:\n" +
-          '{"vendor_name":"","hp":"","credit_note_number":"","date":"","amount":0,"reason":"","detail":""}' },
-      ] }],
-      512,
-    );
-    parsed = parseJsonRobust(retryRaw);
-    if (parsed === null) {
-      throw new Error(`extractReturn failed after retry. Raw: ${raw.slice(0, 500)}`);
-    }
-  }
-  const p = parsed as Record<string, unknown>;
-  return {
-    vendor_name:        String(p.vendor_name ?? ""),
-    hp:                 String(p.hp ?? ""),
-    credit_note_number: String(p.credit_note_number ?? ""),
-    date:               String(p.date ?? ""),
-    amount:             Number(p.amount ?? 0),
-    reason:             String(p.reason ?? ""),
-    detail:             String(p.detail ?? ""),
-  };
 }
 
 interface ExtractedStatement {
@@ -3440,6 +4337,25 @@ interface StatementLedgerResult {
  * Returns null when a read failed — the caller then leaves the statement at
  * `needs_review` rather than filing a verdict it could not compute.
  */
+/**
+ * Every row of one supplier from `table`, paged by id. PostgREST answers at most
+ * 1000 rows: a supplier past that had its statement compared against a balance
+ * built from part of its history — a false mismatch, or a false "תואם", with no
+ * tolerance band to hide it (29.11.2026).
+ */
+async function pagedForSupplier(
+  supabase: SupabaseClient, table: string, columns: string, supplierId: string,
+): Promise<{ data: Record<string, unknown>[] | null; error: { message: string } | null }> {
+  const out: Record<string, unknown>[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from(table).select(columns)
+      .eq("supplier_id", supplierId).order("id").range(from, from + 999);
+    if (error) return { data: null, error };
+    out.push(...((data ?? []) as unknown as Record<string, unknown>[]));
+    if (!data || data.length < 1000) return { data: out, error: null };
+  }
+}
+
 async function computeStatementLedger(
   supabase:   SupabaseClient,
   log:        Logger,
@@ -3459,12 +4375,8 @@ async function computeStatementLedger(
       .select("opening_balance, payment_arrangement")
       .eq("id", supplierId)
       .maybeSingle(),
-    supabase.from("invoices")
-      .select("id, supplier_id, total_amount, invoice_date, invoice_number, is_duplicate, has_error")
-      .eq("supplier_id", supplierId),
-    supabase.from("payments")
-      .select("id, supplier_id, amount, payment_date, payment_type, status, receipt_settled_at")
-      .eq("supplier_id", supplierId),
+    pagedForSupplier(supabase, "invoices", "id, supplier_id, total_amount, invoice_date, invoice_number, is_duplicate, has_error", supplierId),
+    pagedForSupplier(supabase, "payments", "id, supplier_id, amount, payment_date, payment_type, status, receipt_settled_at", supplierId),
     // The statement is compared against OUR balance, which means the balance the
     // screens actually show. Omitting the resets here would reconcile against a
     // figure nobody sees any more and raise a mismatch for every zeroed ledger.
@@ -3587,8 +4499,15 @@ async function reparseDeliveryNotes(
       // Holes only. `??=` is not enough here because the columns hold 0 and ''
       // rather than null for "never read", so each field states its own test.
       const patch: Record<string, unknown> = { reparsed_at: stamp };
+      //
+      // The priced table replaces a figureless list (what the old prompt wrote),
+      // but never a list that already carries quantities or prices: the old
+      // extractor produced none, so those came either from a person (typed on
+      // the screen) or from an extraction that already read the table — and the
+      // row has no other mark that says it was edited. Either way, holes only.
       const hasFigures = extracted.line_items.some(l => l.quantity || l.price);
-      if (hasFigures) patch.line_items = linesToText(extracted.line_items);
+      const rowHasFigures = parseLines(String(row.line_items ?? "")).some(l => l.quantity || l.price);
+      if (hasFigures && !rowHasFigures) patch.line_items = linesToText(extracted.line_items);
       else if (!String(row.line_items ?? "").trim() && extracted.line_items.length)
         patch.line_items = linesToText(extracted.line_items);
 
@@ -3610,16 +4529,20 @@ async function reparseDeliveryNotes(
       if (!Number(row.vat_amount) && money.values.vat_amount != null)
         patch.vat_amount = money.values.vat_amount;
 
+      // Checked BEFORE counting it as filled: an unwritten patch was reported
+      // as "filled" and the row kept its holes.
+      const { error: patchErr } = await supabase.from("delivery_notes").update(patch).eq("id", id);
+      if (patchErr) throw new Error(`patch not written: ${patchErr.message}`);
       // More than the stamp = something was actually learned.
       if (Object.keys(patch).length > 1) filled++;
-      await supabase.from("delivery_notes").update(patch).eq("id", id);
     } catch (e) {
       failed++;
       await log("warn", `reparse failed for delivery_note ${id}: ${e instanceof Error ? e.message : e}`,
         { deliveryNoteId: id, storagePath: path });
       // The stamp goes on ANYWAY. This is rule 3, and it is the whole difference
       // between "one attempt" and "one attempt per run, forever".
-      await supabase.from("delivery_notes").update({ reparsed_at: stamp }).eq("id", id);
+      const { error: stampErr } = await supabase.from("delivery_notes").update({ reparsed_at: stamp }).eq("id", id);
+      if (stampErr) await log("warn", `reparse stamp not written — row will be tried again: ${stampErr.message}`, { deliveryNoteId: id });
     }
   }
 
@@ -3651,7 +4574,10 @@ async function handleNonInvoice(
   msgId:     string,
   suppliers: SupplierRow[],
   ctx: {
-    docType:     Exclude<DocType, "invoice" | "unknown">;
+    // A credit note (return_doc) never comes here: emailed or photographed, it is
+    // filed as a negative invoice by handleInvoiceFile and then finds its return
+    // in autoLinkCreditToReturn (25.11.2026).
+    docType:     Exclude<DocType, "invoice" | "unknown" | "return_doc">;
     subject:     string;
     from:        string;
     emailTs:     string;
@@ -3706,7 +4632,7 @@ async function handleNonInvoice(
   // Supplier link key (spec/06-RULES.md §2b): business number (ח.פ) is the PRIMARY
   // join key; fuzzy NAME is only a secondary fallback when hp is missing/unmatched.
   //
-  // Used by the delivery-note and credit-note paths ONLY. Statements deliberately do
+  // Used by the delivery-note path ONLY. Statements deliberately do
   // NOT come here — they use resolveStatementSupplier, which widens the chain to the
   // sending address and, critically, never CREATES a supplier. See that function for
   // why auto-creation is right for a delivery note and wrong for a כרטסת.
@@ -3721,7 +4647,7 @@ async function handleNonInvoice(
     if (matched) return matched.id;
     if (!vendorName) return null;
     const { data: created, error: supErr } = await supabase
-      .from("suppliers").insert({ name: vendorName, hp: normHp || null }).select("id").single();
+      .from("suppliers").insert({ name: vendorName, hp: normHp || null, needs_details: true }).select("id").single();
     if (supErr) {
       await log("error", `supplier insert failed: ${supErr.message}`, undefined, msgId);
       return null;
@@ -3747,6 +4673,31 @@ async function handleNonInvoice(
     // alerting + labeling and losing the document. (No clean "not a delivery
     // note" verdict exists here; the doc was already routed by subject/content.)
     const extracted = await extractDeliveryNote(ctx.doc);
+
+    // ── A dateless "delivery note" from the mailbox: is it one at all? ──
+    // Until 29.11 a note with no date could not be saved (NOT NULL), and that
+    // failure was quietly doing a second job: marketing mail the classifier had
+    // routed here — "חדש בג'מסלי!!! NBR105" with NBR105.pdf, a product sheet —
+    // died at the insert instead of becoming a delivery. Now that a dateless note
+    // IS saved (with the arrival day and an alert), that job is done on purpose:
+    // the same ad check the invoice path has always run (quickInvoiceCheck),
+    // here only for a note with no date, and BEFORE resolveSupplier, which can
+    // open a supplier card. Never on a photo — a person chose to file that.
+    // An explicit "this is marketing" drops it; an unsure answer keeps it.
+    if (!ctx.captureMode && !isoDateOrNull(extracted.date) && !(await quickInvoiceCheck(ctx.doc))) {
+      await log("info", "dateless delivery_note dropped — ad/marketing check said not a business document",
+        { filename: ctx.doc.filename, vendor: extracted.vendor_name, noteNumber: extracted.note_number }, msgId);
+      await insertAlertOnce(supabase, log, msgId, {
+        type:    "invoice_no_valid_attachment",
+        title:   "מייל ללא מסמך מזוהה",
+        message: `הקובץ ${ctx.doc.filename} במייל "${ctx.subject}" זוהה כחומר שיווקי ולא נשמר כתעודת משלוח. ` +
+                 `אם זו בכל זאת תעודה — אפשר להעלות אותה ידנית.`,
+        payload: { gmailMessageId: msgId, subject: ctx.subject, from: ctx.from, messageLink: ctx.messageLink,
+                   filename: ctx.doc.filename, droppedAs: "marketing" },
+      });
+      return true;
+    }
+
     // ח.פ FIRST, name as the fallback — `resolveSupplier` has always supported that
     // order (spec/06-RULES.md §2b); what was missing was the number itself, because
     // the delivery-note prompt never asked for it, so every note linked by NAME alone.
@@ -3755,17 +4706,47 @@ async function handleNonInvoice(
     const supplierId = await resolveSupplier(extracted.vendor_name, extracted.hp);
 
     // Dedup: primary = gmail_message_id + note_number + supplier_id
-    //        fallback = gmail_message_id + supplier_id (no note_number)
+    //        fallback = gmail_message_id + the file's content tag (no note_number)
+    //
+    // The fallback used to be gmail_message_id + supplier_id, which treated two
+    // numberless notes from one supplier in ONE email as the same note and
+    // silently dropped the second. The content tag (also in the Storage key, so
+    // the two no longer overwrite each other's file) tells them apart and is the
+    // same on a retry of the same file.
+    const contentTag = await fileFingerprint(ctx.doc.bytes);
     let existingDN: { id: string } | null = null;
     if (supplierId && extracted.note_number) {
-      const { data } = await supabase.from("delivery_notes").select("id")
+      const { data, error: dedupErr } = await supabase.from("delivery_notes").select("id")
         .eq("gmail_message_id", msgId).eq("note_number", extracted.note_number)
         .eq("supplier_id", supplierId).limit(1);
+      // A failed dedup read is NOT "no duplicate": it filed a second row and a
+      // second Drive copy. Throw — the email is retried, nothing is filed twice.
+      if (dedupErr) throw new Error(`dedup check failed: ${dedupErr.message}`);
       existingDN = data?.[0] ?? null;
-    } else if (supplierId) {
-      const { data } = await supabase.from("delivery_notes").select("id")
-        .eq("gmail_message_id", msgId).eq("supplier_id", supplierId).limit(1);
+    } else if (!extracted.note_number) {
+      const { data, error: dedupErr } = await supabase.from("delivery_notes").select("id")
+        .eq("gmail_message_id", msgId)
+        .like("storage_url", `%-${contentTag}-${msgId}.%`).limit(1);
+      // A failed dedup read is NOT "no duplicate": it filed a second row and a
+      // second Drive copy. Throw — the email is retried, nothing is filed twice.
+      if (dedupErr) throw new Error(`dedup check failed: ${dedupErr.message}`);
       existingDN = data?.[0] ?? null;
+      // No Storage key (upload failed, or a row from before the tag): same email,
+      // no number, the same item list (review 01.12, small 4).
+      const items = linesToText(extracted.line_items);
+      if (!existingDN && items) {
+        // The list is compared HERE, not in the query (second review, ח9): a long
+        // Hebrew item list, percent-encoded into the URL, can pass the gateway's
+        // limit — the check would fail, the email retry, and park a good note.
+        // One email holds a handful of notes; reading them all is cheap.
+        const { data: same, error: sameErr } = await supabase.from("delivery_notes").select("id, line_items")
+          .eq("gmail_message_id", msgId).or("note_number.is.null,note_number.eq.");
+        if (sameErr) throw new Error(`dedup check failed: ${sameErr.message}`);
+        const hit = (same ?? []).find((r: { line_items: unknown }) =>
+          (typeof r.line_items === "string" ? r.line_items : JSON.stringify(r.line_items ?? "")) === items
+          || r.line_items === items);
+        existingDN = hit ? { id: String((hit as { id: unknown }).id) } : null;
+      }
     }
     if (existingDN) {
       await log("info",
@@ -3838,14 +4819,22 @@ async function handleNonInvoice(
       };
     }
 
-    const dateForPath = new Date(extracted.date || ctx.emailTs);
+    // The date, judged (../_shared/doc-date.ts). `date` is NOT NULL on this table,
+    // and the insert below wrote `extracted.date || null`: a note with no readable
+    // date was rejected whole — "null value in column date", eight times in
+    // production on 5–7.10.2026, each a delivery that never reached the system.
+    // Now: the arrival day stands in, and the alert below says so. A delivery note
+    // has no approval gate (owner, 28.11), so a suspect date is alerted, not held.
+    const dnJudged = judgeDocDate(extracted.date, { capture: ctx.captureMode });
+    const dnDate   = dnJudged.date ?? filingDay(dnJudged, ctx.emailTs);
+    const dateForPath = new Date(filingDay(dnJudged, ctx.emailTs));
 
     let storagePath = "";
     try {
       const storageKey = buildStorageKey(
         "delivery-note",
         supplierId,
-        extracted.note_number,
+        extracted.note_number || contentTag,
         msgId,
         pickExtension(ctx.doc.filename, ctx.doc.mimeType),
       );
@@ -3913,7 +4902,7 @@ async function handleNonInvoice(
       if (target.stage === "awaiting_goods") {
         const { data: links } = await supabase.from("delivery_note_invoices")
           .select("invoice_id").eq("delivery_note_id", attachId).limit(1);
-        patch.stage = (links && links.length > 0) ? "awaiting_approval" : "awaiting_invoice";
+        patch.stage = (links && links.length > 0) ? "in_ledger" : "awaiting_invoice";
       }
 
       const { error: updErr } = await supabase.from("delivery_notes")
@@ -3947,7 +4936,7 @@ async function handleNonInvoice(
       supplier_id:       supplierId,
       supplier_name:     extracted.vendor_name,
       note_number:       extracted.note_number,
-      date:              extracted.date || null,
+      date:              dnDate,
       ...money.values,
       line_items:        linesToText(extracted.line_items),
       is_duplicate:      dnDuplicateOf !== null,
@@ -4008,139 +4997,46 @@ async function handleNonInvoice(
         },
       }, ["noteNumber"]);
     }
+    if (dnJudged.suspect) {
+      await log("warn", "delivery_note date missing or suspect — filed, alerting",
+        { read: dnJudged.original, stored: dnDate, suspect: dnJudged.suspect }, msgId);
+      await insertAlertOnce(supabase, log, msgId, {
+        type:    "delivery_note_date_suspect",
+        title:   dnJudged.suspect === "missing" ? "תעודת משלוח בלי תאריך — לבדיקה" : "תאריך חשוד בתעודת משלוח — לבדיקה",
+        message: `${suspicionText(dnJudged)} ` +
+                 (dnJudged.yearAdjusted ? "" : `התעודה נשמרה עם התאריך ${dnDate}${dnJudged.suspect === "missing" ? " (יום ההגעה)" : ""}. `) +
+                 `ספק: ${extracted.vendor_name || "—"}. מספר: ${extracted.note_number || "—"}.`,
+        payload: {
+          gmailMessageId: msgId, supplierId,
+          deliveryNoteId: insertedDN?.id ? String(insertedDN.id) : undefined,
+          noteNumber: extracted.note_number, originalDate: dnJudged.original, storedDate: dnDate,
+          dateSuspect: dnJudged.suspect, messageLink: ctx.messageLink,
+        },
+      }, ["noteNumber"]);
+    }
+    // No stored copy at all (delivery notes are not filed to Drive): the row's
+    // "view document" opens nothing, and the email is the only copy.
+    if (!storagePath) {
+      await insertAlertOnce(supabase, log, msgId, {
+        type:    "document_file_missing",
+        title:   "מסמך נשמר בלי קובץ — לבדיקה",
+        message: `תעודת משלוח ${extracted.note_number || ""} מ-${extracted.vendor_name || "ספק לא ידוע"} נקלטה, ` +
+                 `אבל הקובץ לא נשמר באחסון. המייל המקורי הוא העותק היחיד.`,
+        payload: { gmailMessageId: msgId, deliveryNoteId: insertedDN?.id ? String(insertedDN.id) : undefined, messageLink: ctx.messageLink },
+      }, ["deliveryNoteId"]);
+    }
     await log("info", "delivery_note ingested",
       { supplierId, noteNumber: extracted.note_number, filename: ctx.doc.filename }, msgId);
+
+    // The reverse of the invoice side: a delivery whose ONE invoice is already on
+    // file links to it now (same rules, `autoLinkDelivery`). Never for a
+    // duplicate — the row it repeats already holds whatever it holds.
+    if (insertedDN?.id && supplierId && dnDuplicateOf === null) {
+      await autoLinkDelivery(supabase, log, msgId, supplierId, {
+        noteId: String(insertedDN.id), date: dnDate,
+      });
+    }
     return true;
-
-  } else if (ctx.docType === "return_doc") {
-    // Credit notes from a supplier are a RESPONSE to a return the store already
-    // issued — match them against an open return and close it, don't insert new.
-    // As with delivery notes — a thrown extraction error propagates so the email
-    // stays unlabeled and the next run retries, rather than escalating + labeling.
-    const extracted = await extractReturn(ctx.doc);
-    // ח.פ FIRST, name as the fallback — the same chain invoices and delivery notes
-    // use. Credit notes matched by NAME alone for as long as they existed, which
-    // put them behind every other document type: a supplier whose name is spelled
-    // differently on its credit notes than on its invoices produced a second card,
-    // and a credit note filed against the wrong supplier moves money on the wrong
-    // ledger. The issuer's number is what the prompt asks for, never the recipient's.
-    const supplierId = await resolveSupplier(extracted.vendor_name, extracted.hp);
-
-    // Upload the credit-note file to Storage up front so it's available whether
-    // we match a return (storage_url goes on the row) or alert (goes in payload).
-    const dateForPath = new Date(extracted.date || ctx.emailTs);
-
-    let storagePath = "";
-    try {
-      const storageKey = buildStorageKey(
-        "credit-note",
-        supplierId,
-        extracted.credit_note_number,
-        msgId,
-        pickExtension(ctx.doc.filename, ctx.doc.mimeType),
-      );
-      storagePath = await uploadToStorage(
-        supabase, "returns", dateForPath,
-        storageKey, ctx.doc.mimeType, ctx.doc.bytes,
-      );
-      await log("info", "credit_note uploaded to Storage", { storagePath }, msgId);
-    } catch (e) {
-      await log("error", `Storage upload failed: ${e instanceof Error ? e.message : e}`,
-        { filename: ctx.doc.filename }, msgId);
-    }
-
-    const createUnmatchedAlert = async (reason: string) => {
-      await insertAlertOnce(supabase, log, msgId, {
-        type:    "unmatched_credit_note",
-        title:   "תעודת זיכוי ללא חזרה תואמת",
-        message: `תעודת זיכוי מ-${extracted.vendor_name || "ספק לא ידוע"} בסך ${extracted.amount} - אין חזרה תואמת במערכת. יש לבדוק.`,
-        payload: {
-          gmailMessageId:   msgId,
-          supplierName:     extracted.vendor_name,
-          amount:           extracted.amount,
-          creditNoteNumber: extracted.credit_note_number,
-          storagePath:       storagePath || null,
-          // An UNMATCHED credit note never reaches a `returns` row, so the alert
-          // payload is the only place its sending address can live. (A MATCHED one
-          // now persists it on the row itself — `returns.email_sender`,
-          // migration 20260802010000.)
-          senderEmail:      ctx.from || null,
-          subject:          ctx.subject,
-          messageLink:      ctx.messageLink,
-        },
-      });
-      await log("info", `unmatched credit note - alert created (${reason})`,
-        { supplierId, vendor: extracted.vendor_name, amount: extracted.amount }, msgId);
-    };
-
-    if (!supplierId) {
-      await createUnmatchedAlert("supplier not found");
-      return true; // escalated to the user — handled
-    }
-
-    const { data: openReturns, error: searchErr } = await supabase
-      .from("returns")
-      .select("id, amount, date, status")
-      .eq("supplier_id", supplierId)
-      .neq("status", "הסתיים")
-      .order("date", { ascending: false })
-      .limit(1);
-    if (searchErr) {
-      await log("error", `returns search failed: ${searchErr.message}`,
-        { code: searchErr.code, supplierId }, msgId);
-      return false; // DB read failed — leave email for retry
-    }
-
-    const existing = openReturns?.[0] ?? null;
-    if (!existing) {
-      // OUTCOME C — no open return for this supplier
-      await createUnmatchedAlert("no open return for supplier");
-      return true; // escalated to the user — handled
-    }
-
-    const expectedAmount = Number(existing.amount ?? 0);
-    const actualAmount   = extracted.amount;
-    const diff           = Math.abs(actualAmount - expectedAmount);
-    // Treat a missing/zero existing amount as a full mismatch so we still raise
-    // the alert rather than silently dividing by zero.
-    const pct            = expectedAmount > 0 ? diff / expectedAmount : 1;
-
-    const { error: updErr } = await supabase
-      .from("returns")
-      .update({
-        supplier_credit_note_number: extracted.credit_note_number,
-        supplier_credit_note_date:   extracted.date || null,
-        supplier_credit_note_amount: actualAmount,
-        gmail_message_id:            msgId,
-        storage_url:                 storagePath || null,
-        email_sender:                ctx.from || null,
-        status:                      "הסתיים",
-      })
-      .eq("id", existing.id);
-    if (updErr) {
-      await log("error", `return update failed: ${updErr.message}`,
-        { existingId: existing.id, code: updErr.code }, msgId);
-      return false; // DB write failed — leave email for retry
-    }
-
-    if (pct > 0.10) {
-      // OUTCOME B — closed, but flag the mismatch for review
-      await insertAlertOnce(supabase, log, msgId, {
-        type:    "return_amount_mismatch",
-        title:   "פער בהחזר - יש לבדוק מול הספק",
-        message: `תעודת זיכוי מהספק ${extracted.vendor_name} בסך ${actualAmount} לא תואמת לחזרה שהונפקה בסך ${expectedAmount}. פער: ${diff.toFixed(2)}`,
-        payload: { gmailMessageId: msgId, returnId: existing.id, expectedAmount, actualAmount, supplierId },
-      });
-      await log("warn",
-        `return closed with mismatch: ${existing.id} (expected ${expectedAmount}, got ${actualAmount}, diff ${diff.toFixed(2)})`,
-        { returnId: existing.id }, msgId);
-    } else {
-      // OUTCOME A — clean match
-      await log("info",
-        `return matched and closed: ${existing.id} with credit note ${extracted.credit_note_number || "(no number)"}`,
-        { returnId: existing.id, amount: actualAmount }, msgId);
-    }
-    return true; // return row updated successfully
 
   } else {
     // statement — uploaded to Storage only; no Drive upload (Storage-only is by
@@ -4149,6 +5045,26 @@ async function handleNonInvoice(
     // Every line this branch writes is tagged `[כרטסת]` + context.docType, so the
     // owner can tell on the לוגי מערכת screen which run a line belongs to.
     const slog = makeLogger(supabase, STATEMENT_LOG_TAG);
+
+    // Same-email dedup. A statement row has no gmail_message_id column, but its
+    // Storage key carries the message id and the file's content tag, so the path
+    // identifies (this email, this file). Without this, a retry of an email whose
+    // OTHER file failed filed the statement again — and a mismatching one raised a
+    // second alert, keyed on the new row's id. Checked before the
+    // extraction, so a retry spends no model call on a file already filed.
+    const contentTag = await fileFingerprint(ctx.doc.bytes);
+    const { data: sameFile, error: sameErr } = await supabase
+      .from("vendor_statements").select("id")
+      .like("storage_url", `%-${contentTag}-${msgId}.%`).limit(1);
+    if (sameErr) {
+      await slog("error", `statement dedup check failed: ${sameErr.message}`, { code: sameErr.code }, msgId);
+      return false; // cannot rule out a duplicate — leave the email for retry
+    }
+    if (sameFile && sameFile.length > 0) {
+      await slog("info", "statement already filed from this email — skipped",
+        { existingId: sameFile[0].id, filename: ctx.doc.filename }, msgId);
+      return true;
+    }
 
     // Extraction failure must NEVER block the save — the statement file is valuable
     // on its own and the user can set the supplier during review — so the error is
@@ -4189,7 +5105,7 @@ async function handleNonInvoice(
     let storagePath = "";
     try {
       const storageKey = buildStorageKey(
-        "statement", supplierId, null, msgId,
+        "statement", supplierId, contentTag, msgId,
         pickExtension(ctx.doc.filename, ctx.doc.mimeType),
       );
       storagePath = await uploadToStorage(
@@ -4218,13 +5134,14 @@ async function handleNonInvoice(
     // inventing a ₪0 vendor balance and a gap the size of the whole ledger.
     const vendorBalance = extracted?.closing_balance ?? null;
 
-    // ── Reconcile on arrival (01-PRD §7) ──────────────────────────────────────
-    // Only possible when we know BOTH sides: which supplier, and what they say the
-    // balance is. Missing either → today's behaviour, `needs_review` and NO gap
-    // alert (there is nothing to compare, and an alert would be a false positive).
+    // ── Record our figure beside theirs (01-PRD §7) ──────────────────────────
+    // NO verdict and NO alert (owner, 28.11.2026): the statement is checked by
+    // hand. What is kept is the closing balance and the period read off the
+    // document, plus our ledger figure on the filing day as a record. Every
+    // statement is filed `needs_review` — shown as "חדש" until she checks it.
     let ourBalance: number | null = null;
     let diff:       number | null = null;
-    let status = "needs_review";
+    const status = "needs_review";
     let paymentArrangement = false;
     if (supplierId && vendorBalance !== null) {
       const ledger = await computeStatementLedger(supabase, slog, msgId, supplierId);
@@ -4232,19 +5149,6 @@ async function handleNonInvoice(
         ourBalance         = ledger.ourBalance;
         diff               = statementDiff(ourBalance, vendorBalance);
         paymentArrangement = ledger.paymentArrangement;
-        // A supplier marked בהסדר תשלום is the ONE case with no honest verdict.
-        // The flag means "מוחרג ממעקב יתרה" — the owner has deliberately stopped
-        // tracking what this supplier is owed — so we file the TRUE ledger figure
-        // as the arrival record and draw no verdict and no alert. Settled, not
-        // pending: spec/01-PRD.md §7. The reconciliation screen does the same.
-        if (paymentArrangement) {
-          await slog("info",
-            "statement supplier is on a payment arrangement — recording balances, no automatic verdict",
-            { supplierId, ourBalance, vendorBalance, diff }, msgId);
-        } else {
-          // One rule for the whole system — see `statementVerdict` in the engine.
-          status = statementVerdict(ourBalance, vendorBalance) ?? status;
-        }
       }
     }
 
@@ -4283,8 +5187,7 @@ async function handleNonInvoice(
     // Raised only after a successful insert (a failed insert has its own alert and
     // requeues the email). The payload points at the SOURCE EMAIL, not at a row:
     // opening a statement whose fields are all empty tells the owner nothing — the
-    // document itself is what has to be looked at. Mutually exclusive with
-    // `statement_mismatch` below, which requires a known vendorBalance.
+    // document itself is what has to be looked at.
     if (extractError) {
       await insertAlertOnce(supabase, slog, msgId, {
         type:    "statement_extract_failed",
@@ -4303,32 +5206,6 @@ async function handleNonInvoice(
           error:          extractError.slice(0, 300),
         },
       });
-    }
-
-    if (status === "mismatch") {
-      const supplierName =
-        suppliers.find((s) => s.id === supplierId)?.name || extracted?.vendor_name || "ספק לא מזוהה";
-      // dedupKeys=["statementId"] so two statements riding ONE email each raise
-      // their own alert instead of the second being suppressed.
-      await insertAlertOnce(supabase, slog, msgId, {
-        type:    "statement_mismatch",
-        title:   "אי-התאמה בכרטסת",
-        message: `אי-התאמה בכרטסת ${statementMonth} מול ${supplierName}: ` +
-                 `יתרה לפי הספק ${vendorBalance}, היתרה לפי הספרים שלנו ${ourBalance}, הפרש ${diff}.`,
-        payload: {
-          gmailMessageId: msgId,
-          statementId,                       // routing key — opens the statement (Alerts.tsx)
-          supplierId,
-          typedSupplierName: supplierName,
-          vendorBalance, ourBalance, diff,
-          month:          statementMonth,
-          matchMethod,
-          senderEmail:    ctx.from || null,
-          subject:        ctx.subject,
-          messageLink:    ctx.messageLink,
-          storagePath:    storagePath || null,
-        },
-      }, ["statementId"]);
     }
 
     await slog("info", "statement recorded", {
@@ -4584,7 +5461,27 @@ async function handleHandwrittenSheet(
   }
 }
 
-async function handleCapture(supabase: SupabaseClient, body: CaptureRequest): Promise<Response> {
+/**
+ * Is the caller an employee? Only to decide whether an amount may go back in a
+ * capture reply: employees never see invoice figures (invoices_v masks them),
+ * and this function runs on the service key, past the mask. Fails CLOSED —
+ * anything unreadable counts as an employee.
+ */
+async function callerIsEmployee(req: Request, supabase: SupabaseClient): Promise<boolean> {
+  if (req.headers.get("x-hadas-key")) return false;
+  const auth = req.headers.get("authorization") ?? "";
+  if (!auth.startsWith("Bearer ")) return true;
+  try {
+    const { data: { user } } = await supabase.auth.getUser(auth.slice(7));
+    if (!user?.email) return true;
+    const { data } = await supabase.from("allowed_users").select("role").eq("email", user.email).maybeSingle();
+    return !data || data.role === "employee";
+  } catch {
+    return true;
+  }
+}
+
+async function handleCapture(supabase: SupabaseClient, body: CaptureRequest, employee = true): Promise<Response> {
   const log = makeLogger(supabase);
 
   // ── Validate ──
@@ -4629,8 +5526,25 @@ async function handleCapture(supabase: SupabaseClient, body: CaptureRequest): Pr
   await log("info", "capture received", { docType, filename, bytes: bytes.length, from }, captureId);
 
   // Google token (for Drive — generic OAuth, not Gmail-specific) + reference data.
-  const token = await getGoogleAccessToken();
-  const { data: supplierRows } = await supabase.from("suppliers").select("id, name, category, hp, alt_names, email");
+  // A refused token used to escape as a generic 500, and the person holding the
+  // paper read "קליטה נכשלה" with no idea that nothing she could do would help.
+  let token: string;
+  try {
+    token = await getGoogleAccessToken();
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    await log("error", `capture: Google token refused: ${msg}`, { docType }, captureId);
+    if (isGoogleAuthError(msg)) await jobFailed(supabase, "invoices-ingest", msg, { raiseFailing: false });
+    return json({
+      ok: false, outcome: "error", docType, captureId, code: captureCode(captureId),
+      error: isGoogleAuthError(msg)
+        ? "החיבור לחשבון הגוגל של המערכת נותק, ולכן אי אפשר לשמור את הצילום עכשיו. המנהלת קיבלה התראה — נסי שוב אחרי שהחיבור יחודש."
+        : "השירות של גוגל לא זמין כרגע. נסי שוב בעוד כמה דקות.",
+      details: msg,
+    }, 503);
+  }
+  // Every supplier, paged, and a failed read STOPS the run (loadAllSuppliers).
+  const supplierRows = await loadAllSuppliers(supabase);
   const suppliers: SupplierRow[] = supplierRows ?? [];
   const { data: catRows } = await supabase.from("categories").select("name");
   const categoryNames: string[] = (catRows ?? []).map((r: { name: string }) => r.name);
@@ -4639,14 +5553,21 @@ async function handleCapture(supabase: SupabaseClient, body: CaptureRequest): Pr
   const doc = { mimeType, filename, bytes };
 
   try {
-    if (docType === "invoice") {
+    // A photographed credit note (חזרה/זיכוי) is filed EXACTLY like an emailed
+    // one (25.11.2026): a negative invoice through handleInvoiceFile — amounts
+    // forced negative, dedup by number (the camera answers "exists"), Drive +
+    // Storage — and then autoLinkCreditToReturn decides its return by the same
+    // three outcomes. It used to close the latest open return with no amount
+    // check; that branch is gone.
+    if (docType === "invoice" || docType === "return_doc") {
+      const isCreditNote = docType === "return_doc";
       const file: UsableFile = {
         attachmentId: captureId, filename, mimeType, bytes, format: isPdf ? "pdf" : "image", size: bytes.length,
       };
       const ctx: InvoiceFileCtx = {
         token, msgId: captureId, subject, from, emailTs: nowIso,
         messageLink: "", labelIds: [], partialRefundLabelId: null,
-        managerEmail, approvalThreshold, suppliers, categoryNames, isCreditNote: false,
+        managerEmail, approvalThreshold, suppliers, categoryNames, isCreditNote,
         labelSource: CAPTURE_LABEL_SOURCE,
         captureMode: true,
       };
@@ -4658,9 +5579,10 @@ async function handleCapture(supabase: SupabaseClient, body: CaptureRequest): Pr
       if (typeof outcome === "object" && outcome.existing) {
         return json({
           ok: true, outcome: "exists", docType, captureId, ...outcome.existing,
+          amount: employee ? undefined : outcome.existing.amount,
         });
       }
-      await log("info", "capture invoice complete", { outcome }, captureId);
+      await log("info", "capture invoice complete", { outcome, isCreditNote }, captureId);
       return json({
         ok:       outcome !== "error",
         outcome,                       // created | alerted | skipped | error
@@ -4672,7 +5594,7 @@ async function handleCapture(supabase: SupabaseClient, body: CaptureRequest): Pr
       });
     }
 
-    // delivery_note / return_doc — same handler the email path uses.
+    // delivery_note / statement — same handler the email path uses.
     const attachToNoteId = typeof body.deliveryNoteId === "string" && body.deliveryNoteId
       ? body.deliveryNoteId : undefined;
     const ok = await handleNonInvoice(supabase, log, captureId, suppliers, {
@@ -4740,7 +5662,8 @@ Deno.serve(async (req: Request) => {
   // (the cron tick / manual trigger) falls through to the Gmail pull below.
   if (body && typeof body === "object" && (body as { source?: string }).source === "camera") {
     try {
-      return await handleCapture(supabase, body as CaptureRequest);
+      const isEmp = await callerIsEmployee(req, supabase);
+      return await ownScope.run({ transient: false }, () => handleCapture(supabase, body as CaptureRequest, isEmp));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       try { await makeLogger(supabase)("error", `capture handler aborted: ${msg}`); } catch { /* self-guards */ }
@@ -4753,7 +5676,7 @@ Deno.serve(async (req: Request) => {
   // then created through the ordinary delivery-note route.
   if (body && typeof body === "object" && (body as { source?: string }).source === "handwritten") {
     try {
-      return await handleHandwrittenSheet(supabase, body as CaptureRequest);
+      return await ownScope.run({ transient: false }, () => handleHandwrittenSheet(supabase, body as CaptureRequest));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       try { await makeLogger(supabase)("error", `handwritten handler aborted: ${msg}`); } catch { /* self-guards */ }
@@ -4769,6 +5692,14 @@ Deno.serve(async (req: Request) => {
   const source = body && typeof body === "object"
     ? (body as { source?: string }).source : undefined;
   const days   = Number((body as { days?: number } | null)?.days) || undefined;
+
+  // Everything below — a sync, requeue, sweep, reparse — is the manager's or
+  // the cron's (review 01.12, small 8). An employee's door into this function is
+  // the camera and the handwritten sheet above; `reparse` rewrites the amounts of
+  // existing delivery notes, and none of these is hers to start.
+  if (await callerIsEmployee(req, supabase)) {
+    return json({ error: "Forbidden — this action is the manager's" }, 403);
+  }
 
   try {
     const result = source === "requeue"
@@ -4792,6 +5723,9 @@ Deno.serve(async (req: Request) => {
           Math.min(20, Math.max(1, Number((body as { limit?: number } | null)?.limit) || 8)),
         )
       : await ingestInvoices(supabase);
+    // The run came back: the job is healthy (streak reset, its open
+    // job_failing / google_auth_failed alerts resolved). See _shared/job-health.ts.
+    if (source !== "reparse") await jobOk(supabase, "invoices-ingest");
     return json(result);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -4800,6 +5734,9 @@ Deno.serve(async (req: Request) => {
     try {
       await makeLogger(supabase)("error", `ingest run aborted: ${msg}`);
     } catch { /* logger self-guards; nothing more we can do */ }
+    // …and in job_health: six aborts in a row (half an hour) raise ONE alert;
+    // Google refusing the token raises one at once.
+    await jobFailed(supabase, "invoices-ingest", msg, { threshold: 6 });
     return json({ error: msg }, 500);
   }
 });

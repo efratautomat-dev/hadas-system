@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { reportRead } from '../lib/readHealth'
 import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
 import { subscribe } from '../lib/dataBus'
@@ -39,8 +40,10 @@ export function useLedgerResets() {
       // Not a fallback to fiction: an unreadable reset table means "no resets",
       // and the ledger it feeds is then the plain arithmetic it always was.
       console.warn('[useLedgerResets] read failed:', error.message)
+      reportRead('ledger_resets', error.message)
       setData([])
     } else {
+      reportRead('ledger_resets', null)
       setData((rows ?? []) as LedgerReset[])
     }
     setLoading(false)

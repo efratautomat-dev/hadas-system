@@ -7,6 +7,7 @@ import EmployeeDashboard from './components/employee/EmployeeDashboard'
 import DemoGate from './components/DemoGate'
 import DemoRoleSwitcher from './components/DemoRoleSwitcher'
 import { NotesTargetProvider } from './lib/notesTarget'
+import { ViewerRoleContext } from './lib/viewerRole'
 import { DEMO_STANDALONE } from './lib/demo'
 import { isUnlocked } from './lib/demoGate'
 import { useAutoRefresh } from './lib/autoRefresh'
@@ -61,7 +62,7 @@ function LoadingScreen() {
         justifyContent: 'center',
         gap: '18px',
         padding: '24px',
-        backgroundColor: '#F4F5F7',
+        backgroundColor: 'var(--ds-tag-bg)',
         direction: 'rtl',
         textAlign: 'center',
       }}
@@ -71,7 +72,7 @@ function LoadingScreen() {
           width: '40px',
           height: '40px',
           borderRadius: '50%',
-          border: '3px solid #E2E4E9',
+          border: '3px solid var(--ds-border)',
           borderTopColor: 'var(--brand-primary-dark)',
           animation: 'spin 0.8s linear infinite',
         }}
@@ -79,15 +80,15 @@ function LoadingScreen() {
 
       {stalled && (
         <div style={{ maxWidth: '380px', fontFamily: 'system-ui, Arial, sans-serif' }}>
-          <p style={{ fontSize: '15px', fontWeight: 700, color: '#1F2937', margin: '0 0 6px' }}>
+          <p style={{ fontSize: '15px', fontWeight: 700, color: 'var(--ds-text)', margin: '0 0 6px' }}>
             {reach === 'blocked' ? 'אין גישה לשרת הנתונים' : 'הטעינה נמשכת יותר מהרגיל'}
           </p>
-          <p style={{ fontSize: '13px', color: '#6B7280', margin: 0, lineHeight: 1.7 }}>
+          <p style={{ fontSize: '13px', color: 'var(--ds-text-2)', margin: 0, lineHeight: 1.7 }}>
             {reach === 'blocked'
               ? 'המכשיר לא מצליח להגיע לשרת של המערכת. אם יש סינון אינטרנט על המכשיר, ייתכן שהוא חוסם את האפליקציה.'
               : 'בודקים חיבור לשרת…'}
           </p>
-          <p style={{ fontSize: '11px', color: '#9CA3AF', margin: '14px 0 0', direction: 'ltr' }}>
+          <p style={{ fontSize: '11px', color: 'var(--ds-muted)', margin: '14px 0 0', direction: 'ltr' }}>
             engine: Chrome {engine} · server: {reach}
           </p>
         </div>
@@ -98,11 +99,43 @@ function LoadingScreen() {
   )
 }
 
+// The role lookup got no answer (network / DB). That is NOT "not allowed", so
+// the session is kept and she is offered a retry instead of being signed out.
+function AuthErrorScreen({ message, onRetry, onSignOut }: { message: string; onRetry: () => void; onSignOut: () => void }) {
+  return (
+    <div
+      style={{
+        minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center',
+        justifyContent: 'center', gap: '14px', padding: '24px', backgroundColor: 'var(--ds-tag-bg)',
+        direction: 'rtl', textAlign: 'center', fontFamily: 'system-ui, Arial, sans-serif',
+      }}
+    >
+      <p style={{ fontSize: '15px', fontWeight: 700, color: 'var(--ds-text)', margin: 0 }}>
+        לא הצלחנו לבדוק את הרשאת המשתמש
+      </p>
+      <p style={{ fontSize: '13px', color: 'var(--ds-text-2)', margin: 0, lineHeight: 1.7, maxWidth: '380px' }}>
+        ייתכן שיש בעיית חיבור לשרת. לא נותקת מהמערכת — אפשר לנסות שוב.
+      </p>
+      <p style={{ fontSize: '11px', color: 'var(--ds-muted)', margin: 0, direction: 'ltr' }}>{message}</p>
+      <div style={{ display: 'flex', gap: '10px' }}>
+        <button
+          onClick={onRetry}
+          style={{ background: 'var(--brand-primary)', color: 'white', border: 'none', borderRadius: '10px', padding: '8px 18px', fontSize: '14px', fontWeight: 700, cursor: 'pointer' }}
+        >נסי שוב</button>
+        <button
+          onClick={onSignOut}
+          style={{ background: 'white', color: 'var(--ds-text)', border: '1px solid var(--ds-border)', borderRadius: '10px', padding: '8px 18px', fontSize: '14px', cursor: 'pointer' }}
+        >התנתקות</button>
+      </div>
+    </div>
+  )
+}
+
 export default function App() {
   // useAuth is called unconditionally, ABOVE the demo gate, so the hook order never
   // changes between the gated and the open render. In the standalone demo build it
   // resolves against the stubbed client — no network either way.
-  const { user, role, isLoading, unauthorizedError, signOut } = useAuth()
+  const { user, role, isLoading, unauthorizedError, roleError, retry, signOut } = useAuth()
 
   // Every open screen re-reads itself once a minute, and the moment the tab comes
   // back to the front. Called HERE, above every branch, so the hook order never
@@ -117,6 +150,7 @@ export default function App() {
   }
 
   if (isLoading) return <LoadingScreen />
+  if (roleError) return <AuthErrorScreen message={roleError} onRetry={retry} onSignOut={() => void signOut()} />
   if (!user) return <Login unauthorizedError={unauthorizedError} />
 
   // Employees get a dedicated, restricted dashboard. Everyone else (managers) keeps
@@ -124,7 +158,9 @@ export default function App() {
   if (role === 'employee') {
     return (
       <>
-        <EmployeeDashboard userEmail={user.email ?? ''} onLogout={signOut} />
+        <ViewerRoleContext.Provider value="employee">
+          <EmployeeDashboard userEmail={user.email ?? ''} onLogout={signOut} />
+        </ViewerRoleContext.Provider>
         {DEMO_STANDALONE && <DemoRoleSwitcher />}
       </>
     )
@@ -141,9 +177,11 @@ export default function App() {
       {/* The notes target lives ABOVE Layout: Layout itself has to read which
           supplier is in focus, because that decides whether the page is shifted
           to make room for the notes panel. */}
-      <NotesTargetProvider>
-        <Layout userEmail={user.email ?? ''} onLogout={signOut} />
-      </NotesTargetProvider>
+      <ViewerRoleContext.Provider value="manager">
+        <NotesTargetProvider>
+          <Layout userEmail={user.email ?? ''} onLogout={signOut} />
+        </NotesTargetProvider>
+      </ViewerRoleContext.Provider>
       {DEMO_STANDALONE && <DemoRoleSwitcher />}
     </ProtectedRoute>
   )

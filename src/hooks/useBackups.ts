@@ -19,7 +19,8 @@ import { DEMO_MODE } from '../lib/demo'
 // else happened to reload it.
 
 /** How long after the last successful backup the panel turns red. */
-export const BACKUP_STALE_DAYS = 10
+// Daily since 29.11.2026: two missed nights is already a schedule that stopped.
+export const BACKUP_STALE_DAYS = 2
 const POLL_MS = 4000
 /** A dump that has not finished by now is stuck; the lease is swept at 30 min. */
 const POLL_GIVE_UP_MS = 5 * 60 * 1000
@@ -73,7 +74,7 @@ export function useBackups() {
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pollStarted = useRef<number>(0)
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<BackupRun[] | null> => {
     const { data: rows, error: err } = await supabase
       .from('backup_runs')
       .select('*')
@@ -84,11 +85,13 @@ export function useBackups() {
       // one lie this panel exists to prevent. It reports that it cannot tell.
       setError(err.message)
       setData([])
-    } else {
-      setError(null)
-      setData((rows ?? []) as BackupRun[])
+      setLoading(false)
+      return null
     }
+    setError(null)
+    setData((rows ?? []) as BackupRun[])
     setLoading(false)
+    return (rows ?? []) as BackupRun[]
   }, [])
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -121,7 +124,15 @@ export function useBackups() {
       await api.post('/backups/run', {})
       await load()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      // A gateway timeout is not a failed backup (review 01.12, finding 16): the
+      // run keeps going on the server. If backup_runs shows it running, say
+      // nothing false — the panel's poll reports the outcome.
+      const msg = e instanceof Error ? e.message : String(e)
+      if (/\b(502|504)\b|timeout|timed out/i.test(msg)) {
+        const fresh = await load()
+        if (fresh?.some(r => r.status === 'running')) return
+      }
+      setError(msg)
       throw e
     } finally {
       setBusy(false)

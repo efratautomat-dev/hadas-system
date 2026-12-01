@@ -30,7 +30,7 @@ export default function ProtectedRoute({ children, requiredRole, user, role, use
           direction: 'rtl',
         }}
       >
-        <p style={{ color: '#E8645A', fontSize: '16px' }}>אין הרשאה לגשת לדף זה.</p>
+        <p style={{ color: 'var(--ds-action)', fontSize: '16px' }}>אין הרשאה לגשת לדף זה.</p>
       </div>
     )
   }

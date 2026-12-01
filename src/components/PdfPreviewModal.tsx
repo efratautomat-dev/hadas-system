@@ -125,12 +125,12 @@ export function DocumentBody({ url, previewSrc }: { url: string; previewSrc?: st
     return (
       <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column',
                     alignItems: 'center', justifyContent: 'center', gap: '12px', padding: '20px' }}>
-        <p style={{ margin: 0, fontSize: '14px', color: '#6B7280', textAlign: 'center' }}>
+        <p style={{ margin: 0, fontSize: '14px', color: 'var(--ds-text-2)', textAlign: 'center' }}>
           לא ניתן להציג את המסמך כאן
         </p>
         {failReason && (
           <p style={{
-            margin: 0, fontSize: '11px', color: '#9CA3AF', textAlign: 'left',
+            margin: 0, fontSize: '11px', color: 'var(--ds-muted)', textAlign: 'left',
             direction: 'ltr', maxWidth: '320px', wordBreak: 'break-word',
             fontFamily: 'monospace',
           }}>
@@ -181,15 +181,15 @@ export function PdfPreviewModal({ url, previewSrc, onClose }: PdfPreviewModalPro
         {/* Header */}
         <div
           className="flex items-center justify-between px-5 py-3 border-b"
-          style={{ borderColor: '#E2E4E9', background: '#FAFAFC' }}
+          style={{ borderColor: 'var(--ds-border)', background: 'var(--ds-th-bg)' }}
         >
           <div className="flex items-center gap-2">
             <button
               onClick={onClose}
               className="rounded-lg flex items-center justify-center transition-colors"
-              style={{ background: '#F3F4F6', width: '36px', height: '36px', color: '#6B7280' }}
-              onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#E5E7EB')}
-              onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = '#F3F4F6')}
+              style={{ background: 'var(--ds-tag-bg)', width: '36px', height: '36px', color: 'var(--ds-text-2)' }}
+              onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-border)')}
+              onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-tag-bg)')}
               title="סגור"
             >
               <X className="w-5 h-5" />
@@ -198,7 +198,7 @@ export function PdfPreviewModal({ url, previewSrc, onClose }: PdfPreviewModalPro
               {...externalLinkProps(url)}
               className="flex items-center gap-1.5 rounded-lg font-semibold transition-colors"
               style={{ background: 'var(--brand-active-bg)', color: 'var(--brand-primary)', padding: '8px 14px', fontSize: '13px' }}
-              onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#FAE6E9')}
+              onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-tint-error-2)')}
               onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--brand-active-bg)')}
             >
               <ExternalLink className="w-3.5 h-3.5" />
@@ -209,7 +209,7 @@ export function PdfPreviewModal({ url, previewSrc, onClose }: PdfPreviewModalPro
         </div>
 
         {/* Body — shared renderer (image vs iframe) */}
-        <div className="flex-1" style={{ background: '#F3F4F6', overflow: 'auto', display: 'flex' }}>
+        <div className="flex-1" style={{ background: 'var(--ds-tag-bg)', overflow: 'auto', display: 'flex' }}>
           <DocumentBody url={url} previewSrc={previewSrc} />
         </div>
       </div>
@@ -240,7 +240,7 @@ export function PdfPreviewButton({ url, title = 'תצוגה מקדימה', size 
           justifyContent: 'center',
           padding: '6px',
           borderRadius: '8px',
-          border: '1px solid #DEDFE5',
+          border: '1px solid var(--ds-border)',
           background: 'white',
           color: 'var(--brand-primary)',
           cursor: 'pointer',

@@ -10,7 +10,7 @@
 // the one authorized to list, copy and trash them.
 //
 // WHY THIS FILE EXISTS. The same token exchange was written inline five times
-// (invoices-ingest, hadas-api twice, drive-reconcile, drive-probe, drive-migrate).
+// (invoices-ingest, hadas-api twice, and one-off Drive tools since removed).
 // A sixth copy was about to be written for a job that runs UNATTENDED once a
 // week — the one caller where a credential change failing silently costs seven
 // days before anyone notices. The canonical home now exists; the remaining inline

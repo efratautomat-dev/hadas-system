@@ -44,7 +44,7 @@
 
 import { createClient, SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
-  DRIVE_ROOT_ID,
+  driveRootId,
   driveEnsureFolder,
   driveFindFolder,
   driveGetFolderLink,
@@ -55,6 +55,7 @@ import {
   isDriveFolder,
 } from "../_shared/drive-filing.ts";
 import { getGoogleAccessToken } from "../_shared/google-auth.ts";
+import { jobOk, jobFailed } from "../_shared/job-health.ts";
 import {
   readTable,
   IncompleteReadError,
@@ -67,7 +68,6 @@ import {
   BACKUP_GAPS,
   RESTORE_ORDER,
   validateBackupTables,
-  type BackupTableSpec,
 } from "../_shared/backup-tables.ts";
 import {
   BACKUP_ROOT_FOLDER,
@@ -104,6 +104,32 @@ function validateKey(key: string | null): boolean {
 /** PostgREST's own ceiling. Overridable per request so the paging loop can be
  *  exercised against a small dev dataset — the only realistic way to test it. */
 const DEFAULT_PAGE_SIZE = 1000;
+
+// ── Files that live only in Storage (owner, 29.11.2026) ─────────────────────
+// Everything ingested from email is also in Drive. What is NOT: a photo taken on
+// the tablet (filed to Storage only), and the branding bucket (logo, the Bizbox
+// template). Until now none of it was in any backup — BACKUP_GAPS said so.
+//
+// Copied INCREMENTALLY into <root>/גיבויים/<STORAGE_FILES_FOLDER>/, one file once:
+// `storage_backup_files` records each path copied, so a daily run only moves what
+// is new. Capped per run, because the first run meets the whole history at once
+// and an edge function has a wall clock; what is left is reported and picked up
+// tomorrow. A Storage path is immutable here (deterministic keys) — except in the
+// branding bucket, where the logo is overwritten in place, so there the object's
+// own updated_at decides whether it is copied again.
+const STORAGE_FILES_FOLDER   = "קבצים מהאחסון";
+const STORAGE_FILES_PER_RUN  = 40;
+const STORAGE_DOC_TABLES     = ["invoices", "delivery_notes", "returns", "vendor_statements"];
+
+// ── Retention (owner, 29.11.2026) ───────────────────────────────────────────
+// Daily backups would otherwise pile up forever. Kept: the KEEP_RECENT most
+// recent runs, whatever their age, plus the FIRST successful run of every month.
+// Everything else goes to the Drive bin (recoverable there for 30 days), at most
+// PRUNE_PER_RUN folders a night. Counted in runs, not days, on purpose: if the
+// schedule stops for six weeks, the last 30 backups are still all there.
+// Runs only after tonight's backup succeeded — a failing night never prunes.
+const KEEP_RECENT   = 30;
+const PRUNE_PER_RUN = 20;
 /** A lease older than this belonged to a run that died; it is swept, not honoured. */
 const LEASE_STALE_MINUTES = 30;
 /** Format version of the manifest. Bump when its shape changes. */
@@ -296,17 +322,28 @@ async function runWeeklyBackup(
     .select("id");
   if (swept?.length) {
     await log("warn", `swept ${swept.length} dead backup lease(s)`, { ids: (swept as RunRow[]).map(r => r.id) });
+    // A run killed by the wall clock never reached its own failure handler, so
+    // it raised nothing. It does now, here, where it is found.
+    await raiseAlertOnce(supabase, log, {
+      type:     "backup_failed",
+      title:    "הגיבוי היומי נכשל",
+      message:  `ריצת גיבוי קודמת נקטעה באמצע ולא הסתיימה (ככל הנראה חרגה מזמן הריצה). הריצה הנוכחית ממשיכה כרגיל.`,
+      severity: "high",
+      payload:  { stage: "lease", sweptIds: (swept as RunRow[]).map(r => r.id) },
+    }, "stage");
   }
 
   // ── 1 · already done today? ───────────────────────────────────────────────
   if (!body.force) {
-    const { data: doneToday } = await supabase
+    const { data: doneToday, error: doneErr } = await supabase
       .from("backup_runs")
       .select("id, drive_folder_link")
       .eq("kind", "backup")
       .eq("status", "ok")
       .eq("run_date", plan.date)
       .limit(1);
+    // Unreadable: run anyway (a second backup is harmless) — but say why.
+    if (doneErr) await log("warn", `could not check for today's backup — running anyway: ${doneErr.message}`);
     if (doneToday?.length) {
       await log("info", `a successful backup for ${plan.date} already exists — skipping`, {
         runId: doneToday[0].id,
@@ -359,6 +396,9 @@ async function runWeeklyBackup(
       ? { table: err.table, expected: err.expected, collected: err.collected }
       : {};
     await log("error", `backup failed at ${stage}: ${message}`, { stage, ...counts });
+    // job_health: the backup raises its own backup_failed below, so no job_failing
+    // here — but a Google refusal gets the shared google_auth_failed alert.
+    await jobFailed(supabase, "backup-run", message, { raiseFailing: false });
     if (runId) {
       await supabase.from("backup_runs").update({
         status:      "failed",
@@ -371,7 +411,7 @@ async function runWeeklyBackup(
 
       await raiseAlertOnce(supabase, log, {
         type:     "backup_failed",
-        title:    "הגיבוי השבועי נכשל",
+        title:    "הגיבוי היומי נכשל",
         message:  `הגיבוי של ${plan.date} נעצר בשלב ${stage}. ${message}`,
         severity: "high",
         payload:  { runId, runDate: plan.date, stage, error: message, ...counts },
@@ -426,7 +466,8 @@ async function runWeeklyBackup(
   // ── 4 · build the files ───────────────────────────────────────────────────
   interface Artifact { name: string; mime: string; bytes: Uint8Array }
   const artifacts: Artifact[] = [];
-  let readableFormat: "xlsx" | "csv" | "none" = "none";
+  // Assigned on both branches below (xlsx, or the CSV fallback).
+  let readableFormat: "xlsx" | "csv" | "none";
 
   for (const result of collected) {
     artifacts.push({
@@ -478,13 +519,14 @@ async function runWeeklyBackup(
   }
 
   // ── 5 · Drive ─────────────────────────────────────────────────────────────
-  let folderId = "";
-  let folderLink = "";
-  let token = "";
+  // Assigned inside the try; its catch returns (failRun), so they are set below.
+  let folderId: string;
+  let folderLink: string;
+  let token: string;
   try {
     token = await getGoogleAccessToken();
 
-    const backupsRoot = await driveEnsureFolder(token, DRIVE_ROOT_ID, BACKUP_ROOT_FOLDER);
+    const backupsRoot = await driveEnsureFolder(token, driveRootId(), BACKUP_ROOT_FOLDER);
     const yearFolder  = await driveEnsureFolder(token, backupsRoot, plan.year);
     const monthFolder = await driveEnsureFolder(token, yearFolder, plan.monthName);
 
@@ -539,6 +581,24 @@ async function runWeeklyBackup(
 
   const bytes = artifacts.reduce((n, a) => n + a.bytes.length, 0);
 
+  // ── 5b · files that exist only in Storage ─────────────────────────────────
+  // Never fatal: the database backup above is complete and up. A file that did
+  // not copy today is copied tomorrow; the run says how many are waiting.
+  let storageFiles: StorageCopyResult | null = null;
+  try {
+    storageFiles = await backupStorageOnlyFiles(supabase, log, token);
+    if (storageFiles.failed.length) {
+      warnings.push(`${storageFiles.failed.length} קבצים מהאחסון לא הועתקו — ינוסו שוב בריצה הבאה`);
+    }
+    if (storageFiles.pending > 0) {
+      warnings.push(`${storageFiles.pending} קבצים מהאחסון ממתינים להעתקה — יועתקו בריצות הבאות`);
+    }
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    warnings.push(`גיבוי הקבצים מהאחסון נכשל (${message}) — ינוסה שוב בריצה הבאה`);
+    await log("warn", `storage files backup failed: ${message}`);
+  }
+
   // ── 6 · the quarterly anchor ──────────────────────────────────────────────
   // Never fatal. The backup itself is already up; a failure here leaves the
   // anchor folder absent, which means next week's run tries again. Self-healing
@@ -554,6 +614,17 @@ async function runWeeklyBackup(
     await log("warn", `quarter anchor failed: ${message}`);
   }
 
+  // ── 6b · retention ────────────────────────────────────────────────────────
+  // After the new backup is safely up; never fatal.
+  let pruned = 0;
+  try {
+    pruned = await pruneOldBackups(supabase, log, token, runId);
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    warnings.push(`ניקוי גיבויים ישנים נכשל (${message}) — ינוסה שוב בריצה הבאה`);
+    await log("warn", `backup retention failed: ${message}`);
+  }
+
   // ── 7 · close the row ─────────────────────────────────────────────────────
   const summary = {
     tables: collected.map(r => ({
@@ -563,8 +634,12 @@ async function runWeeklyBackup(
     unlisted,
     excluded:    BACKUP_EXCLUDED.map(e => e.table),
     notBackedUp: BACKUP_GAPS.map(g => g.what),
+    storageFiles: storageFiles
+      ? { copied: storageFiles.copied, pending: storageFiles.pending, failed: storageFiles.failed.length }
+      : null,
+    pruned,
   };
-  await supabase.from("backup_runs").update({
+  const { error: okErr } = await supabase.from("backup_runs").update({
     status:              "ok",
     finished_at:         new Date().toISOString(),
     duration_ms:         Date.now() - started,
@@ -578,6 +653,10 @@ async function runWeeklyBackup(
     readable_format:     readableFormat,
     summary,
   }).eq("id", runId!);
+  // Unchecked, a good backup stayed `running` and was swept tomorrow as "lease
+  // expired" — a success recorded as a failure.
+  if (okErr) await log("error", `backup finished but its row could not be closed: ${okErr.message}`);
+  await jobOk(supabase, "backup-run");
 
   await log("info", `backup ok: ${totalRows} rows, ${artifacts.length + 1} files, ${bytes} bytes`, {
     durationMs: Date.now() - started, readableFormat, quarterAnchor,
@@ -625,7 +704,7 @@ async function promoteQuarterAnchor(
   const closed = previousQuarter(current);
   const name   = quarterFolderName(closed);
 
-  const backupsRoot = await driveEnsureFolder(token, DRIVE_ROOT_ID, BACKUP_ROOT_FOLDER);
+  const backupsRoot = await driveEnsureFolder(token, driveRootId(), BACKUP_ROOT_FOLDER);
   // The year of the CLOSED quarter, not of the run: the January run anchors Q4 of
   // the previous year, and the anchor belongs under that year so a year can be
   // pruned as one unit.
@@ -714,7 +793,7 @@ async function runYearEndCleanup(
 
   try {
     const token       = await getGoogleAccessToken();
-    const backupsRoot = await driveEnsureFolder(token, DRIVE_ROOT_ID, BACKUP_ROOT_FOLDER);
+    const backupsRoot = await driveEnsureFolder(token, driveRootId(), BACKUP_ROOT_FOLDER);
     const yearFolder  = await driveFindFolder(token, backupsRoot, String(year));
     if (!yearFolder) throw new Error(`there is no backup folder for ${year}`);
 
@@ -780,6 +859,154 @@ Deno.serve(async (req: Request) => {
     // Last resort. A throw that escaped the per-stage handling must still answer
     // in the shape every caller parses.
     console.error("[backup-run] unhandled:", e);
+    // It used to stop at console.error: no backup_runs row, no alert, nothing she
+    // could see. Now the shared health record and one alert.
+    const msg = e instanceof Error ? e.message : String(e)
+    await jobFailed(supabase, "backup-run", msg, { threshold: 1 });
     return json({ ok: false, error: e instanceof Error ? e.message : String(e), stage: "unhandled" }, 500);
   }
 });
+
+// ─── Storage-only files → Drive ─────────────────────────────────────────────
+// See STORAGE_FILES_FOLDER at the top for the why.
+
+interface StorageCopyResult { copied: number; pending: number; failed: string[] }
+interface StorageCandidate { bucket: string; path: string; version: string }
+
+async function backupStorageOnlyFiles(
+  supabase: SupabaseClient, log: Logger, token: string,
+): Promise<StorageCopyResult> {
+  // 1. What should be there: document rows with a Storage copy and NO Drive copy,
+  //    plus every object in the branding bucket.
+  const candidates: StorageCandidate[] = [];
+  for (const table of STORAGE_DOC_TABLES) {
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await supabase.from(table)
+        .select("storage_url, drive_file_link")
+        .not("storage_url", "is", null)
+        .order("storage_url").range(from, from + 999);
+      if (error) { await log("warn", `storage files: ${table} unreadable — skipped: ${error.message}`); break }
+      for (const r of (data ?? []) as Array<{ storage_url: string | null; drive_file_link: string | null }>) {
+        if (r.storage_url && !String(r.drive_file_link ?? "").trim()) {
+          candidates.push({ bucket: "documents", path: r.storage_url, version: "" });
+        }
+      }
+      if (!data || data.length < 1000) break;
+    }
+  }
+  const { data: branding, error: brandErr } = await supabase.storage.from("branding").list("", { limit: 1000 });
+  if (brandErr) await log("warn", `storage files: branding bucket unreadable — skipped: ${brandErr.message}`);
+  for (const o of branding ?? []) {
+    if (!o.id) continue; // a folder placeholder, not a file
+    candidates.push({ bucket: "branding", path: o.name, version: String(o.updated_at ?? "") });
+  }
+
+  // 2. What is already copied.
+  const done = new Map<string, string>();
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from("storage_backup_files")
+      .select("bucket, path, source_version").order("bucket").order("path").range(from, from + 999);
+    if (error) throw new Error(`storage_backup_files unreadable: ${error.message}`);
+    for (const r of (data ?? []) as Array<{ bucket: string; path: string; source_version: string | null }>) {
+      done.set(`${r.bucket}/${r.path}`, r.source_version ?? "");
+    }
+    if (!data || data.length < 1000) break;
+  }
+  const todo = candidates.filter((c) => {
+    const have = done.get(`${c.bucket}/${c.path}`);
+    return have === undefined || (c.version !== "" && have !== c.version);
+  });
+  if (todo.length === 0) return { copied: 0, pending: 0, failed: [] };
+
+  // 3. Copy, up to the per-run cap.
+  const backupsRoot = await driveEnsureFolder(token, driveRootId(), BACKUP_ROOT_FOLDER);
+  const filesRoot   = await driveEnsureFolder(token, backupsRoot, STORAGE_FILES_FOLDER);
+  const bucketDirs  = new Map<string, string>();
+  const failed: string[] = [];
+  let copied = 0;
+  for (const c of todo.slice(0, STORAGE_FILES_PER_RUN)) {
+    try {
+      let dir = bucketDirs.get(c.bucket);
+      if (!dir) { dir = await driveEnsureFolder(token, filesRoot, c.bucket); bucketDirs.set(c.bucket, dir) }
+      const { data: blob, error } = await supabase.storage.from(c.bucket).download(c.path);
+      if (error || !blob) throw new Error(error?.message ?? "empty download");
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      // The path, flattened: Drive names may hold "/", but a name that LOOKS
+      // like a path is easier to find by searching for the Storage key.
+      const name = c.path.replace(/\//g, " - ");
+      const up = await driveUploadFile(token, dir, name, blob.type || "application/octet-stream", bytes);
+      const { error: recErr } = await supabase.from("storage_backup_files").upsert({
+        bucket: c.bucket, path: c.path, source_version: c.version || null,
+        drive_file_id: up.id, bytes: bytes.length, backed_up_at: new Date().toISOString(),
+      }, { onConflict: "bucket,path" });
+      if (recErr) throw new Error(`copied but not recorded: ${recErr.message}`);
+      copied++;
+    } catch (e) {
+      failed.push(`${c.bucket}/${c.path}`);
+      await log("warn", `storage file not copied: ${c.bucket}/${c.path} — ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  const pending = Math.max(0, todo.length - STORAGE_FILES_PER_RUN);
+  await log("info", `storage files: ${copied} copied, ${failed.length} failed, ${pending} waiting`);
+  return { copied, pending, failed };
+}
+
+// ─── Retention: 30 recent + one per month ───────────────────────────────────
+// See KEEP_RECENT at the top. Works from backup_runs (each run records its Drive
+// folder), never from a Drive listing: it deletes only folders this function
+// made and recorded, and marks each row so a folder is never trashed twice.
+
+async function pruneOldBackups(
+  supabase: SupabaseClient, log: Logger, token: string, currentRunId: string | null,
+): Promise<number> {
+  const runs: Array<{ id: string; run_date: string; status: string; drive_folder_id: string; started_at: string }> = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from("backup_runs")
+      .select("id, run_date, status, drive_folder_id, started_at")
+      .eq("kind", "backup")
+      .not("drive_folder_id", "is", null)
+      .is("pruned_at", null)
+      .order("started_at", { ascending: false })
+      .range(from, from + 999);
+    if (error) throw new Error(`backup_runs unreadable: ${error.message}`);
+    runs.push(...((data ?? []) as typeof runs));
+    if (!data || data.length < 1000) break;
+  }
+
+  const keep = new Set<string>();
+  // The most recent successful runs, newest first.
+  for (const r of runs.filter((r) => r.status === "ok").slice(0, KEEP_RECENT)) keep.add(r.id);
+  // The first successful run of each month (runs is newest-first, so the last
+  // one seen for a month is its earliest).
+  const firstOfMonth = new Map<string, string>();
+  for (const r of runs) if (r.status === "ok") firstOfMonth.set(String(r.run_date).slice(0, 7), r.id);
+  for (const id of firstOfMonth.values()) keep.add(id);
+  if (currentRunId) keep.add(currentRunId);
+  // Anything still running is not ours to touch.
+  const doomed = runs.filter((r) => !keep.has(r.id) && r.status !== "running");
+  // A failed run's half-folder is only removed once it is older than the newest
+  // KEEP_RECENT successes — i.e. by the same rule, never sooner.
+
+  let trashed = 0;
+  for (const r of doomed.slice(0, PRUNE_PER_RUN)) {
+    try {
+      await driveTrashFile(token, r.drive_folder_id);
+    } catch (e) {
+      // Already gone by hand is the same outcome as trashed by us.
+      const msg = e instanceof Error ? e.message : String(e);
+      if (!/404|not ?found/i.test(msg)) {
+        await log("warn", `retention: could not trash ${r.run_date}: ${msg}`);
+        continue;
+      }
+    }
+    const { error } = await supabase.from("backup_runs")
+      .update({ pruned_at: new Date().toISOString() }).eq("id", r.id);
+    if (error) await log("warn", `retention: trashed ${r.run_date} but could not mark it: ${error.message}`);
+    trashed++;
+  }
+  if (trashed || doomed.length) {
+    await log("info", `retention: ${trashed} old backup folder(s) to the Drive bin, ${Math.max(0, doomed.length - trashed)} left for later`,
+      { kept: keep.size });
+  }
+  return trashed;
+}

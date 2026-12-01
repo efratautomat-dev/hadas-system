@@ -1,3 +1,4 @@
+import { hex } from '../../theme/palette'
 import { escHtml, openPrintWindow } from './pdfConfig'
 
 // ── The blank goods sheet ────────────────────────────────────────────────────
@@ -34,22 +35,22 @@ export function printGoodsSheet(opts: { supplierName?: string; rows?: number } =
 <style>
   @page { size: A4; margin: 14mm; }
   * { box-sizing: border-box; }
-  body { font-family: 'Heebo', Arial, sans-serif; color: #1F2125; margin: 0; }
-  .head { border-bottom: 2px solid #1F2125; padding-bottom: 10px; margin-bottom: 4px; }
+  body { font-family: 'Heebo', Arial, sans-serif; color: ${hex('--ds-text')}; margin: 0; }
+  .head { border-bottom: 2px solid ${hex('--ds-text')}; padding-bottom: 10px; margin-bottom: 4px; }
   h1 { font-size: 20px; margin: 0 0 4px; }
   .sup { font-size: 15px; font-weight: 700; }
-  .sup .blank { display: inline-block; min-width: 220px; border-bottom: 1px solid #9CA3AF; }
-  .note { font-size: 12px; color: #6B6E73; margin: 6px 0 14px; }
-  .note b { color: #1F2125; }
-  th .sub { font-weight: 400; font-size: 10px; color: #4B5563; }
+  .sup .blank { display: inline-block; min-width: 220px; border-bottom: 1px solid ${hex('--ds-muted')}; }
+  .note { font-size: 12px; color: ${hex('--ds-text-2')}; margin: 6px 0 14px; }
+  .note b { color: ${hex('--ds-text')}; }
+  th .sub { font-weight: 400; font-size: 10px; color: ${hex('--ds-text-2')}; }
   table { width: 100%; border-collapse: collapse; }
-  th { font-size: 12px; text-align: right; padding: 7px 10px; background: #F3F4F6;
-       border: 1px solid #9CA3AF; }
-  td { border: 1px solid #C9CBD2; height: 30px; }
-  td.sku   { width: 100px; border-inline-start: 1px solid #9CA3AF; }
-  td.qty   { width: 70px; border-inline-start: 1px solid #9CA3AF; }
-  td.price { width: 90px; border-inline-start: 1px solid #9CA3AF; }
-  .foot { margin-top: 14px; font-size: 11px; color: #9CA3AF; display: flex;
+  th { font-size: 12px; text-align: right; padding: 7px 10px; background: ${hex('--ds-tag-bg')};
+       border: 1px solid ${hex('--ds-muted')}; }
+  td { border: 1px solid ${hex('--ds-border')}; height: 30px; }
+  td.sku   { width: 100px; border-inline-start: 1px solid ${hex('--ds-muted')}; }
+  td.qty   { width: 70px; border-inline-start: 1px solid ${hex('--ds-muted')}; }
+  td.price { width: 90px; border-inline-start: 1px solid ${hex('--ds-muted')}; }
+  .foot { margin-top: 14px; font-size: 11px; color: ${hex('--ds-muted')}; display: flex;
           justify-content: space-between; }
   @media print { .noprint { display: none; } }
 </style></head>

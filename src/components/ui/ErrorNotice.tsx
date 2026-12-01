@@ -22,27 +22,27 @@ export function ErrorNotice({
   const [open, setOpen] = useState(false)
   const showDetails = !!details && details !== message
   return (
-    <div className="flex items-start gap-2 rounded-2xl mt-4" style={{ background: '#FFF0EF', padding: '14px 16px' }}>
-      <AlertTriangle className="w-5 h-5 flex-shrink-0" style={{ color: '#E8645A' }} />
+    <div className="flex items-start gap-2 rounded-2xl mt-4" style={{ background: 'var(--ds-active-bg)', padding: '14px 16px' }}>
+      <AlertTriangle className="w-5 h-5 flex-shrink-0" style={{ color: 'var(--ds-action)' }} />
       <div style={{ minWidth: 0, flex: 1 }}>
-        <div style={{ color: '#B23B3B', fontSize: '14px', lineHeight: 1.6 }}>{message}</div>
+        <div style={{ color: 'var(--ds-st-error)', fontSize: '14px', lineHeight: 1.6 }}>{message}</div>
         {code && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '6px', fontSize: '12.5px', color: '#7F1D1D' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '6px', fontSize: '12.5px', color: 'var(--ds-st-error)' }}>
             <span>קוד תקלה:</span>
             <span dir="ltr" style={{ fontFamily: 'ui-monospace, monospace', fontWeight: 700, letterSpacing: '0.5px' }}>{code}</span>
-            <CopyButton text={code} title="העתקת הקוד" color="#B23B3B" />
+            <CopyButton text={code} title="העתקת הקוד" color="var(--ds-st-error)" />
           </div>
         )}
         {showDetails && (
           <>
             <button
               onClick={() => setOpen((v) => !v)}
-              style={{ background: 'none', border: 'none', padding: 0, marginTop: '6px', color: '#9CA3AF', fontSize: '12px', cursor: 'pointer', fontFamily: 'inherit' }}
+              style={{ background: 'none', border: 'none', padding: 0, marginTop: '6px', color: 'var(--ds-muted)', fontSize: '12px', cursor: 'pointer', fontFamily: 'inherit' }}
             >
               {open ? 'הסתרת פרטים' : 'פרטים טכניים'}
             </button>
             {open && (
-              <div dir="ltr" style={{ marginTop: '4px', fontSize: '11.5px', color: '#6B7280', fontFamily: 'ui-monospace, monospace', wordBreak: 'break-word', maxHeight: '140px', overflowY: 'auto' }}>
+              <div dir="ltr" style={{ marginTop: '4px', fontSize: '11.5px', color: 'var(--ds-text-2)', fontFamily: 'ui-monospace, monospace', wordBreak: 'break-word', maxHeight: '140px', overflowY: 'auto' }}>
                 {details}
               </div>
             )}

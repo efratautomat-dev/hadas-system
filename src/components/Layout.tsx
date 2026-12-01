@@ -1,40 +1,44 @@
 import { useState, useEffect, useRef } from 'react'
+import { SearchTrigger } from './ui/SearchTrigger'
+import { duplicateAlertsFor } from '../lib/duplicateAlerts'
+import ServerWarnings from './ui/ServerWarnings'
+import DataHealthBanner from './ui/DataHealthBanner'
 import { ledgerRowOpens, type OpenLedgerRow } from '../lib/ledgerOpen'
 import { useNotesTargetValue } from '../lib/notesTargetContext'
 import { SupplierNotesPanel, NOTES_PANEL_WIDTH } from './SupplierNotesPanel'
 import type { NoteTag } from '../hooks/useSupplierNotes'
 import type { NoteOpenIntent } from '../lib/noteSources'
-import { Bell, Search, Menu, ArrowRight } from 'lucide-react'
+import { Bell, Menu, ArrowRight } from 'lucide-react'
+import { alertsCountOnly } from '../lib/native'
+import { AlertsCountOnly } from './ui/AlertsCountOnly'
 import Sidebar from './Sidebar'
 import UpdateBanner from './UpdateBanner'
+import Home from './home/Home'
 import Dashboard from './Dashboard'
+import GlobalSearch, { type SearchTarget } from './GlobalSearch'
+import { useSearchHotkey } from '../lib/searchHotkey'
+import WishButton from './home/WishButton'
+import { DEMO_MODE } from '../lib/demo'
 import Suppliers from './Suppliers'
 import Invoices, { type DuplicateResolution } from './Invoices'
 import Payments from '../pages/Payments'
-import GoodsTracking from './pipeline/GoodsTracking'
+import OrdersHub from './orders/OrdersHub'
+import DeliveryNotesPage from './orders/DeliveryNotesPage'
 import StatementReconciliation from './StatementReconciliation'
 import Returns from './Returns'
 import CaptureDocument from './CaptureDocument'
 import Alerts from './Alerts'
 import Settings from '../pages/Settings'
 import Integrations from './Integrations'
-import SystemLogs from '../pages/SystemLogs'
+import ActivityLog from '../pages/ActivityLog'
+import ApiPage from './api/ApiPage'
 import type { Alert } from '../data/mockData'
 import { useAlerts } from '../hooks/useAlerts'
-import { useDeliveryNotes } from '../hooks/useDeliveryNotes'
 import { AppLogoProvider } from '../hooks/useAppLogo'
 import { brand } from '../brand.config'
 import { tierAllows } from '../lib/tiers'
 import { api } from '../lib/api'
 import { supabase } from '../lib/supabase'
-
-function getGreeting(): string {
-  const hour = new Date().getHours()
-  if (hour >= 5 && hour < 12) return `בוקר טוב ${brand.greetingName}`
-  if (hour >= 12 && hour < 17) return `צהריים טובים ${brand.greetingName}`
-  if (hour >= 17 && hour < 21) return `ערב טוב ${brand.greetingName}`
-  return `לילה טוב ${brand.greetingName}`
-}
 
 function useIsMobile() {
   const [v, setV] = useState(() => typeof window !== 'undefined' && window.innerWidth < 640)
@@ -64,7 +68,7 @@ interface LayoutProps {
 }
 
 const pageLabels: Record<string, string> = {
-  dashboard:             'דשבורד',
+  dashboard:             'בית',
   capture:               'צילום מסמך',
   alerts:                'התראות',
   suppliers:             'ספקים',
@@ -72,10 +76,12 @@ const pageLabels: Record<string, string> = {
   invoices:              'חשבוניות',
   'invoices-duplicates': 'חשבוניות',
   payments:              'תשלומים',
-  deliveries:            'מעקב הזמנות וסחורה',
+  deliveries:            'הזמנות וסחורה',
+  'delivery-notes':      'תעודות משלוח',
   returns:               'חזרות',
   reconciliation:        'התאמת כרטסות',
   'system-logs':         'לוגי מערכת',
+  api:                   'API',
   settings:              'הגדרות',
 }
 
@@ -93,6 +99,8 @@ function ComingSoon({ page }: { page: string }) {
 
 interface NavEntry {
   page: string
+  /** A list opened from a home tile, already filtered to what the tile counted. */
+  listFilter?: string
   ledgerSupplierId?: string
   supplierViewId?: string
   supplierViewName?: string
@@ -106,6 +114,17 @@ interface NavEntry {
   /** Open this exact payment's row on arrival. Set when a collected note in the
    *  notes panel links back to the payment it was written on. */
   paymentOpenId?: string
+  /** The supplier card's tab and open row (05.11 §40): Back from a record opened
+   *  on a tab returns to THAT tab, not to the card's default one. */
+  supplierTab?: string
+  supplierOpenKey?: string
+  supplierOrderView?: 'open' | 'arrived'
+  /** Settings' tab, and the list open inside "התאמות": Back from a record opened
+   *  there returns to the same tab and list (17.11). */
+  settingsTab?: string
+  matchingTab?: string
+  /** Land on the alerts screen with THIS approval alert's popup open (DOC-03). */
+  approvalAlertId?: string
 }
 
 interface AlertPrefillState {
@@ -145,10 +164,6 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     try { localStorage.setItem('hadas.notesOpen', notesOpen ? '1' : '0') } catch { /* private mode */ }
   }, [notesOpen])
   const { data: alerts, markRead, markResolved, remove: removeAlert } = useAlerts()
-  // Counted here rather than inside the goods screen: the badge has to be right
-  // while she is anywhere else, which is the only time it is worth having.
-  const { data: pipelineNotes } = useDeliveryNotes()
-  const pendingApprovalCount = pipelineNotes.filter(n => n.stage === 'awaiting_approval').length
   const [alertForSupplier, setAlertForSupplier] = useState<AlertPrefillState | null>(null)
   // Single source of truth for navigation — index 0 is always the origin (dashboard)
   const [navStack, setNavStack] = useState<NavEntry[]>([{ page: 'dashboard' }])
@@ -181,6 +196,20 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     setNavStack(next)
     history.pushState({ stack: next }, '')
     setMobileMenuOpen(false)
+    // The "new supplier from alert" prefill belongs to the trip it was made for.
+    // Left set, it reopened the add form on the NEXT visit to suppliers.
+    if (entry.page !== 'suppliers') setAlertForSupplier(null)
+  }
+  // The same place, another view of it (a tab): rewrite the current entry, no
+  // new history step — Back skips tabs but lands on the last one used.
+  const replaceNav = (patch: Partial<NavEntry>) => {
+    const stack = [...stackRef.current]
+    const top = stack[stack.length - 1]
+    if (Object.entries(patch).every(([k, v]) => top[k as keyof NavEntry] === v)) return
+    stack[stack.length - 1] = { ...top, ...patch }
+    stackRef.current = stack
+    // Keep whatever else the entry carries (an open window's Back token).
+    history.replaceState({ ...(history.state ?? {}), stack }, '')
   }
   // Leave a screen whose place lives in local state (the statement open on the
   // reconciliation screen, the supplier on the ledger): write that place into the
@@ -210,6 +239,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
       stackRef.current = stack
       setNavStack(stack)
       setMobileMenuOpen(false)
+      if (stack[stack.length - 1]?.page !== 'suppliers') setAlertForSupplier(null)
     }
     window.addEventListener('popstate', onPop)
     history.replaceState({ stack: stackRef.current }, '')  // seed entry 0 so first Back has state
@@ -220,6 +250,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
   const isTablet = useIsTablet()
 
   const newAlertsCount = alerts.filter(a => a.status === 'new').length
+  const countOnly = alertsCountOnly()
 
   const handleMarkRead     = (id: string) => markRead(id)
   const handleMarkResolved = (id: string) => markResolved(id)
@@ -231,16 +262,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
   // same pair — is marked RESOLVED (not deleted, so it stays auditable and drops
   // off the active queue). Then, if we came from a duplicate alert, go back.
   const handleDuplicateResolved = (info: DuplicateResolution) => {
-    for (const a of alerts) {
-      const t = a.type as string
-      if (t !== 'duplicate_invoice' && t !== 'invoice_duplicate') continue
-      const p = (a.payload ?? {}) as Record<string, unknown>
-      const refId = (p.existingInvoiceId as string | undefined) ?? (p.invoiceId as string | undefined)
-      const matchesId   = !!refId && info.ids.includes(refId)
-      const matchesPair = !!info.invoiceNumber &&
-        p.invoiceNumber === info.invoiceNumber && p.supplierId === info.supplierId
-      if (matchesId || matchesPair) markResolved(a.id)
-    }
+    for (const id of duplicateAlertsFor(alerts, { ids: info.invoices.map(inv => inv.id), invoiceNumber: info.invoiceNumber, supplierId: info.supplierId })) markResolved(id)
     if (info.fromAlert) goBack()
   }
 
@@ -291,6 +313,26 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     pushNav({ page, ...fields } as NavEntry)
   }
 
+  // ── Global search (05.11) ── every result opens the record itself.
+  const [searchOpen, setSearchOpen] = useState(false)
+  useSearchHotkey(() => setSearchOpen(true))
+  const openSearchResult = (t: SearchTarget) => {
+    switch (t.kind) {
+      case 'supplier':  return pushNav({ page: 'suppliers', supplierViewId: t.id })
+      case 'invoice':   return pushNav({ page: 'invoices', invoiceSelectedId: t.id })
+      case 'delivery':  return pushNav({ page: 'delivery-notes', deliverySelectedId: t.id })
+      case 'payment':   return pushNav({ page: 'payments', paymentOpenId: t.id })
+      case 'statement': return pushNav({ page: 'reconciliation', statementViewId: t.id })
+      case 'return':    return pushNav({ page: 'returns', returnsEditId: t.id })
+      // An order opens where it lives: its supplier's card, orders tab, row open
+      // — the same place the 👍 lands (05.11 §20).
+      case 'order':     return pushNav(t.supplierId
+        ? { page: 'suppliers', supplierViewId: t.supplierId, supplierTab: t.isCustomer ? 'customerOrders' : 'supplierOrders', supplierOpenKey: `ord:${t.id}` }
+        : { page: 'deliveries' })
+      case 'note':      return handleOpenNoteRecord(t.open)
+    }
+  }
+
   const sidebarWidth = isMobile ? 0 : isCollapsed ? 72 : isTablet ? 200 : 256
   // Page gutters. 32px all round left a wide empty margin on desktop while the
   // content column stayed narrow; the top gutter is tightest because the sticky
@@ -303,47 +345,70 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     pushNav({ page })
   }
 
+  const onSupplierTab = (tab: string) => replaceNav({ supplierTab: tab })
   const goBack = () => {
     history.back()   // popstate handler restores navStack from the prior snapshot
     setMobileMenuOpen(false)
   }
+
+  // The home screen (who is waiting, and why — src/components/home). The
+  // old Dashboard retired with the 05.11 production round.
+  // The home screen (owner, 30.11): production KEEPS the classic Dashboard —
+  // the new home with "המשימות שלי" stays in the demo until she decides. Both
+  // share the alert handlers below; only the screen differs.
+  const renderHome = () => !DEMO_MODE ? (
+    <Dashboard
+      alerts={countOnly ? [] : alerts}
+      onPageChange={handlePageChange}
+      onMarkRead={handleMarkRead}
+      onOpenInvoice={(id)                => pushNav({ page: 'invoices',  invoiceSelectedId:  id   })}
+      onOpenInvoiceDuplicate={(id)       => pushNav({ page: 'invoices',  invoiceDuplicateId: id   })}
+      onOpenInvoiceByGmailMessageId={handleOpenInvoiceByGmailMessageId}
+      onOpenSupplier={(id)               => pushNav({ page: 'suppliers', supplierViewId:     id   })}
+      onOpenSupplierByName={(name)       => pushNav({ page: 'suppliers', supplierViewName:   name })}
+      onOpenReturn={(id)                 => pushNav({ page: 'returns',   returnsEditId:      id   })}
+      onCreateSupplierFromAlert={handleCreateSupplierFromAlert}
+    />
+  ) : (
+    <Home
+      alerts={countOnly ? [] : alerts}
+      alertsCount={countOnly ? newAlertsCount : undefined}
+      onPageChange={handlePageChange}
+      onOpenList={(page, listFilter) => pushNav({ page, listFilter })}
+      onMarkRead={handleMarkRead}
+      onOpenInvoice={(id)                => pushNav({ page: 'invoices',  invoiceSelectedId:  id   })}
+      onOpenInvoiceDuplicate={(id)       => pushNav({ page: 'invoices',  invoiceDuplicateId: id   })}
+      onOpenInvoiceByGmailMessageId={handleOpenInvoiceByGmailMessageId}
+      onOpenSupplier={(id)               => pushNav({ page: 'suppliers', supplierViewId:     id   })}
+      onOpenCustomerOrder={o => pushNav({ page: 'suppliers', supplierViewId: o.supplierId, supplierTab: 'customerOrders', supplierOpenKey: `ord:${o.id}` })}
+      onOpenSupplierByName={(name)       => pushNav({ page: 'suppliers', supplierViewName:   name })}
+      onOpenReturn={(id)                 => pushNav({ page: 'returns',   returnsEditId:      id   })}
+      onOpenStatement={(id)              => pushNav({ page: 'reconciliation', statementViewId: id })}
+      onOpenDeliveryNote={(id)           => pushNav({ page: 'delivery-notes', deliverySelectedId: id })}
+      onOpenPayment={(id)                => pushNav({ page: 'payments',  paymentOpenId:      id   })}
+      onOpenApproval={(alertId)          => pushNav({ page: 'alerts',    approvalAlertId:    alertId })}
+      onCreateSupplierFromAlert={handleCreateSupplierFromAlert}
+      onNavigate={handleOpenNoteRecord}
+    />
+  )
+
 
   const renderPage = () => {
     // A screen outside the viewer's tier is not reachable from the nav, but it is
     // still reachable through history state (a back button into a page that was
     // open before, a restored session). Falling back to the dashboard keeps the
     // tier honest wherever the navigation came from.
-    if (!tierAllows(activePage)) return (
-      <Dashboard
-        onPageChange={handlePageChange}
-        alerts={alerts}
-        onMarkRead={handleMarkRead}
-        onOpenInvoice={(id)                => pushNav({ page: 'invoices',  invoiceSelectedId:  id   })}
-        onOpenInvoiceDuplicate={(id)       => pushNav({ page: 'invoices',  invoiceDuplicateId: id   })}
-        onOpenInvoiceByGmailMessageId={handleOpenInvoiceByGmailMessageId}
-        onOpenSupplier={(id)               => pushNav({ page: 'suppliers', supplierViewId:     id   })}
-        onOpenSupplierByName={(name)       => pushNav({ page: 'suppliers', supplierViewName:   name })}
-        onOpenReturn={(id)                 => pushNav({ page: 'returns',   returnsEditId:      id   })}
-        onCreateSupplierFromAlert={handleCreateSupplierFromAlert}
-      />
-    )
-    if (activePage === 'dashboard')      return (
-      <Dashboard
-        onPageChange={handlePageChange}
-        alerts={alerts}
-        onMarkRead={handleMarkRead}
-        onOpenInvoice={(id)                => pushNav({ page: 'invoices',  invoiceSelectedId:  id   })}
-        onOpenInvoiceDuplicate={(id)       => pushNav({ page: 'invoices',  invoiceDuplicateId: id   })}
-        onOpenInvoiceByGmailMessageId={handleOpenInvoiceByGmailMessageId}
-        onOpenSupplier={(id)               => pushNav({ page: 'suppliers', supplierViewId:     id   })}
-        onOpenSupplierByName={(name)       => pushNav({ page: 'suppliers', supplierViewName:   name })}
-        onOpenReturn={(id)                 => pushNav({ page: 'returns',   returnsEditId:      id   })}
-        onCreateSupplierFromAlert={handleCreateSupplierFromAlert}
-      />
-    )
+    if (!tierAllows(activePage)) return renderHome()
+    if (activePage === 'dashboard')      return renderHome()
+    // The app: a count, never the list (05.11 §28). Reached only by an old link
+    // or history — the nav item and the bell do not lead here on the tablet.
+    if (activePage === 'alerts' && countOnly) return <AlertsCountOnly count={newAlertsCount} />
     if (activePage === 'alerts')         return (
       <Alerts
+        key={currentNav.approvalAlertId ?? 'alerts'}
         alerts={alerts}
+        initialApprovalAlertId={currentNav.approvalAlertId ?? null}
+        onApprovalDone={goBack}
         onMarkRead={handleMarkRead}
         onMarkResolved={handleMarkResolved}
         onDelete={handleDeleteAlert}
@@ -357,7 +422,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
         onOpenStatement={(id)              => pushNav({ page: 'reconciliation', statementViewId: id })}
         // Same nav intent the supplier card uses, so an alert and a supplier row
         // land on exactly the same page rather than on two versions of it.
-        onOpenDeliveryNote={(id)           => pushNav({ page: 'deliveries', deliverySelectedId: id })}
+        onOpenDeliveryNote={(id)           => pushNav({ page: 'delivery-notes', deliverySelectedId: id })}
         onPageChange={handlePageChange}
         savedScrollY={alertsScrollY.current}
         onScrollSave={(y) => { alertsScrollY.current = y }}
@@ -365,23 +430,32 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     )
     if (activePage === 'suppliers')      return (
       <Suppliers
-        onOpenDelivery={(id) => pushNav({ page: 'deliveries', deliverySelectedId: id })}
+        onOpenDelivery={(id) => pushNav({ page: 'delivery-notes', deliverySelectedId: id })}
         onViewPayments={(name) => pushNav({ page: 'payments', paymentsSupplierFilter: name })}
         controlledViewId={currentNav.supplierViewId ?? null}
         controlledViewName={currentNav.supplierViewName ?? null}
         onOpenDetail={(id) => pushNav({ page: 'suppliers', supplierViewId: id })}
+        detailTab={currentNav.supplierTab}
+        detailOpenKey={currentNav.supplierOpenKey ?? null}
+        detailOrderView={currentNav.supplierOrderView}
+        onDetailTab={onSupplierTab}
         onCloseDetail={goBack}
+        onNavigate={handleOpenNoteRecord}
         onOpenInvoice={(id) => pushNav({ page: 'invoices', invoiceSelectedId: id })}
         onOpenRow={openLedgerRow}
         onOpenStatement={tierAllows('reconciliation') ? (id) => pushNav({ page: 'reconciliation', statementViewId: id }) : undefined}
         prefillForAlert={alertForSupplier}
         onAlertSupplierCreated={async (supplierId, alertId, _payload) => {
+          setAlertForSupplier(null)
           try {
             await api.post('/payments/from-alert', { alertId, supplierId })
           } catch (e) {
+            // The alert stays OPEN: resolving it here hid a payment that was never
+            // recorded. The supplier itself was created, so she retries from the alert.
             console.error('from-alert failed:', e)
+            alert(`הספק נוצר, אך התשלום מההתראה לא נרשם — ההתראה נשארה פתוחה. ${e instanceof Error ? e.message : ''}`)
+            return
           }
-          setAlertForSupplier(null)
           markResolved(alertId)
         }}
         onCancelAlertPrefill={() => setAlertForSupplier(null)}
@@ -390,13 +464,13 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     if (activePage === 'invoices') return (
       <Invoices
         key="invoices"
-        alerts={alerts}
+        initialPayFilter={currentNav.listFilter === 'unpaid' ? 'unpaid' : null}
         controlledSelectedId={currentNav.invoiceSelectedId ?? null}
         initialDuplicateInvoiceId={currentNav.invoiceDuplicateId ?? null}
         onOpenInvoice={(id) => pushNav({ page: 'invoices', invoiceSelectedId: id })}
         onCloseInvoice={goBack}
         onOpenSupplier={(id) => pushNav({ page: 'suppliers', supplierViewId: id })}
-        onOpenDelivery={(id) => pushNav({ page: 'deliveries', deliverySelectedId: id })}
+        onOpenDelivery={(id) => pushNav({ page: 'delivery-notes', deliverySelectedId: id })}
         onDuplicateResolved={handleDuplicateResolved}
         onDuplicateDismissed={goBack}
       />
@@ -405,12 +479,11 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
       <Invoices
         key="invoices-dup"
         initialFilter="כפילויות"
-        alerts={alerts}
         controlledSelectedId={currentNav.invoiceSelectedId ?? null}
         onOpenInvoice={(id) => pushNav({ page: 'invoices-duplicates', invoiceSelectedId: id })}
         onCloseInvoice={goBack}
         onOpenSupplier={(id) => pushNav({ page: 'suppliers', supplierViewId: id })}
-        onOpenDelivery={(id) => pushNav({ page: 'deliveries', deliverySelectedId: id })}
+        onOpenDelivery={(id) => pushNav({ page: 'delivery-notes', deliverySelectedId: id })}
         onDuplicateResolved={handleDuplicateResolved}
         onDuplicateDismissed={goBack}
       />
@@ -419,6 +492,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
       <Payments
         initialSupplier={currentNav.paymentsSupplierFilter}
         initialPaymentId={currentNav.paymentOpenId}
+        onCloseInitial={currentNav.paymentOpenId ? goBack : undefined}
       />
     )
     // D24 — one area, one chain. `DeliveryNotes` used to be stacked UNDER the new
@@ -428,9 +502,25 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     // pictures of one thing is worse than a missing feature, and everything it did
     // is now here: attach and detach in the delivery panel, intake behind one door.
     if (activePage === 'deliveries') return (
-      <GoodsTracking userEmail={userEmail} initialNoteId={currentNav.deliverySelectedId ?? null} />
+      <OrdersHub
+        userEmail={userEmail}
+        onOpenNote={(id) => pushNav({ page: 'delivery-notes', deliverySelectedId: id })}
+      />
     )
-    if (activePage === 'reconciliation') return <StatementReconciliation initialStatementId={currentNav.statementViewId ?? null} onOpenRow={openLedgerRow} />
+    if (activePage === 'delivery-notes') return (
+      <DeliveryNotesPage
+        key={currentNav.deliverySelectedId ?? 'list'}
+        initialFilter={currentNav.listFilter === 'open' ? 'open' : 'all'}
+        initialNoteId={currentNav.deliverySelectedId ?? null}
+        onOpenInvoice={(id) => pushNav({ page: 'invoices', invoiceSelectedId: id })}
+        userEmail={userEmail}
+        // Every entry point opens a note HERE (search, invoice, home, supplier
+        // card, duplicates, camera — 05.11), and closing it goes back to where
+        // she was rather than leaving her on a list she did not ask for.
+        onCloseInitial={currentNav.deliverySelectedId ? goBack : undefined}
+      />
+    )
+    if (activePage === 'reconciliation') return <StatementReconciliation initialStatementId={currentNav.statementViewId ?? null} onOpenRow={openLedgerRow} onCloseInitial={currentNav.statementViewId ? goBack : undefined} />
     if (activePage === 'returns')        return <Returns initialEditId={currentNav.returnsEditId} />
     if (activePage === 'capture')        return (
       // ── "קח אותי למסמך" ────────────────────────────────────────────────
@@ -441,19 +531,27 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
       // same ones <Alerts> already uses.
       <CaptureDocument
         capturedBy={userEmail}
-        onOpenDelivery={(id) => pushNav({ page: 'deliveries', deliverySelectedId: id })}
+        onOpenDelivery={(id) => pushNav({ page: 'delivery-notes', deliverySelectedId: id })}
         onOpenInvoice={(id) => pushNav({ page: 'invoices', invoiceSelectedId: id })}
       />
     )
     if (activePage === 'integrations')   return <Integrations />
-    if (activePage === 'system-logs')    return <SystemLogs />
-    if (activePage === 'settings')       return <Settings />
+    if (activePage === 'system-logs')    return <ActivityLog />
+    if (activePage === 'api')            return <ApiPage />
+    if (activePage === 'settings')       return (
+      <Settings onNavigate={handleOpenNoteRecord}
+        initialTab={currentNav.settingsTab} onTabChange={t => replaceNav({ settingsTab: t })}
+        matchingTab={currentNav.matchingTab} onMatchingTab={t => replaceNav({ matchingTab: t })} />
+    )
     return <ComingSoon page={activePage} />
   }
 
   return (
     <AppLogoProvider>
-    <div className="min-h-screen" style={{ backgroundColor: '#F8F8FA', direction: 'rtl' }}>
+    <div className="min-h-screen" style={{ backgroundColor: 'var(--ds-bg)', direction: 'rtl' }}>
+      {searchOpen && (
+        <GlobalSearch onClose={() => setSearchOpen(false)} onSelect={openSearchResult} />
+      )}
 
       {/* The supplier notes panel — ONE instance for the whole app. Mounted here
           rather than per screen so the open/closed state survives navigation and
@@ -484,8 +582,8 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
         onPageChange={handlePageChange}
         onLogout={onLogout}
         userEmail={userEmail}
-        pendingApprovalCount={pendingApprovalCount}
         newAlertsCount={newAlertsCount}
+        hideAlerts={countOnly}
         mobileStyle={isMobile ? {
           transform: mobileMenuOpen ? 'translateX(0)' : 'translateX(110%)',
           transition: 'transform 0.3s ease',
@@ -518,49 +616,53 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
         {/* Top bar */}
         <header
           className="bg-white border-b sticky top-0 z-40 flex items-center justify-between"
-          style={{ borderColor: '#EEEEF2', height: '64px', paddingLeft: pad, paddingRight: pad }}
+          style={{ borderColor: 'var(--ds-border)', height: '64px', paddingLeft: pad, paddingRight: pad }}
         >
           {/* Left: hamburger (mobile) + search */}
           <div className="flex items-center gap-2">
             {isMobile && (
               <button
                 onClick={() => setMobileMenuOpen(true)}
+                aria-label="תפריט"
                 className="flex items-center justify-center rounded-xl flex-shrink-0"
                 style={{ width: '40px', height: '40px', background: 'var(--brand-active-bg)', color: 'var(--brand-primary)', border: 'none', cursor: 'pointer' }}
               >
                 <Menu className="w-5 h-5" />
               </button>
             )}
-            <button
-              className="flex items-center gap-2 rounded-xl text-gray-400 border transition-all"
-              style={{ borderColor: '#EEEEF2', minHeight: '40px', padding: '0 12px', fontSize: '14px' }}
-              onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.borderColor = 'var(--brand-primary)')}
-              onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.borderColor = '#EEEEF2')}
-            >
-              {!isMobile && <span>חיפוש...</span>}
-              <Search className="w-4 h-4 flex-shrink-0" />
-            </button>
+            <SearchTrigger onOpen={() => setSearchOpen(true)} />
+            {/* Demo-only, like the home screen it was designed with. */}
+            {DEMO_MODE && (
+              <WishButton
+                page={activePage}
+                pageLabel={pageLabels[activePage] ?? activePage}
+                compact={isMobile || isTablet}
+              />
+            )}
           </div>
 
           {/* Right: title + bell + avatar */}
           <div className="flex items-center gap-3">
             {!isMobile && (
-              <h2 className="font-medium" style={{ fontSize: isTablet ? '17px' : '16px', color: '#1A1A2E' }}>
-                {activePage === 'dashboard' ? getGreeting() : pageLabels[activePage]}
+              <h2 className="font-medium" style={{ fontSize: isTablet ? '17px' : '16px', color: 'var(--ds-text)' }}>
+                {activePage === 'dashboard' ? pageLabels.dashboard : pageLabels[activePage]}
               </h2>
             )}
             {isMobile && (
-              <h2 className="font-medium" style={{ fontSize: '15px', color: '#1A1A2E' }}>
+              <h2 className="font-medium" style={{ fontSize: '15px', color: 'var(--ds-text)' }}>
                 {activePage === 'dashboard' ? brand.appName : pageLabels[activePage]}
               </h2>
             )}
 
+            {/* The app shows the count once: the home screen carries the full line,
+                every other screen this compact one. */}
+            {countOnly ? (activePage === 'dashboard' ? null : <AlertsCountOnly count={newAlertsCount} compact />) : (
             <button
               onClick={() => handlePageChange('alerts')}
               className="relative rounded-xl flex items-center justify-center transition-colors flex-shrink-0"
-              style={{ background: 'var(--brand-active-bg)', color: '#9CA3AF', width: '36px', height: '36px' }}
+              style={{ background: 'var(--brand-active-bg)', color: 'var(--ds-muted)', width: '36px', height: '36px' }}
               onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.color = 'var(--brand-primary)')}
-              onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.color = '#9CA3AF')}
+              onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.color = 'var(--ds-muted)')}
             >
               <Bell className="w-5 h-5" />
               {newAlertsCount > 0 && (
@@ -572,7 +674,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
                     minWidth: '16px',
                     height: '16px',
                     borderRadius: '8px',
-                    background: '#DC2626',
+                    background: 'var(--ds-st-error-dot)',
                     fontSize: '10px',
                     padding: '0 3px',
                   }}
@@ -581,6 +683,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
                 </span>
               )}
             </button>
+            )}
 
             <div
               className="rounded-xl flex items-center justify-center text-white font-medium cursor-pointer select-none flex-shrink-0"
@@ -600,15 +703,17 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
             // resize that changes them (tablet rotation does), since mixing a
             // shorthand with its own longhand can leave a stale value behind.
             paddingTop: padTop, paddingRight: pad, paddingBottom: pad, paddingLeft: pad,
-            // The page must never scroll sideways — that is what slid the content
-            // under the fixed menu on the shop's tablet. But `hidden` was the wrong
-            // cure: four screens have content wider than this pane, and hiding it
-            // made parts of them unreachable instead of merely awkward.
+            // NO overflow rule here, and that is deliberate. Setting either axis to
+            // `hidden` or `auto` makes CSS compute the OTHER axis as `auto` too, so
+            // this element becomes a scroll container in both directions — and the
+            // page's own scrolling moves inside it. On the shop's tablet that left
+            // the buttons at the foot of a long form unreachable, and a menu that
+            // would not open. A page that slides a little sideways is a blemish; a
+            // control that cannot be pressed is a broken screen.
             //
-            // `auto` keeps both promises: the PANE scrolls, the page does not, and
-            // nothing is lost. The sticky top bar is a sibling rather than a child,
-            // so it is unaffected either way.
-            overflowX: 'auto',
+            // Wide content scrolls inside its own container instead — that is the
+            // rule everywhere in this codebase, and where a screen breaks it the fix
+            // belongs in that screen.
             minWidth: 0,
           }}
         >
@@ -627,7 +732,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
                   height: '38px',
                   borderRadius: '50%',
                   background: 'white',
-                  border: '1px solid #EEEEF2',
+                  border: '1px solid var(--ds-border)',
                   color: 'var(--brand-primary)',
                   cursor: 'pointer',
                   boxShadow: 'none',
@@ -646,7 +751,9 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
               </button>
             </div>
           )}
+          <DataHealthBanner />
           {renderPage()}
+          <ServerWarnings />
         </main>
       </div>
     </div>

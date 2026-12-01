@@ -1,3 +1,4 @@
+import { clearReadCache } from './sharedFetch'
 // ── One source of truth, in practice ─────────────────────────────────────────
 //
 // Every screen calls its own `useDeliveryNotes()` / `useOrders()` / `useInvoices()`,
@@ -29,7 +30,12 @@ export type Resource =
   | 'supplier_notes'
   | 'ledger_resets'
   | 'ledger_marks'
+  | 'record_notes'
+  | 'invoice_payments'
+  | 'statement_checks'
   | 'backup_runs'
+  | 'tasks'
+  | 'wishes'
 
 /**
  * Every topic, in one array — the list a time-based refresh announces.
@@ -41,6 +47,8 @@ export type Resource =
 export const ALL_RESOURCES: Resource[] = [
   'delivery_notes', 'orders', 'invoices', 'suppliers', 'payments',
   'returns', 'statements', 'alerts', 'supplier_notes', 'ledger_resets', 'ledger_marks',
+  'record_notes', 'invoice_payments', 'statement_checks',
+  'tasks', 'wishes',
 ]
 
 type Listener = () => void
@@ -58,6 +66,9 @@ export function subscribe(resources: Resource[], fn: Listener): () => void {
 }
 
 export function notify(resources: Resource[]): void {
+  // Before anyone reloads: a notify means something changed, so no shared read
+  // from before it may answer the reloads it triggers (see sharedFetch).
+  clearReadCache()
   // De-duplicated: one hook listening to two changed resources reloads once, not
   // twice. Two reads of the same table in one tick is a flicker and a wasted trip.
   const called = new Set<Listener>()
@@ -112,7 +123,17 @@ export function resourcesFor(path: string): Resource[] {
   // announces `suppliers` as well as itself.
   if (path.startsWith('/ledger-resets')) add('ledger_resets', 'suppliers')
   if (path.startsWith('/ledger-marks'))  add('ledger_marks')
-  if (path.startsWith('/ingest'))         add('delivery_notes', 'invoices', 'alerts')
+  if (path.startsWith('/record-notes'))  add('record_notes')
+  if (path.startsWith('/invoice-payments')) add('invoice_payments', 'invoices', 'payments')
+  if (path.startsWith('/statement-checks')) add('statement_checks')
+  if (/^\/returns\/[^/]+\/credit$/.test(path)) add('returns', 'invoices')
+  // A matching run can link anything to anything — announce every side of it.
+  if (path.startsWith('/matching'))      add('invoice_payments', 'invoices', 'payments', 'delivery_notes', 'returns')
+  if (path.startsWith('/tasks'))          add('tasks')
+  if (path.startsWith('/wishes'))         add('wishes')
+  // Camera capture (captureDocument) — not an hadas-api path, announced by hand.
+  // Any document type can be filed, and a new supplier card may be opened.
+  if (path.startsWith('/ingest'))         add('delivery_notes', 'invoices', 'alerts', 'returns', 'statements', 'suppliers')
   // A backup can raise an alert of its own (a failed run, an unclassified table),
   // so the feed has to hear about it too — not only the panel that started it.
   if (path.startsWith('/backups'))        add('backup_runs', 'alerts')

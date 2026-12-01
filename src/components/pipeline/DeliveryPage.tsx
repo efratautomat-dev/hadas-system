@@ -1,18 +1,19 @@
 import { useEffect, useMemo, useState } from 'react'
+import { signedDocUrl } from '../../lib/docUrl'
 import {
-  ChevronRight, ChevronDown, Check, Link2, Unlink, UserCog, Scissors, FileText,
-  Truck, Eye, ExternalLink, PackageCheck, TriangleAlert, StickyNote, Pencil,
+  ChevronRight, ChevronDown, Link2, Unlink, UserCog, Scissors, FileText,
+  Truck, Eye, ExternalLink, PackageCheck, StickyNote, Pencil,
 } from 'lucide-react'
-import { PipelineStrip } from './PipelineStrip'
+import { WorkMode, WorkModeButton } from '../shared/WorkMode'
 import GoodsIntake from './GoodsIntake'
+import { useIsWide } from '../../hooks/useIsWide'
 import { completeAmounts, vatRateFor, vatPercentFor } from '../../lib/vat'
 import { intakeLong, noDocumentReason, documentExpected } from '../../lib/intakeSource'
 import { CopyButton } from '../ui/CopyButton'
 import LineItemsEditor from './LineItemsEditor'
 import { newLine, linesToText as linesToStored, type Line } from '../../lib/lineItems'
-import { ReceiptSettle } from './ReceiptSettle'
-import { parseLines, parsedTotal, type ParsedLine } from '../../lib/lineItemsFormat'
-import { StatusBadge } from '../StatusBadge'
+import { parseLines, parsedTotal, stripPrices, type ParsedLine } from '../../lib/lineItemsFormat'
+import { useHidePrices } from '../../lib/viewerRole'
 import { PdfPreviewButton, PdfPreviewModal, DocumentBody } from '../PdfPreviewModal'
 import { supabase } from '../../lib/supabase'
 import type { OrderLink } from '../../lib/pipelineSteps'
@@ -45,7 +46,7 @@ function fmtILS(n: number | null | undefined) {
 const BTN_BASE: React.CSSProperties = {
   display: 'inline-flex', alignItems: 'center', gap: '7px', width: '100%',
   padding: '9px 13px', fontSize: '13px', fontWeight: 600, cursor: 'pointer',
-  border: '1px solid #E2E4E9', background: 'white', color: '#4B5563',
+  border: '1px solid var(--ds-border)', background: 'white', color: 'var(--ds-text-2)',
   fontFamily: 'inherit', textAlign: 'right', justifyContent: 'flex-start',
 }
 const BTN_PRIMARY: React.CSSProperties = {
@@ -53,7 +54,7 @@ const BTN_PRIMARY: React.CSSProperties = {
   color: 'white', fontWeight: 700,
 }
 const BTN_QUIET: React.CSSProperties = {
-  ...BTN_BASE, border: 'none', background: 'transparent', color: '#9CA3AF', fontWeight: 500,
+  ...BTN_BASE, border: 'none', background: 'transparent', color: 'var(--ds-muted)', fontWeight: 500,
 }
 
 // ── The note's table, as a table ─────────────────────────────────────────────
@@ -66,7 +67,9 @@ const BTN_QUIET: React.CSSProperties = {
 // it appears ONLY when every line carries a price. A partial sum looks like the
 // delivery's value and is not — and nobody re-checks a number already sitting there.
 function LineItemsTable({ lines, isoDate }: { lines: ParsedLine[]; isoDate?: string | null }) {
-  const total = parsedTotal(lines)
+  // An employee sees what arrived and how many — never a price (05.11).
+  const hidePrices = useHidePrices()
+  const total = hidePrices ? null : parsedTotal(lines)
   // The price column on a supplier's note is printed BEFORE VAT, and so is the
   // one an employee types. Showing their sum alone as "סה‏ה‏כ" leaves the
   // reader to guess whether the delivery is worth that or 18% more — which is
@@ -78,50 +81,50 @@ function LineItemsTable({ lines, isoDate }: { lines: ParsedLine[]; isoDate?: str
   const anySku = lines.some(l => (l.sku ?? '').trim())
   return (
     <div style={{ marginTop: '11px', overflowX: 'auto' }}>
-      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
         <thead>
-          <tr style={{ color: '#9CA3AF', fontSize: '11px', fontWeight: 700 }}>
+          <tr style={{ color: 'var(--ds-muted)', fontSize: '13px', fontWeight: 700 }}>
             <th style={{ textAlign: 'start', padding: '0 0 5px' }}>פריט</th>
             {anySku && <th style={{ textAlign: 'start', padding: '0 0 5px', width: '84px' }}>דגם / מק״ט</th>}
             {anyFigures && <th style={{ textAlign: 'start', padding: '0 0 5px', width: '58px' }}>כמות</th>}
-            {anyFigures && <th style={{ textAlign: 'start', padding: '0 0 5px', width: '74px' }}>מחיר ליחידה</th>}
-            {anyFigures && <th style={{ textAlign: 'start', padding: '0 0 5px', width: '74px' }}>סה"כ</th>}
+            {anyFigures && !hidePrices && <th style={{ textAlign: 'start', padding: '0 0 5px', width: '74px' }}>מחיר ליחידה</th>}
+            {anyFigures && !hidePrices && <th style={{ textAlign: 'start', padding: '0 0 5px', width: '74px' }}>סה"כ</th>}
           </tr>
         </thead>
         <tbody>
           {lines.map((l, i) => {
             const row = l.price ? (Number(l.price) || 0) * (Number(l.quantity) || 1) : null
             return (
-              <tr key={i} style={{ borderTop: '1px solid #EEEEF2' }}>
-                <td style={{ padding: '5px 0', color: '#4B5563' }}>{l.item || '—'}</td>
-                {anySku && <td style={{ padding: '5px 0', color: '#6B6E73' }}>{l.sku || '—'}</td>}
-                {anyFigures && <td style={{ padding: '5px 0', color: '#6B6E73', fontVariantNumeric: 'tabular-nums' }}>{l.quantity || '—'}</td>}
-                {anyFigures && <td style={{ padding: '5px 0', color: '#6B6E73', fontVariantNumeric: 'tabular-nums' }}>{l.price ? fmtILS(Number(l.price)) : '—'}</td>}
-                {anyFigures && <td style={{ padding: '5px 0', color: '#4B5563', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{row == null ? '—' : fmtILS(row)}</td>}
+              <tr key={i} style={{ borderTop: '1px solid var(--ds-border)' }}>
+                <td style={{ padding: '5px 0', color: 'var(--ds-text-2)' }}>{l.item || '—'}</td>
+                {anySku && <td style={{ padding: '5px 0', color: 'var(--ds-text-2)' }}>{l.sku || '—'}</td>}
+                {anyFigures && <td style={{ padding: '5px 0', color: 'var(--ds-text-2)', fontVariantNumeric: 'tabular-nums' }}>{l.quantity || '—'}</td>}
+                {anyFigures && !hidePrices && <td style={{ padding: '5px 0', color: 'var(--ds-text-2)', fontVariantNumeric: 'tabular-nums' }}>{l.price ? fmtILS(Number(l.price)) : '—'}</td>}
+                {anyFigures && !hidePrices && <td style={{ padding: '5px 0', color: 'var(--ds-text-2)', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{row == null ? '—' : fmtILS(row)}</td>}
               </tr>
             )
           })}
         </tbody>
         {withVat != null && (
           <tfoot>
-            <tr style={{ borderTop: '1.5px solid #E2E4E9' }}>
-              <td colSpan={anySku ? 4 : 3} style={{ padding: '6px 0', color: '#9CA3AF', fontSize: '11.5px', fontWeight: 700 }}>
+            <tr style={{ borderTop: '1.5px solid var(--ds-border)' }}>
+              <td colSpan={anySku ? 4 : 3} style={{ padding: '6px 0', color: 'var(--ds-muted)', fontSize: '13px', fontWeight: 700 }}>
                 סה"כ לפי הפריטים · לפני מע"מ
               </td>
-              <td style={{ padding: '6px 0', fontWeight: 700, color: '#4B5563', fontVariantNumeric: 'tabular-nums' }}>
+              <td style={{ padding: '6px 0', fontWeight: 700, color: 'var(--ds-text-2)', fontVariantNumeric: 'tabular-nums' }}>
                 {fmtILS(withVat.net)}
               </td>
             </tr>
             <tr>
-              <td colSpan={anySku ? 4 : 3} style={{ padding: '2px 0', color: '#9CA3AF', fontSize: '11.5px', fontWeight: 700 }}>
+              <td colSpan={anySku ? 4 : 3} style={{ padding: '2px 0', color: 'var(--ds-muted)', fontSize: '13px', fontWeight: 700 }}>
                 מע"מ {vatPercentFor(isoDate)}%
               </td>
-              <td style={{ padding: '2px 0', color: '#6B6E73', fontVariantNumeric: 'tabular-nums' }}>
+              <td style={{ padding: '2px 0', color: 'var(--ds-text-2)', fontVariantNumeric: 'tabular-nums' }}>
                 {fmtILS(withVat.vat)}
               </td>
             </tr>
             <tr>
-              <td colSpan={anySku ? 4 : 3} style={{ padding: '2px 0 6px', color: '#6B6E73', fontSize: '11.5px', fontWeight: 800 }}>
+              <td colSpan={anySku ? 4 : 3} style={{ padding: '2px 0 6px', color: 'var(--ds-text-2)', fontSize: '13px', fontWeight: 800 }}>
                 סה"כ כולל מע"מ
               </td>
               <td style={{ padding: '2px 0 6px', fontWeight: 800, color: 'var(--brand-primary)', fontVariantNumeric: 'tabular-nums' }}>
@@ -136,16 +139,17 @@ function LineItemsTable({ lines, isoDate }: { lines: ParsedLine[]; isoDate?: str
 }
 
 export default function DeliveryPage({
-  note, stage, order, linked, invoices, isWide,
-  onBack, onLoadCandidates, onLink, onUnlink, onApprove,
-  onChangeSupplier, onDismantle, onOpenInvoice, onArrived, onMarkDiffers, customerOrders = [],
-  onSetCustomerStatus, pendingPair, onResolvePair, onSettleByReceipt, onUndoReceipt,
+  note, stage, linked, invoices, isWide,
+  onBack, onLoadCandidates, onLink, onUnlink,
+  onChangeSupplier, onDismantle, onOpenInvoice, customerOrders = [],
+  onSetCustomerStatus, pendingPair, onResolvePair,
   onRecordGoods, onGoodsWithInvoice, onSaveNotes, onSaveLineItems, onOpenInvoiceDetail,
   capturedBy, onReload,
 }: {
   note: DeliveryNote
   stage: PipelineStage
-  order: OrderLink
+  /** No longer drawn (the pipeline strip went with the pipeline, 05.11). */
+  order?: OrderLink
   /**
    * EVERY invoice attached to this delivery, not one.
    *
@@ -163,21 +167,10 @@ export default function DeliveryPage({
   onLink: (noteId: string, invoiceId: string) => Promise<void>
   /** Detach ONE invoice — a row may carry several. */
   onUnlink: (noteId: string, invoiceId?: string) => Promise<void>
-  onApprove: (invoiceId: string) => Promise<number>
   onChangeSupplier?: () => void
   /** Manager only. Absent = the control is not rendered at all. */
   onDismantle?: () => Promise<void>
-  /**
-   * For the suppliers who never issue an invoice: a receipt closes the payment and
-   * with it this delivery. Absent = the control is not rendered — the same
-   * convention onDismantle uses, and the reason both are optional rather than
-   * role-checked inside this component.
-   */
-  onSettleByReceipt?: (paymentIds: string[]) => Promise<void>
-  onUndoReceipt?: () => Promise<void>
   onOpenInvoice?: (invoiceId: string) => void
-  /** Present only while the goods have not arrived — an order still waiting. */
-  onArrived?: (partial: boolean) => Promise<void>
   /**
    * Record what arrived INTO this row, from this page.
    *
@@ -229,12 +222,6 @@ export default function DeliveryPage({
    *  go through `onRecordGoods`, so nothing else would know it changed). */
   onReload?: () => Promise<void> | void
   /**
-   * §7.j — mark that what came differs from what was ordered. Documentation only;
-   * the difference is settled against the invoice. Offered where the person is
-   * standing when she notices, which is here.
-   */
-  onMarkDiffers?: () => Promise<void>
-  /**
    * Customer orders riding on this delivery.
    *
    * Someone is waiting for these by name. Without them on this screen the person
@@ -258,9 +245,19 @@ export default function DeliveryPage({
   pendingPair?: DeliveryNote | null
   onResolvePair?: (arrivedId: string, action: 'absorb' | 'keep') => Promise<void>
 }) {
+  const hidePrices = useHidePrices()
   const [candidates, setCandidates] = useState<InvoiceCandidate[] | null>(null)
   const [busy, setBusy] = useState(false)
-  const [confirm, setConfirm] = useState<'approve' | 'dismantle' | 'arrived' | 'goodsWithInvoice' | null>(null)
+  const [confirm, setConfirm] = useState<'dismantle' | 'goodsWithInvoice' | null>(null)
+  const isPhone = !useIsWide(640)
+  // A failed action said nothing: act() had a finally and no catch, so a link,
+  // unlink, "arrived with the invoice" or pair answer that the server refused
+  // became an unhandled rejection and the page simply stayed as it was.
+  const [actErr, setActErr] = useState<string | null>(null)
+  // "ביטול קישור" was one tap on small grey text, on a page where a link is
+  // meant to be final. It now asks first — keyed by invoice, since a note can
+  // carry several.
+  const [unlinkAsk, setUnlinkAsk] = useState<string | null>(null)
   const [docView, setDocView] = useState<{ url: string; previewSrc?: string } | null>(null)
   // Shut until asked for. The block is the widest thing on the page and most
   // visits to a row are to READ it — what arrived, what it was billed against —
@@ -286,6 +283,7 @@ export default function DeliveryPage({
     setEditingLines(false)
   }
   const [pane, setPane] = useState<'note' | 'invoice'>('note')
+  const [workMode, setWorkMode] = useState(false)
   // A supplier who bills one delivery in parts is ordinary, so attaching another
   // invoice stays possible — behind a click, because it is not the common case and
   // an always-open candidate list reads as "this is unfinished".
@@ -306,13 +304,19 @@ export default function DeliveryPage({
 
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true)
-    try { await fn() } finally { setBusy(false); setConfirm(null) }
+    setActErr(null)
+    try { await fn() }
+    catch (e) {
+      console.error('[delivery] action failed:', e)
+      setActErr(`הפעולה לא נשמרה — ${e instanceof Error ? e.message : String(e)}. אפשר לנסות שוב.`)
+    }
+    finally { setBusy(false); setConfirm(null); setUnlinkAsk(null) }
   }
 
   // A Storage path is not a URL — ingested notes carry only a path, signed here on
   // demand. Drive links open directly.
   const openStored = async (path: string) => {
-    const { data } = await supabase.storage.from('documents').createSignedUrl(path, 3600)
+    const data = await signedDocUrl(path, 3600)
     if (data?.signedUrl) setDocView({ url: path, previewSrc: data.signedUrl })
   }
 
@@ -320,7 +324,7 @@ export default function DeliveryPage({
   // before the extractor asked for the columns comes back as an item with no
   // figures, which is exactly what it is — the panel degrades to the list it used
   // to be instead of going blank.
-  const parsedLines = useMemo(() => parseLines(note.lineItems), [note.lineItems])
+  const parsedLines = useMemo(() => parseLines(hidePrices ? stripPrices(note.lineItems ?? '') : note.lineItems), [note.lineItems, hidePrices])
 
   const noteDoc    = note.driveFileLink || note.storageUrl || ''
   const invoiceDoc = invoice?.driveFileLink || ''
@@ -375,22 +379,119 @@ export default function DeliveryPage({
     return () => { cancelled = true }
   }, [paneStoragePath, paneDriveLink])
 
-  const siblings = useMemo(() => (invoice ? 1 : 0), [invoice])
+
+  // The document pane's content — a function so "מצב עבודה" (demo) can show the
+  // very same pane over the whole screen without a second copy of its markup.
+  const docPaneInner = (inOverlay: boolean) => (
+    <>
+      <div className="flex items-center justify-between" style={{ padding: '8px 12px', background: 'var(--ds-th-bg)', borderBottom: '1px solid var(--ds-border)', flexShrink: 0 }}>
+        <div className="flex gap-1">
+          {([['note', 'תעודה'], ['invoice', 'חשבונית']] as const).map(([k, label]) => (
+            <button
+              key={k}
+              onClick={() => setPane(k)}
+              disabled={k === 'invoice' && !invoice}
+              style={{
+                padding: '5px 12px', fontSize: '13px', fontWeight: 700, cursor: 'pointer',
+                border: '1px solid ' + (pane === k ? 'var(--brand-primary)' : 'var(--ds-border)'),
+                background: pane === k ? 'var(--brand-primary)' : 'white',
+                color: pane === k ? 'white' : (k === 'invoice' && !invoice) ? 'var(--ds-border)' : 'var(--ds-text-2)',
+                fontFamily: 'inherit',
+              }}
+            >{label}</button>
+          ))}
+        </div>
+        {/* ── The whole invoice, from here ─────────────────────────────
+            The owner: "בעמוד הסחורה אנחנו רוצים שיהיה הכל — כפתור הצג פרטים
+            שפותח את מסך החשבונית המלא, וניתן לרשום הערות, לסגור ולהיות שוב
+            במסך הסחורה." The document pane shows the SCAN; everything the
+            system knows about the invoice — its figures, its category, its
+            notes — lived on another screen, and going there meant losing
+            your place here. */}
+        {pane === 'invoice' && invoice && onOpenInvoiceDetail && (
+          <button
+            onClick={() => onOpenInvoiceDetail(invoice.id)}
+            className="inline-flex items-center gap-1.5"
+            style={{ padding: '5px 10px', border: '1px solid var(--brand-primary)', background: 'white', color: 'var(--brand-primary)', fontSize: '13px', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', marginInlineStart: 'auto', marginInlineEnd: '6px' }}
+          ><FileText size={13} />הצג פרטים</button>
+        )}
+        {/* ST-02 (30.11): "ביטול קישור" where the two documents are being
+            compared — the moment she sees they don't belong together. Same
+            two-step confirmation as in "על מה חויבנו". */}
+        {pane === 'invoice' && invoice && linked.some(l => l.id === invoice.id) && (unlinkAsk === invoice.id ? (
+          <span className="inline-flex items-center gap-1.5" style={{ marginInlineEnd: '6px', fontSize: '13px' }}>
+            <span style={{ color: 'var(--ds-text-2)' }}>לבטל את הקישור?</span>
+            <button disabled={busy} onClick={() => act(() => onUnlink(note.id, invoice.id))}
+              style={{ padding: '5px 10px', border: '1px solid var(--ds-st-error)', background: 'white', color: 'var(--ds-st-error)', fontSize: '13px', fontWeight: 700, cursor: busy ? 'wait' : 'pointer', fontFamily: 'inherit' }}>כן, לבטל</button>
+            <button onClick={() => setUnlinkAsk(null)}
+              style={{ padding: '5px 8px', border: 'none', background: 'transparent', color: 'var(--ds-text-2)', fontSize: '13px', cursor: 'pointer', fontFamily: 'inherit' }}>לא</button>
+          </span>
+        ) : (
+          <button disabled={busy} onClick={() => setUnlinkAsk(invoice.id)}
+            className="inline-flex items-center gap-1.5"
+            style={{ padding: '5px 10px', border: '1px solid var(--ds-border)', background: 'white', color: 'var(--ds-text-2)', fontSize: '13px', cursor: busy ? 'wait' : 'pointer', fontFamily: 'inherit', marginInlineEnd: '6px' }}
+          ><Unlink size={13} />ביטול קישור</button>
+        ))}
+        {shown && (
+          <button
+            onClick={() => (pane === 'note' && !note.driveFileLink && note.storageUrl)
+              ? openStored(note.storageUrl)
+              : setDocView({ url: shown })}
+            className="inline-flex items-center gap-1.5"
+            style={{ padding: '5px 10px', border: '1px solid var(--ds-border)', background: 'white', color: 'var(--brand-primary)', fontSize: '13px', cursor: 'pointer', fontFamily: 'inherit' }}
+          ><Eye size={13} />הגדל</button>
+        )}
+        {/* "מצב עבודה" — the same pane over the whole screen. */}
+        {!inOverlay && (
+          <span style={{ marginInlineStart: '6px' }}><WorkModeButton onClick={() => setWorkMode(true)} /></span>
+        )}
+      </div>
+      <div style={{ flex: 1, overflow: 'auto', display: 'flex', minHeight: 0 }}>
+        {docState === 'loading' ? (
+          <div style={{ margin: 'auto', fontSize: '13px', color: 'var(--ds-muted)' }}>טוען מסמך…</div>
+        ) : docState === 'none' ? (
+          <div style={{ margin: 'auto', textAlign: 'center', color: 'var(--ds-muted)', padding: '20px' }}>
+            <FileText size={34} style={{ margin: '0 auto 10px', display: 'block', opacity: 0.5 }} />
+            <div style={{ fontSize: '14px', fontWeight: 600, marginBottom: '4px' }}>
+              {pane === 'invoice' ? 'אין חשבונית מוצמדת' : 'אין מסמך מצורף'}
+            </div>
+            <div style={{ fontSize: '13px', maxWidth: '260px', margin: '0 auto' }}>
+              {pane === 'invoice'
+                ? 'לתעודה הזו עוד לא הוצמדה חשבונית'
+                : noDocumentReason(note.intakeSource)}
+            </div>
+            {/* A missing file on a row that was MADE from a document is a
+                loss, not a state, and it is said in the colour of one. */}
+            {pane === 'note' && documentExpected(note.intakeSource) && (
+              <div style={{ fontSize: '13px', color: 'var(--ds-st-wait)', fontWeight: 700, marginTop: '6px' }}>
+                הפענוח נשמר בלי המסמך שממנו נקרא
+              </div>
+            )}
+          </div>
+        ) : (
+          <DocumentBody
+            url={docSrc!.url}
+            previewSrc={docSrc!.direct ? docSrc!.url : undefined}
+          />
+        )}
+      </div>
+    </>
+  )
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 touch-targets">
       <button
         onClick={onBack}
         className="inline-flex items-center gap-1.5"
-        style={{ background: 'transparent', border: 'none', color: '#6B6E73', fontSize: '13.5px', cursor: 'pointer', padding: 0 }}
-      ><ChevronRight className="w-4 h-4" />חזרה למעקב</button>
+        style={{ background: 'transparent', border: 'none', color: 'var(--ds-text-2)', fontSize: '13.5px', cursor: 'pointer', padding: 0 }}
+      ><ChevronRight className="w-4 h-4" />חזרה</button>
 
       <div className="flex items-center gap-3 flex-wrap">
         <Truck className="w-5 h-5" style={{ color: 'var(--brand-primary)' }} />
         <h1 className="font-bold text-gray-800" style={{ fontSize: '19px', margin: 0 }}>
           {note.supplierName}{note.noteNumber ? ` · תעודה ${note.noteNumber}` : ''}
         </h1>
-        <StatusBadge status={stage} />
+        {/* No stage label (owner, 05.11: status labels only on customer orders). */}
         {/* Which door this row came through, beside its name. The owner asked for
             it after meeting a delivery whose items were on screen and whose
             document was not: with four intakes writing one word, nothing on the
@@ -398,13 +499,11 @@ export default function DeliveryPage({
             or a reading whose photograph had been lost. */}
         <span
           style={{
-            padding: '4px 10px', fontSize: '12px', background: '#F3F4F6',
-            border: '1px solid #E2E4E9', color: '#4B5563', fontWeight: 600,
+            padding: '4px 10px', fontSize: '13px', background: 'var(--ds-tag-bg)',
+            border: '1px solid var(--ds-border)', color: 'var(--ds-text-2)', fontWeight: 600,
           }}
         >{intakeLong(note.intakeSource)}</span>
       </div>
-
-      <PipelineStrip stage={stage} order={order} hasInvoice={!!invoice} />
 
       <div
         style={{
@@ -417,87 +516,23 @@ export default function DeliveryPage({
               scrolls. Two documents share it through a switch, because the job
               is comparing them and side-by-side thirds are unreadable. */}
         <div style={{
-          background: '#F3F4F6', border: '1px solid #DEDFE5', overflow: 'hidden',
+          background: 'var(--ds-tag-bg)', border: '1px solid var(--ds-border)', overflow: 'hidden',
           display: 'flex', flexDirection: 'column',
           ...(isWide
             ? { flex: '1 1 50%', position: 'sticky' as const, top: '8px', height: 'calc(100vh - 150px)' }
             : { width: '100%', height: '55vh' }),
         }}>
-          <div className="flex items-center justify-between" style={{ padding: '8px 12px', background: '#FAFAFC', borderBottom: '1px solid #E2E4E9', flexShrink: 0 }}>
-            <div className="flex gap-1">
-              {([['note', 'תעודה'], ['invoice', 'חשבונית']] as const).map(([k, label]) => (
-                <button
-                  key={k}
-                  onClick={() => setPane(k)}
-                  disabled={k === 'invoice' && !invoice}
-                  style={{
-                    padding: '5px 12px', fontSize: '12.5px', fontWeight: 700, cursor: 'pointer',
-                    border: '1px solid ' + (pane === k ? 'var(--brand-primary)' : '#E2E4E9'),
-                    background: pane === k ? 'var(--brand-primary)' : 'white',
-                    color: pane === k ? 'white' : (k === 'invoice' && !invoice) ? '#C9C7CC' : '#6B6E73',
-                    fontFamily: 'inherit',
-                  }}
-                >{label}</button>
-              ))}
-            </div>
-            {/* ── The whole invoice, from here ─────────────────────────────
-                The owner: "בעמוד הסחורה אנחנו רוצים שיהיה הכל — כפתור הצג פרטים
-                שפותח את מסך החשבונית המלא, וניתן לרשום הערות, לסגור ולהיות שוב
-                במסך הסחורה." The document pane shows the SCAN; everything the
-                system knows about the invoice — its figures, its category, its
-                notes — lived on another screen, and going there meant losing
-                your place here. */}
-            {pane === 'invoice' && invoice && onOpenInvoiceDetail && (
-              <button
-                onClick={() => onOpenInvoiceDetail(invoice.id)}
-                className="inline-flex items-center gap-1.5"
-                style={{ padding: '5px 10px', border: '1px solid var(--brand-primary)', background: 'white', color: 'var(--brand-primary)', fontSize: '12px', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', marginInlineStart: 'auto', marginInlineEnd: '6px' }}
-              ><FileText size={13} />הצג פרטים</button>
-            )}
-            {shown && (
-              <button
-                onClick={() => (pane === 'note' && !note.driveFileLink && note.storageUrl)
-                  ? openStored(note.storageUrl)
-                  : setDocView({ url: shown })}
-                className="inline-flex items-center gap-1.5"
-                style={{ padding: '5px 10px', border: '1px solid #DEDFE5', background: 'white', color: 'var(--brand-primary)', fontSize: '12px', cursor: 'pointer', fontFamily: 'inherit' }}
-              ><Eye size={13} />הגדל</button>
-            )}
-          </div>
-          <div style={{ flex: 1, overflow: 'auto', display: 'flex', minHeight: 0 }}>
-            {docState === 'loading' ? (
-              <div style={{ margin: 'auto', fontSize: '13px', color: '#9CA3AF' }}>טוען מסמך…</div>
-            ) : docState === 'none' ? (
-              <div style={{ margin: 'auto', textAlign: 'center', color: '#9CA3AF', padding: '20px' }}>
-                <FileText size={34} style={{ margin: '0 auto 10px', display: 'block', opacity: 0.5 }} />
-                <div style={{ fontSize: '14px', fontWeight: 600, marginBottom: '4px' }}>
-                  {pane === 'invoice' ? 'אין חשבונית מוצמדת' : 'אין מסמך מצורף'}
-                </div>
-                <div style={{ fontSize: '12px', maxWidth: '260px', margin: '0 auto' }}>
-                  {pane === 'invoice'
-                    ? 'לתעודה הזו עוד לא הוצמדה חשבונית'
-                    : noDocumentReason(note.intakeSource)}
-                </div>
-                {/* A missing file on a row that was MADE from a document is a
-                    loss, not a state, and it is said in the colour of one. */}
-                {pane === 'note' && documentExpected(note.intakeSource) && (
-                  <div style={{ fontSize: '12px', color: '#B45309', fontWeight: 700, marginTop: '6px' }}>
-                    הפענוח נשמר בלי המסמך שממנו נקרא
-                  </div>
-                )}
-              </div>
-            ) : (
-              <DocumentBody
-                url={docSrc!.url}
-                previewSrc={docSrc!.direct ? docSrc!.url : undefined}
-              />
-            )}
-          </div>
+          {workMode
+            ? <div style={{ margin: 'auto', fontSize: '13px', color: 'var(--ds-muted)' }}>המסמך פתוח במצב עבודה</div>
+            : docPaneInner(false)}
         </div>
 
         {/* ── Details + actions ──────────────────────────────────────────── */}
         <div style={{ flex: isWide ? '1 1 50%' : undefined, width: isWide ? undefined : '100%', display: 'grid', gap: '14px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 180px', gap: '14px' }}>
+          {/* On a phone the 180px action column left the details ~160px. There it
+              is ONE column, the actions FIRST (order −1 below): the decision is what
+              the page is for, and it must not be a scroll away. */}
+          <div style={{ display: 'grid', gridTemplateColumns: isPhone ? 'minmax(0,1fr)' : 'minmax(0,1fr) 180px', gap: '14px' }}>
             <div style={{ display: 'grid', gap: '14px', minWidth: 0 }}>
               {/* ── The goods are what this row is missing ──────────────────
                   Only while it is actually waiting for them, and only when the
@@ -521,8 +556,8 @@ export default function DeliveryPage({
                       onClick={() => setIntakeOpen(false)}
                       className="inline-flex items-center gap-1"
                       style={{
-                        background: 'none', border: 'none', cursor: 'pointer', color: '#9CA3AF',
-                        fontSize: '12px', fontWeight: 600, fontFamily: 'inherit', padding: '6px 2px 0',
+                        background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ds-muted)',
+                        fontSize: '13px', fontWeight: 600, fontFamily: 'inherit', padding: '6px 2px 0',
                       }}
                     ><ChevronDown className="w-3.5 h-3.5" style={{ transform: 'rotate(180deg)' }} />סגירה</button>
                   </div>
@@ -534,14 +569,14 @@ export default function DeliveryPage({
                     onClick={() => setIntakeOpen(true)}
                     className="bg-white border flex items-center gap-2 w-full text-right"
                     style={{
-                      borderColor: '#E2E4E9', padding: '11px 14px', cursor: 'pointer',
-                      font: 'inherit', color: '#1F2125',
+                      borderColor: 'var(--ds-border)', padding: '11px 14px', cursor: 'pointer',
+                      font: 'inherit', color: 'var(--ds-text)',
                     }}
                   >
                     <ChevronDown className="w-4 h-4" style={{ color: 'var(--brand-primary)', flex: 'none' }} />
                     <PackageCheck className="w-4 h-4" style={{ color: 'var(--brand-primary)', flex: 'none' }} />
                     <span style={{ fontSize: '13.5px', fontWeight: 700 }}>הסחורה הגיעה?</span>
-                    <span style={{ fontSize: '12px', color: '#9CA3AF' }}>
+                    <span style={{ fontSize: '13px', color: 'var(--ds-muted)' }}>
                       {linked.length > 0
                         ? 'רק אם צריך — החשבונית המוצמדת מספיקה כתיעוד'
                         : 'הקלדה · דף בכתב יד · צילום התעודה'}
@@ -550,11 +585,11 @@ export default function DeliveryPage({
                 )
               )}
 
-              <section className="bg-white border" style={{ borderColor: '#E2E4E9', padding: '14px 16px' }}>
-                <h4 className="font-bold" style={{ fontSize: '11.5px', color: '#9CA3AF', margin: '0 0 9px' }}>מה הגיע</h4>
+              <section className="bg-white border" style={{ borderColor: 'var(--ds-border)', padding: '14px 16px' }}>
+                <h4 className="font-bold" style={{ fontSize: '13px', color: 'var(--ds-muted)', margin: '0 0 9px' }}>מה הגיע</h4>
                 <Row k="תעודה" v={note.noteNumber || '—'} />
                 <Row k="תאריך" v={note.date || '—'} />
-                <Row k="סכום" v={fmtILS(note.amount || null)} />
+                {!hidePrices && <Row k="סכום" v={fmtILS(note.amount || null)} />}
                 {editingLines ? (
                   <div style={{ marginTop: '10px' }}>
                     <LineItemsEditor lines={lineDraft} onChange={setLineDraft} isoDate={note.isoDate} />
@@ -566,11 +601,11 @@ export default function DeliveryPage({
                           setEditingLines(false)
                         })}
                         className="font-bold text-white"
-                        style={{ background: 'var(--brand-primary)', border: 'none', padding: '6px 14px', fontSize: '12.5px', cursor: busy ? 'wait' : 'pointer', fontFamily: 'inherit' }}
+                        style={{ background: 'var(--brand-primary)', border: 'none', padding: '6px 14px', fontSize: '13px', cursor: busy ? 'wait' : 'pointer', fontFamily: 'inherit' }}
                       >שמירת הפריטים</button>
                       <button
                         onClick={() => setEditingLines(false)}
-                        style={{ background: 'none', border: 'none', color: '#9CA3AF', fontSize: '12.5px', cursor: 'pointer', fontFamily: 'inherit' }}
+                        style={{ background: 'none', border: 'none', color: 'var(--ds-muted)', fontSize: '13px', cursor: 'pointer', fontFamily: 'inherit' }}
                       >ביטול</button>
                     </div>
                   </div>
@@ -590,7 +625,7 @@ export default function DeliveryPage({
                         className="inline-flex items-center gap-1"
                         style={{
                           background: 'none', border: 'none', padding: 0, marginTop: '8px',
-                          color: 'var(--brand-primary)', fontSize: '12px', fontWeight: 700,
+                          color: 'var(--brand-primary)', fontSize: '13px', fontWeight: 700,
                           cursor: 'pointer', fontFamily: 'inherit',
                         }}
                       ><Pencil className="w-3.5 h-3.5" />{parsedLines.length ? 'תיקון הפריטים' : 'רישום הפריטים'}</button>
@@ -600,12 +635,12 @@ export default function DeliveryPage({
               </section>
 
               {onSaveNotes && (
-                <section className="bg-white border" style={{ borderColor: '#E2E4E9', padding: '14px 16px' }}>
+                <section className="bg-white border" style={{ borderColor: 'var(--ds-border)', padding: '14px 16px' }}>
                   <div className="flex items-center gap-2" style={{ marginBottom: '7px' }}>
                     <StickyNote size={14} style={{ color: 'var(--brand-primary)' }} />
-                    <h4 className="font-bold" style={{ fontSize: '11.5px', color: '#9CA3AF', margin: 0 }}>הערות למשלוח</h4>
+                    <h4 className="font-bold" style={{ fontSize: '13px', color: 'var(--ds-muted)', margin: 0 }}>הערות למשלוח</h4>
                     <CopyButton text={noteDraft} title="העתקת ההערה" size={13} />
-                    <span style={{ marginInlineStart: 'auto', fontSize: '11px', color: '#9CA3AF' }}>
+                    <span style={{ marginInlineStart: 'auto', fontSize: '13px', color: 'var(--ds-muted)' }}>
                       מופיעה גם בהערות הספק
                     </span>
                   </div>
@@ -615,8 +650,8 @@ export default function DeliveryPage({
                     placeholder="מה היה חסר, מה הגיע פגום, מה אמר הנהג…"
                     style={{
                       width: '100%', minHeight: '54px', resize: 'vertical', fontFamily: 'inherit',
-                      fontSize: '13px', lineHeight: 1.55, color: '#1F2125',
-                      background: '#FAFAFC', border: '1px solid #E2E4E9', padding: '7px 9px',
+                      fontSize: '13px', lineHeight: 1.55, color: 'var(--ds-text)',
+                      background: 'var(--ds-th-bg)', border: '1px solid var(--ds-border)', padding: '7px 9px',
                     }}
                   />
                   <div className="flex items-center gap-2" style={{ marginTop: '7px' }}>
@@ -629,12 +664,12 @@ export default function DeliveryPage({
                       }}
                       className="font-bold"
                       style={{
-                        background: noteDraft === (note.notes ?? '') ? '#D6D7DD' : 'var(--brand-primary)',
-                        color: 'white', border: 'none', padding: '6px 14px', fontSize: '12.5px',
+                        background: noteDraft === (note.notes ?? '') ? 'var(--ds-border)' : 'var(--brand-primary)',
+                        color: 'white', border: 'none', padding: '6px 14px', fontSize: '13px',
                         cursor: noteDraft === (note.notes ?? '') ? 'default' : 'pointer', fontFamily: 'inherit',
                       }}
                     >שמירת הערה</button>
-                    <span style={{ fontSize: '11.5px', color: noteState === 'error' ? '#DC2626' : '#9CA3AF' }}>
+                    <span style={{ fontSize: '13px', color: noteState === 'error' ? 'var(--ds-st-error)' : 'var(--ds-muted)' }}>
                       {noteState === 'saving' ? 'שומר…'
                         : noteState === 'saved' ? 'ההערה נשמרה'
                         : noteState === 'error' ? 'ההערה לא נשמרה — נסי שוב'
@@ -644,16 +679,16 @@ export default function DeliveryPage({
                 </section>
               )}
 
-              <section className="bg-white border" style={{ borderColor: '#E2E4E9', padding: '14px 16px' }}>
-                <h4 className="font-bold" style={{ fontSize: '11.5px', color: '#9CA3AF', margin: '0 0 9px' }}>על מה חויבנו</h4>
+              <section className="bg-white border" style={{ borderColor: 'var(--ds-border)', padding: '14px 16px' }}>
+                <h4 className="font-bold" style={{ fontSize: '13px', color: 'var(--ds-muted)', margin: '0 0 9px' }}>על מה חויבנו</h4>
                 {linked.length > 0 ? (
                   linked.map((inv, i) => (
-                    <div key={inv.id} style={{ paddingTop: i > 0 ? '10px' : 0, marginTop: i > 0 ? '10px' : 0, borderTop: i > 0 ? '1px solid #F3F4F6' : undefined }}>
+                    <div key={inv.id} style={{ paddingTop: i > 0 ? '10px' : 0, marginTop: i > 0 ? '10px' : 0, borderTop: i > 0 ? '1px solid var(--ds-row-line)' : undefined }}>
                       <Row k="חשבונית" v={inv.invoiceNumber || inv.id} />
                       <Row k="תאריך" v={inv.date || '—'} />
-                      {/* NULL for an employee — the masking view decides that, not
-                          this screen. A dash is honest; ₪0 would not be. */}
-                      <Row k="סכום" v={fmtILS(inv.amount ?? null)} />
+                      {/* The employee gets no amount row at all — the same rule as the
+                          supplier card: omit the column, don't show an empty one. */}
+                      {!hidePrices && <Row k="סכום" v={fmtILS(inv.amount ?? null)} />}
                       <div className="flex items-center gap-2" style={{ marginTop: '6px' }}>
                         {inv.driveFileLink ? (
                           <PdfPreviewButton url={inv.driveFileLink} title="צפייה בחשבונית" />
@@ -662,20 +697,33 @@ export default function DeliveryPage({
                           <button
                             onClick={() => onOpenInvoice(inv.id)}
                             className="inline-flex items-center gap-1.5 font-semibold"
-                            style={{ background: 'transparent', border: 'none', color: 'var(--brand-primary)', fontSize: '12px', cursor: 'pointer', padding: 0 }}
+                            style={{ background: 'transparent', border: 'none', color: 'var(--brand-primary)', fontSize: '13px', cursor: 'pointer', padding: 0 }}
                           ><ExternalLink className="w-3.5 h-3.5" />פתיחה</button>
                         )}
-                        <button
-                          disabled={busy}
-                          onClick={() => act(() => onUnlink(note.id, inv.id))}
-                          className="inline-flex items-center gap-1.5"
-                          style={{ background: 'transparent', border: 'none', color: '#9CA3AF', fontSize: '12px', cursor: busy ? 'wait' : 'pointer', padding: 0 }}
-                        ><Unlink className="w-3.5 h-3.5" />ניתוק</button>
+                        {unlinkAsk !== inv.id && (
+                          <button
+                            disabled={busy}
+                            onClick={() => setUnlinkAsk(inv.id)}
+                            className="inline-flex items-center gap-1.5"
+                            style={{ background: 'transparent', border: 'none', color: 'var(--ds-muted)', fontSize: '13px', cursor: busy ? 'wait' : 'pointer', padding: 0 }}
+                          ><Unlink className="w-3.5 h-3.5" />ביטול קישור</button>
+                        )}
                       </div>
+                      {unlinkAsk === inv.id && (
+                        <div className="flex items-center gap-2 flex-wrap" style={{ marginTop: '8px' }}>
+                          <span style={{ fontSize: '13px', color: 'var(--ds-text-2)' }}>לבטל את הקישור לחשבונית הזו?</span>
+                          <button
+                            disabled={busy}
+                            onClick={() => act(() => onUnlink(note.id, inv.id))}
+                            style={{ ...BTN_BASE, borderColor: 'var(--ds-st-error)', color: 'var(--ds-st-error)', fontWeight: 700 }}
+                          >כן, לבטל</button>
+                          <button onClick={() => setUnlinkAsk(null)} style={BTN_QUIET}>לא</button>
+                        </div>
+                      )}
                     </div>
                   ))
                 ) : (
-                  <p style={{ fontSize: '13px', color: '#9CA3AF', margin: 0 }}>עדיין לא הוצמדה חשבונית.</p>
+                  <p style={{ fontSize: '13px', color: 'var(--ds-muted)', margin: 0 }}>עדיין לא הוצמדה חשבונית.</p>
                 )}
               </section>
 
@@ -688,16 +736,16 @@ export default function DeliveryPage({
               {pendingPair && onResolvePair && (
                 <section
                   className="border"
-                  style={{ borderColor: '#FDE68A', background: '#FFFBEB', padding: '14px 16px' }}
+                  style={{ borderColor: 'var(--ds-tint-wait-line)', background: 'var(--ds-tint-wait)', padding: '14px 16px' }}
                 >
-                  <h4 className="font-bold" style={{ fontSize: '11.5px', color: '#92400E', margin: '0 0 6px' }}>
+                  <h4 className="font-bold" style={{ fontSize: '13px', color: 'var(--ds-st-wait)', margin: '0 0 6px' }}>
                     הגיעה תעודת משלוח מהספק
                   </h4>
-                  <p style={{ fontSize: '13px', color: '#6B6E73', margin: '0 0 4px' }}>
+                  <p style={{ fontSize: '13px', color: 'var(--ds-text-2)', margin: '0 0 4px' }}>
                     {pendingPair.noteNumber ? `תעודה ${pendingPair.noteNumber}` : 'תעודה ללא מספר'}
                     {pendingPair.date ? ` · ${pendingPair.date}` : ''}
                   </p>
-                  <p style={{ fontSize: '12px', color: '#9CA3AF', margin: '0 0 10px' }}>
+                  <p style={{ fontSize: '13px', color: 'var(--ds-muted)', margin: '0 0 10px' }}>
                     האם זו אותה סחורה שנקלטה כאן ידנית?
                   </p>
                   <div className="flex items-center gap-2 flex-wrap">
@@ -707,24 +755,24 @@ export default function DeliveryPage({
                           ? setDocView({ url: pendingPair.driveFileLink })
                           : openStored(pendingPair.storageUrl!))}
                         className="inline-flex items-center gap-1.5"
-                        style={{ padding: '6px 11px', border: '1px solid #DEDFE5', background: 'white', color: 'var(--brand-primary)', fontSize: '12.5px', cursor: 'pointer', fontFamily: 'inherit' }}
+                        style={{ padding: '6px 11px', border: '1px solid var(--ds-border)', background: 'white', color: 'var(--brand-primary)', fontSize: '13px', cursor: 'pointer', fontFamily: 'inherit' }}
                       ><Eye size={13} />צפייה בתעודה</button>
                     )}
                     <button
                       disabled={busy}
                       onClick={() => act(async () => { await onResolvePair(pendingPair.id, 'absorb'); onBack() })}
                       className="font-semibold text-white"
-                      style={{ background: 'var(--brand-primary)', border: 'none', padding: '6px 13px', fontSize: '12.5px', cursor: busy ? 'wait' : 'pointer', fontFamily: 'inherit' }}
+                      style={{ background: 'var(--brand-primary)', border: 'none', padding: '6px 13px', fontSize: '13px', cursor: busy ? 'wait' : 'pointer', fontFamily: 'inherit' }}
                     >כן — התעודה מחליפה</button>
                     <button
                       disabled={busy}
                       onClick={() => act(() => onResolvePair(pendingPair.id, 'keep'))}
-                      style={{ background: 'white', border: '1px solid #E2E4E9', color: '#6B6E73', padding: '6px 13px', fontSize: '12.5px', fontWeight: 600, cursor: busy ? 'wait' : 'pointer', fontFamily: 'inherit' }}
+                      style={{ background: 'white', border: '1px solid var(--ds-border)', color: 'var(--ds-th-text)', padding: '6px 13px', fontSize: '13px', fontWeight: 600, cursor: busy ? 'wait' : 'pointer', fontFamily: 'inherit' }}
                     >לא — משלוח אחר</button>
                   </div>
                   {/* Said plainly, because "מחליפה" beside a document reads like
                       deletion and the answer is not obvious from the button. */}
-                  <p style={{ fontSize: '11px', color: '#9CA3AF', margin: '8px 0 0' }}>
+                  <p style={{ fontSize: '13px', color: 'var(--ds-muted)', margin: '8px 0 0' }}>
                     "מחליפה" משאירה את התעודה של הספק ואת המסמך שלה, ומוחקת את השורה הידנית.
                   </p>
                 </section>
@@ -733,27 +781,27 @@ export default function DeliveryPage({
               {customerOrders.length > 0 && (
                 <section
                   className="border"
-                  style={{ borderColor: '#F3D6DD', background: 'var(--brand-active-bg)', padding: '14px 16px' }}
+                  style={{ borderColor: 'var(--ds-tint-error-2)', background: 'var(--brand-active-bg)', padding: '14px 16px' }}
                 >
-                  <h4 className="font-bold" style={{ fontSize: '11.5px', color: 'var(--brand-primary)', margin: '0 0 9px' }}>
+                  <h4 className="font-bold" style={{ fontSize: '13px', color: 'var(--brand-primary)', margin: '0 0 9px' }}>
                     {customerOrders.length === 1 ? 'לקוחה מחכה למשלוח הזה' : `${customerOrders.length} לקוחות מחכות למשלוח הזה`}
                   </h4>
                   {customerOrders.map(o => (
                     <div
                       key={o.id}
                       className="flex items-start justify-between gap-3 flex-wrap"
-                      style={{ padding: '6px 0', borderTop: '1px solid #F3D6DD' }}
+                      style={{ padding: '6px 0', borderTop: '1px solid var(--ds-tint-error-2)' }}
                     >
                       <div style={{ minWidth: 0 }}>
                         <p className="font-bold text-gray-800" style={{ fontSize: '13.5px', margin: 0 }}>
                           {o.customerName}
                           {o.customerPhone && (
-                            <span dir="ltr" style={{ fontWeight: 400, color: '#6B6E73', fontSize: '12.5px' }}>
+                            <span dir="ltr" style={{ fontWeight: 400, color: 'var(--ds-text-2)', fontSize: '13px' }}>
                               {` · ${o.customerPhone}`}
                             </span>
                           )}
                         </p>
-                        <p style={{ fontSize: '12.5px', color: '#6B6E73', margin: '2px 0 0' }}>{o.description || '—'}</p>
+                        <p style={{ fontSize: '13px', color: 'var(--ds-text-2)', margin: '2px 0 0' }}>{o.description || '—'}</p>
                       </div>
                       <div style={{ flex: 'none' }}>
                         <CustomerStatusControl order={o} onSet={onSetCustomerStatus} />
@@ -764,17 +812,17 @@ export default function DeliveryPage({
               )}
 
               {(needsInvoice || showMore) && (
-                <section className="bg-white border" style={{ borderColor: '#E2E4E9', padding: '14px 16px' }}>
+                <section className="bg-white border" style={{ borderColor: 'var(--ds-border)', padding: '14px 16px' }}>
                   <h4 className="font-bold text-gray-700" style={{ fontSize: '13px', margin: '0 0 3px' }}>
                     {linked.length > 0 ? 'הצמדת חשבונית נוספת' : 'חשבוניות אפשריות'}
                   </h4>
-                  <p style={{ fontSize: '11.5px', color: '#9CA3AF', margin: '0 0 10px' }}>
+                  <p style={{ fontSize: '13px', color: 'var(--ds-muted)', margin: '0 0 10px' }}>
                     לפי ספק, קרבת תאריך וסכום. ההצמדה רק בלחיצה שלך.
                   </p>
                   {candidates === null ? (
-                    <p style={{ fontSize: '13px', color: '#9CA3AF', margin: 0 }}>טוען…</p>
+                    <p style={{ fontSize: '13px', color: 'var(--ds-muted)', margin: 0 }}>טוען…</p>
                   ) : candidates.length === 0 ? (
-                    <p style={{ fontSize: '13px', color: '#9CA3AF', margin: 0 }}>לא נמצאה חשבונית מתאימה בחודש וחצי האחרונים.</p>
+                    <p style={{ fontSize: '13px', color: 'var(--ds-muted)', margin: 0 }}>לא נמצאה חשבונית מתאימה בחודש וחצי האחרונים.</p>
                   ) : (
                     <div className="grid gap-2">
                       {candidates.map(c => {
@@ -783,28 +831,28 @@ export default function DeliveryPage({
                         // duplicate link that resolves to nothing.
                         if (linked.some(l => l.id === c.invoice_id)) return null
                         return (
-                          <div key={c.invoice_id} className="flex items-center justify-between gap-2 border flex-wrap" style={{ borderColor: '#E2E4E9', padding: '10px 12px' }}>
-                            <div style={{ fontSize: '12.5px', minWidth: 0 }}>
+                          <div key={c.invoice_id} className="flex items-center justify-between gap-2 border flex-wrap" style={{ borderColor: 'var(--ds-border)', padding: '10px 12px' }}>
+                            <div style={{ fontSize: '13px', minWidth: 0 }}>
                               <span className="font-semibold">{inv?.invoiceNumber || c.invoice_number || c.invoice_id}</span>
-                              <span style={{ color: '#9CA3AF' }}>
+                              <span style={{ color: 'var(--ds-muted)' }}>
                                 {' · '}{inv?.date || c.invoice_date || '—'}
                                 {c.day_gap != null && ` · הפרש ${c.day_gap} ימים`}
                               </span>
-                              {c.amount_match && <span style={{ color: '#166534', fontWeight: 700 }}>{' · סכום זהה'}</span>}
+                              {c.amount_match && <span style={{ color: 'var(--ds-st-done)', fontWeight: 700 }}>{' · סכום זהה'}</span>}
                             </div>
                             <div className="flex items-center gap-1.5">
                               {inv?.driveFileLink && (
                                 <button
                                   onClick={() => setDocView({ url: inv.driveFileLink! })}
                                   title="צפייה בחשבונית"
-                                  style={{ padding: '5px 8px', border: '1px solid #DEDFE5', background: 'white', color: 'var(--brand-primary)', cursor: 'pointer' }}
+                                  style={{ padding: '5px 8px', border: '1px solid var(--ds-border)', background: 'white', color: 'var(--brand-primary)', cursor: 'pointer' }}
                                 ><Eye size={13} /></button>
                               )}
                               <button
                                 disabled={busy}
                                 onClick={() => act(() => onLink(note.id, c.invoice_id))}
                                 className="inline-flex items-center gap-1.5"
-                                style={{ padding: '6px 11px', fontSize: '12.5px', fontWeight: 700, border: '1px solid var(--brand-primary)', background: 'white', color: 'var(--brand-primary)', cursor: busy ? 'wait' : 'pointer', fontFamily: 'inherit' }}
+                                style={{ padding: '6px 11px', fontSize: '13px', fontWeight: 700, border: '1px solid var(--brand-primary)', background: 'white', color: 'var(--brand-primary)', cursor: busy ? 'wait' : 'pointer', fontFamily: 'inherit' }}
                               ><Link2 className="w-3.5 h-3.5" />הצמדה</button>
                             </div>
                           </div>
@@ -819,36 +867,27 @@ export default function DeliveryPage({
             {/* ── The action rail ──────────────────────────────────────────
                 Down the side and sticky, because the decision is what the page
                 is for and it should never be somewhere you scroll to find. */}
-            <aside style={{ display: 'grid', gap: '7px', alignContent: 'start', position: 'sticky', top: '8px' }}>
-              <span style={{ fontSize: '11px', fontWeight: 800, color: '#9CA3AF', letterSpacing: '.05em' }}>פעולות</span>
-
-              {onArrived && (
-                confirm === 'arrived' ? (
-                  <>
-                    <button disabled={busy} onClick={() => act(() => onArrived(false))} style={BTN_PRIMARY}>
-                      <PackageCheck className="w-4 h-4" />הכל הגיע
-                    </button>
-                    <button disabled={busy} onClick={() => act(() => onArrived(true))} style={BTN_BASE}>חלק הגיע</button>
-                    <button onClick={() => setConfirm(null)} style={BTN_QUIET}>ביטול</button>
-                  </>
-                ) : (
-                  <button onClick={() => setConfirm('arrived')} style={BTN_PRIMARY}>
-                    <PackageCheck className="w-4 h-4" />הסחורה הגיעה
-                  </button>
-                )
+            {/* Sticky below the app's own sticky header (60px + a gap) — at 8px it
+                slid underneath it. Not sticky on a phone, where it sits on top. */}
+            <aside style={{
+              display: 'grid', gap: '7px', alignContent: 'start',
+              ...(isPhone ? { order: -1 } : { position: 'sticky' as const, top: '72px' }),
+            }}>
+              <span style={{ fontSize: '13px', fontWeight: 800, color: 'var(--ds-muted)', letterSpacing: '.05em' }}>פעולות</span>
+              {actErr && (
+                <p role="alert" style={{ fontSize: '13px', color: 'var(--ds-st-error)', margin: 0 }}>{actErr}</p>
               )}
 
               {/* The shortcut the owner asked for, and the reason it is a BUTTON
                   and not a rule: the system cannot know whether the goods came
                   with the invoice or are still on the way. A person can, and one
                   click is cheaper than typing out a document already attached
-                  here. What follows is unchanged — the approval is still its own
-                  deliberate act. */}
+                  here. */}
               {stage === 'awaiting_goods' && linked.length > 0 && onGoodsWithInvoice && (
                 confirm === 'goodsWithInvoice' ? (
                   <>
-                    <p style={{ fontSize: '12px', color: '#4B5563', margin: 0 }}>
-                      החשבונית תיחשב כתיעוד של מה שהגיע, והשורה תעבור לאישור.
+                    <p style={{ fontSize: '13px', color: 'var(--ds-text-2)', margin: 0 }}>
+                      החשבונית תיחשב כתיעוד של מה שהגיע.
                     </p>
                     <button
                       disabled={busy}
@@ -864,48 +903,9 @@ export default function DeliveryPage({
                 )
               )}
 
-              {stage === 'awaiting_approval' && invoice && (
-                confirm === 'approve' ? (
-                  <>
-                    <p style={{ fontSize: '12px', color: '#4B5563', margin: 0 }}>
-                      הסכום ייכנס ליתרת הספק{siblings > 1 ? `, וכל ${siblings} המשלוחים ייסגרו יחד` : ''}.
-                    </p>
-                    <button
-                      disabled={busy}
-                      onClick={() => act(async () => { await onApprove(invoice.id); onBack() })}
-                      style={BTN_PRIMARY}
-                    ><Check className="w-4 h-4" />כן, הכנס לכרטסת</button>
-                    <button onClick={() => setConfirm(null)} style={BTN_QUIET}>ביטול</button>
-                  </>
-                ) : (
-                  <button onClick={() => setConfirm('approve')} style={BTN_PRIMARY}>
-                    <Check className="w-4 h-4" />אישור — הכנס לכרטסת
-                  </button>
-                )
-              )}
-
-              {/* Only while the delivery is still waiting for a document, or once
-                  it has been closed this way. Offering it beside "אישור — הכנס
-                  לכרטסת" on a delivery that HAS its invoice would be offering two
-                  different endings to the same story. */}
-              {onSettleByReceipt && onUndoReceipt && (stage === 'awaiting_invoice' || note.receiptSettledAt) && (
-                <ReceiptSettle
-                  supplierId={note.supplierId ?? ''}
-                  settledAt={note.receiptSettledAt}
-                  onSettle={onSettleByReceipt}
-                  onUndo={onUndoReceipt}
-                  btnStyle={BTN_BASE}
-                />
-              )}
-
               {linked.length > 0 && !showMore && (
                 <button onClick={() => setShowMore(true)} style={BTN_BASE}>
                   <Link2 className="w-4 h-4" />הצמדת חשבונית נוספת
-                </button>
-              )}
-              {onMarkDiffers && (
-                <button disabled={busy} onClick={() => act(onMarkDiffers)} style={BTN_BASE}>
-                  <TriangleAlert className="w-4 h-4" />שונה מהמוזמן
                 </button>
               )}
               {onChangeSupplier && (
@@ -915,7 +915,7 @@ export default function DeliveryPage({
               )}
 
               {stage === 'in_ledger' && (
-                <p className="inline-flex items-center gap-1.5" style={{ fontSize: '12.5px', color: '#166534', margin: '4px 0 0' }}>
+                <p className="inline-flex items-center gap-1.5" style={{ fontSize: '13px', color: 'var(--ds-st-done)', margin: '4px 0 0' }}>
                   <FileText className="w-3.5 h-3.5" />נכנס לכרטסת. נספר פעם אחת.
                 </p>
               )}
@@ -923,13 +923,13 @@ export default function DeliveryPage({
               {onDismantle && (
                 confirm === 'dismantle' ? (
                   <>
-                    <p style={{ fontSize: '12px', color: '#4B5563', margin: '8px 0 0' }}>
+                    <p style={{ fontSize: '13px', color: 'var(--ds-text-2)', margin: '8px 0 0' }}>
                       הקשרים יפורקו. <b>המסמכים יישארו</b> ואפשר יהיה לשייך מחדש.
                     </p>
                     <button
                       disabled={busy}
                       onClick={() => act(async () => { await onDismantle(); onBack() })}
-                      style={{ ...BTN_BASE, borderColor: '#B91C1C', color: '#B91C1C', fontWeight: 700 }}
+                      style={{ ...BTN_BASE, borderColor: 'var(--ds-st-error)', color: 'var(--ds-st-error)', fontWeight: 700 }}
                     >כן, פרקי</button>
                     <button onClick={() => setConfirm(null)} style={BTN_QUIET}>ביטול</button>
                   </>
@@ -947,6 +947,11 @@ export default function DeliveryPage({
       {docView && (
         <PdfPreviewModal url={docView.url} previewSrc={docView.previewSrc} onClose={() => setDocView(null)} />
       )}
+      <WorkMode open={workMode} onClose={() => setWorkMode(false)} title={`תעודה ${note.noteNumber || note.id}`}>
+        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--ds-tag-bg)' }}>
+          {docPaneInner(true)}
+        </div>
+      </WorkMode>
     </div>
   )
 }
@@ -954,7 +959,7 @@ export default function DeliveryPage({
 function Row({ k, v }: { k: string; v: string }) {
   return (
     <div className="flex items-center justify-between gap-3" style={{ padding: '4px 0', fontSize: '13.5px' }}>
-      <span style={{ color: '#6B6E73' }}>{k}</span>
+      <span style={{ color: 'var(--ds-text-2)' }}>{k}</span>
       <span className="font-semibold" style={{ fontVariantNumeric: 'tabular-nums' }}>{v}</span>
     </div>
   )

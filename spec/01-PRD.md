@@ -67,8 +67,7 @@ the two sections that were missing entirely — **חזרות** and **התאמת 
   sections at once, unlike the invoice screen where the scan and the fields are used together.
 - Header, identity fields and the four financial stat cards stay **above** the cards, always visible.
 - Everything links by **`supplier_id`**, never by name (`06-RULES.md §2b`).
-- Return statuses render through the **gray-fallback** rule (`06-RULES.md §1`) — returns carry a
-  mixed vocabulary (`אושר`/`בטיפול`/`נדחה` from the UI, `הסתיים` from ingest).
+- Return states are `ממתינה לזיכוי` / `זוכתה` / `נדחתה` (28.11.2026), all from `returnState` in `matching.ts`.
 - **NEW vs current:**
   - **Active/inactive toggle:** inactive suppliers drop out of the default list and are reachable
     only via the inactive filter — the supported way to retire a supplier while keeping history
@@ -84,12 +83,16 @@ the two sections that were missing entirely — **חזרות** and **התאמת 
 ## 3. Invoices
 
 - **Purpose:** every supplier invoice (and credit note as a negative invoice).
-- **User sees:** list with supplier, number, date, total, status, duplicate/error flags;
+- **User sees:** list with supplier, number, date, total, duplicate/error flags;
   **two-pane detail view** — the source document on the **right**, every field on the **left**.
-- **Actions:** create manual invoice; edit; change status; delete (trashes the Drive file first,
-  then cleans alerts + Storage + row); mark "sent to accountant" (→ done);
-  **convert charge ⇄ credit note** (`06-RULES.md §2c`).
-- **NEW vs current:** status uses the unified taxonomy (`ממתין`→`new`, sent-to-accountant→`done`).
+- **Actions:** create manual invoice; edit; delete (trashes the Drive file first,
+  then cleans alerts + Storage + row); **convert charge ⇄ credit note** (`06-RULES.md §2c`).
+- **Marks, decided 28.11.2026 — no invoice status:** what an invoice shows is
+  `שולם` (with `אוטומטי` when the weekly run closed it) / `לא סומנה` / `לפני תחילת המעקב`
+  — all from `invoice_payments` (`PaidMark`) — plus `ממתינה לאישור`, `כפילות`, `שגיאה`,
+  `בהסדר` and `נבדק`. The old derived trio (`ממתין` / `בבדיקה` / `הועבר לרו״ח`) and the
+  "הועבר לרו״ח" checkbox are **gone**; `transferred_at` is no longer written (the column
+  keeps its history) and the API's `paid` comes from the paid mark.
   `line_items` is unified to **jsonb** (see `02-ERD.md`).
 
 ### Detail view — CONFIRMED (2026-07-28)
@@ -118,10 +121,15 @@ the two sections that were missing entirely — **חזרות** and **התאמת 
 ## 4. Payments
 
 - **Purpose:** payments made to suppliers (manual or email-ingested).
-- **User sees:** list with supplier, amount, type, date, value date, reference, status;
-  pending (not-yet-exported) payments highlighted for Bizibox export.
-- **Actions:** create manual payment; edit; **cancel** (reversible, `status='cancelled'`);
-  delete (hard); mark Bizibox-exported (batch); create payment from an alert.
+- **User sees:** list with supplier, amount, type, date, value date, reference;
+  not-yet-exported payments highlighted for Bizibox export.
+- **No payment status, decided 28.11.2026:** a payment is paid once the payment order was
+  given, even before its value date. The only state is **`בוטל`** (`status='cancelled'`);
+  everything else is stored `paid` (manual, email ingest, restore). A payment linked to an
+  invoice (`invoice_payments`, from either side) marks that invoice `שולם`.
+- **Actions:** create manual payment (an identical supplier + amount + value date asks
+  "זה תשלום נוסף?" first); edit; **cancel** (reversible); delete (hard); mark
+  Bizibox-exported (batch); create payment from an alert.
 - **NEW vs current — CONFIRMED:**
   - **`reference` field is OPTIONAL.** Remove the required-validation on the form; the column is
     already nullable.
@@ -177,12 +185,15 @@ the two sections that were missing entirely — **חזרות** and **התאמת 
 ## 7. StatementReconciliation
 
 - **Purpose:** reconcile each supplier's monthly statement against our ledger.
-- **User sees:** incoming statements with our balance, vendor balance, diff, status; mismatches
-  flagged.
-- **Actions:** upload/ingest a statement; investigate; resolve with notes.
-- **NEW vs current — CONFIRMED:** **every incoming statement is auto-matched against the supplier
-  ledger; on mismatch an alert is created.** Status: `pending`→`new`, `matched`→`matched`,
-  `mismatch`→`mismatch`, `investigating`/`needs_review`→`in_progress`. Manager-only.
+- **User sees:** incoming statements with our balance, vendor balance and their difference as
+  plain numbers, and **her own check**: `חדש` / `תואם` / `לא תואם` / `לא תואם · N תנועות חדשות`.
+- **Actions:** upload/ingest a statement; compare by hand ("בדקתי · תואם / לא תואם",
+  `statement_checks`); resolve with notes.
+- **MANUAL CHECK ONLY — decided 28.11.2026.** The system **does not** compare a statement
+  against the ledger any more: no automatic `תואם`/`לא תואם` chip, no `statement_mismatch`
+  alert, no verdict written to `vendor_statements.status` (ingest files every statement
+  `needs_review`, shown as `חדש`). Ingest still extracts and stores the **closing balance and
+  the period**, and records our ledger figure on the filing day. Manager-only.
 
 ### SPECIFIED (2026-08-02) — how the reconciliation actually works
 
@@ -197,9 +208,10 @@ divergence from any of them as a bug, not as latitude.
    eye — the supplier's document sits beside our ledger and the manager finds the gap.
    Row-to-row matching is deliberately **out of scope**; the screen exists to make the
    two totals and their difference obvious, not to automate the argument.
-3. **The comparison runs in ingest, when the statement arrives** — not when someone
-   opens the screen. A gap nobody has looked at still raises `statement_mismatch`.
-   This is why the ledger engine has a Deno twin (`06-RULES.md §9`).
+3. ~~**The comparison runs in ingest, when the statement arrives.**~~ **Reversed
+   28.11.2026:** there is no automatic comparison and no `statement_mismatch` alert — the
+   owner checks each statement by hand. Ingest only records the figures (the Deno twin of
+   the ledger engine is still what computes our filing-day figure, `06-RULES.md §9`).
 4. **A statement with no ח.פ and no usable name is identified by the sending address.**
    Order: `hp` → `suppliers.email` → name (0.85 fuzzy) → the address that has sent this
    supplier's **invoices** before (`invoices.email_sender`) → orphan. **Exact evidence
@@ -214,9 +226,8 @@ divergence from any of them as a bug, not as latitude.
 6. **Mail and WhatsApp are composed but not sent.** The message is prefilled from the
    real figures and is editable; the send button is deliberately inert.
 
-**A supplier `בהסדר תשלום` gets no verdict.** The flag means "excluded from balance
-tracking", so ingest records the figures and raises nothing, and the screen shows the
-**true** ledger figure with a banner instead of a verdict. It must **not** pass
+**A supplier `בהסדר תשלום`** is "excluded from balance tracking": the screen shows the
+**true** ledger figure with a banner. It must **not** pass
 `paymentArrangement` into `buildLedger` — that option zeroes the closing balance for
 display and would print ₪0 beside the supplier's real number.
 

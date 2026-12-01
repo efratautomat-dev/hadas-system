@@ -31,7 +31,7 @@ export default {
       },
       // ── Approved type scale (spec/04-DESIGN.md · design-preview) ──
       fontSize: {
-        page:    ['28px', { lineHeight: '36px', fontWeight: '700' }],
+        page:    ['30px', { lineHeight: '38px', fontWeight: '700' }],
         section: ['20px', { lineHeight: '28px', fontWeight: '600' }],
         'card-title': ['16px', { lineHeight: '24px', fontWeight: '600' }],
         body:    ['15px', { lineHeight: '24px', fontWeight: '400' }],
@@ -39,11 +39,11 @@ export default {
         btn:     ['15px', { lineHeight: '20px', fontWeight: '600' }],
       },
       borderRadius: {
-        card: '12px',
-        btn:  '10px',
+        card: '22px',
+        btn:  '999px',
       },
       boxShadow: {
-        card: '0 1px 2px rgba(16,17,21,.04), 0 4px 16px rgba(16,17,21,.06)',
+        card: 'var(--ds-shadow)',
       },
     },
   },

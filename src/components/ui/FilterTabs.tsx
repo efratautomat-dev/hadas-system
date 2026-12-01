@@ -35,7 +35,7 @@ export function FilterTabs<K extends string>({
       style={{
         // The hairline runs the full width and the active tab sits ON it, so the
         // row reads as one surface rather than as separate buttons.
-        borderBottom: '1px solid #E9EAEF',
+        borderBottom: '1px solid var(--ds-border)',
         // One row, always. Wrapping put a lone tab on a second line, aligned to
         // the wrong edge and detached from the hairline it is supposed to sit on —
         // which is what a narrow tablet actually does to this row. Scrolling keeps
@@ -58,13 +58,13 @@ export function FilterTabs<K extends string>({
             style={{
               background: 'transparent',
               border: 'none',
-              borderBottom: `2px solid ${on ? 'var(--brand-primary)' : 'transparent'}`,
+              borderBottom: `2px solid ${on ? 'var(--ds-action)' : 'transparent'}`,
               borderRadius: 0,
               padding: '8px 12px',
               marginBottom: '-1px',
-              fontSize: '13.5px',
+              fontSize: '14px',
               fontWeight: on ? 700 : 500,
-              color: on ? 'var(--brand-primary)' : '#7A7D85',
+              color: on ? 'var(--ds-action)' : 'var(--ds-text-2)',
               cursor: 'pointer',
               fontFamily: 'inherit',
               whiteSpace: 'nowrap',
@@ -74,11 +74,16 @@ export function FilterTabs<K extends string>({
           >
             {t.label}
             {!!t.count && (
+              // v2 counter: a pill — action colour with white text on the
+              // active tab, a quiet grey on the others.
               <span
+                className="ds-pill"
                 style={{
-                  fontSize: '11.5px',
-                  fontWeight: 700,
-                  color: on ? 'var(--brand-primary)' : '#9CA3AF',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  minWidth: 22, padding: '1px 7px', textAlign: 'center',
+                  background: on ? 'var(--ds-action)' : 'var(--ds-count-bg)',
+                  color: on ? '#fff' : 'var(--ds-text-2)',
                   fontVariantNumeric: 'tabular-nums',
                 }}
               >{t.count}</span>

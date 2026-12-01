@@ -67,6 +67,11 @@ const PAIRS = [
     what: 'the line-item text format (item — quantity · ₪unit price)',
   },
   {
+    a: 'src/lib/matching.ts',
+    b: 'supabase/functions/_shared/matching.ts',
+    what: 'the matching rules (payment↔invoice weekly job, delivery note↔invoice, credit note→return, explain* reasons)',
+  },
+  {
     a: 'src/lib/vat.ts',
     b: 'supabase/functions/_shared/vat.ts',
     what: 'Israeli VAT bands + amount completion',
@@ -170,6 +175,50 @@ for (const pair of PAIRS) {
   say('            digests printed above. If the two are now identical, delete the')
   say('            `divergent` block instead and let them be compared properly.')
   say('')
+}
+
+// ── The v2 palette and its pre-JS fallback ─────────────────────────────────
+// src/theme/palette.ts is the source of every fixed colour (the screens get it
+// from applyBrand at startup, the PDF imports it). src/index.css keeps a copy in
+// :root only so the first paint, before any JS, is already right. Same value on
+// both sides, token by token — or the first paint and the app disagree.
+{
+  const pal = readFileSync(resolve(ROOT, 'src/theme/palette.ts'), 'utf8')
+  const css = readFileSync(resolve(ROOT, 'src/index.css'), 'utf8')
+  const want = new Map([...pal.matchAll(/'(--ds-[a-z0-9-]+)':\s*'(#[0-9A-Fa-f]{6})'/g)].map(m => [m[1], m[2].toUpperCase()]))
+  const have = new Map([...css.matchAll(/(--ds-[a-z0-9-]+):\s*(#[0-9A-Fa-f]{6})/g)].map(m => [m[1], m[2].toUpperCase()]))
+  const off = [...want].filter(([k, v]) => have.get(k) !== v).map(([k, v]) => `${k}: palette ${v} / index.css ${have.get(k) ?? '(missing)'}`)
+  const extra = [...have.keys()].filter(k => !want.has(k)).map(k => `${k}: in index.css only`)
+  if (off.length || extra.length) {
+    failed++
+    say('')
+    say('  PALETTE   src/theme/palette.ts  !=  src/index.css :root fallback')
+    for (const l of [...off, ...extra]) say(`            ${l}`)
+    say('            palette.ts is the source; copy its value into index.css.')
+  }
+}
+
+// ── Sample data only in demo mode ───────────────────────────────────────────
+// Five hooks used to put the FICTITIOUS demo rows (mockData / FALLBACK_*) on the
+// production screen whenever a read came back empty or failed (fixed 29.11.2026).
+// Any line in src/ that hands sample rows to state must carry DEMO_MODE on the
+// same line — `if (DEMO_MODE) setData(mockX)` — or the build fails.
+{
+  const walk = (dir) => readdirSync(resolve(ROOT, dir), { withFileTypes: true }).flatMap(d =>
+    d.isDirectory() ? walk(`${dir}/${d.name}`) : /\.(ts|tsx)$/.test(d.name) ? [`${dir}/${d.name}`] : [])
+  const bad = []
+  for (const f of walk('src')) {
+    if (f.startsWith('src/data/') || /\/demo[A-Z][A-Za-z]*\.ts$/.test(f)) continue
+    readFileSync(resolve(ROOT, f), 'utf8').split('\n').forEach((line, i) => {
+      if (/set[A-Z]\w*\(\s*(mock[A-Z]\w*|FALLBACK_\w+)/.test(line) && !line.includes('DEMO_MODE')) bad.push(`${f}:${i + 1}  ${line.trim()}`)
+    })
+  }
+  if (bad.length) {
+    failed++
+    say('')
+    say('  DEMO DATA  sample rows reach state without a DEMO_MODE guard:')
+    for (const l of bad) say(`            ${l}`)
+  }
 }
 
 if (failed) {

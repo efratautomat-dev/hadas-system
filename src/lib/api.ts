@@ -1,7 +1,10 @@
 import { DEMO_MODE } from './demo'
-import { applyDemoWrite } from './demoWrites'
+import { publishWarnings, warningsOf } from './serverWarnings'
+import { applyDemoWrite, demoCapture } from './demoWrites'
+import { persistDemoTables } from './demoPersist'
 import { supabase } from './supabase'
 import { notify, resourcesFor } from './dataBus'
+import { sharedFetch } from './sharedFetch'
 
 const BASE = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/hadas-api`
 
@@ -9,22 +12,18 @@ async function call(method: string, path: string, body?: unknown): Promise<unkno
   // Demo mode: never hit the network. Accept the write and echo a synthetic id
   // so optimistic UI flows (e.g. supplier create) keep working on fake data.
   if (DEMO_MODE) {
-    // Supplier notes and the PIPELINE gestures are what the demo APPLIES, to its
-    // in-memory tables. Everything else stays a no-op: an invoice or a payment is
-    // a financial record whose demo dataset is curated, and mutating it would make
-    // the walkthrough drift.
-    //
-    // The exceptions share one test — is the gesture the feature? Writing a note
-    // is the whole point of the notes panel; marking an order arrived, attaching
-    // an invoice and approving into the ledger ARE the pipeline. A demo whose
-    // central button silently does nothing teaches the opposite of the feature.
-    // None of them touches money: the amounts stay exactly as seeded, and only
-    // the stage a row sits at moves.
+    // The demo APPLIES what the screens write, to its in-memory tables — notes,
+    // the pipeline gestures, and (06.11) the records themselves: a supplier, an
+    // invoice edit, a payment, a return. A demo that answers "נשמר" and shows
+    // nothing teaches that the system loses what you type, and the shop writes
+    // its procedures against this demo. The tables persist per tab, so a role
+    // switch keeps them, and "איפוס הדמו" restores the seeded story
+    // (src/lib/demoPersist.ts).
     const applied = applyDemoWrite(method, path, body)
     if (applied) {
       // Demo writes mutate in-memory tables, so every other screen holding a copy
       // must be told — the same wire the real path uses, for the same reason.
-      if (method !== 'GET') notify(resourcesFor(path))
+      if (method !== 'GET') { persistDemoTables(); notify(resourcesFor(path)) }
       return applied
     }
     console.warn(`[DEMO MODE] stubbed ${method} ${path} — no network call`)
@@ -35,7 +34,8 @@ async function call(method: string, path: string, body?: unknown): Promise<unkno
   const { data: { session } } = await supabase.auth.getSession()
   const token = session?.access_token
   if (!token) throw new Error('לא מחוברת — יש להתחבר מחדש כדי לבצע את הפעולה')
-  const res = await fetch(`${BASE}${path}`, {
+  // GETs share one request with identical GETs (sharedFetch); writes clear it.
+  const res = await sharedFetch(`${BASE}${path}`, {
     method,
     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -48,6 +48,8 @@ async function call(method: string, path: string, body?: unknown): Promise<unkno
   // made on one screen is true on all of them — the difference between a system
   // with one source of truth and several screens that each remember something.
   if (method !== 'GET') notify(resourcesFor(path))
+  // "Saved, but…" — every route's partial-success words reach the screen.
+  publishWarnings(warningsOf(data))
   return data
 }
 
@@ -83,6 +85,10 @@ export interface CaptureResult {
   invoiceId?:      string
   invoiceNumber?:  string
   supplierName?:   string
+  /** `exists` on an invoice: the row on file's date and total. The total is
+   *  omitted by the server when the caller is an employee. */
+  invoiceDate?:    string
+  amount?:         number | null
   /** `attached` only: another row of this supplier already carries this number. */
   duplicateOf?:    string
   /** `attached` only: the document names a different supplier than the row. */
@@ -123,11 +129,22 @@ export async function captureDocument(input: {
    * new row would split one delivery across two.
    */
   deliveryNoteId?: string
+  /**
+   * The supplier card the capture was started from. DEMO ONLY: the real camera
+   * branch reads the supplier off the document and never receives this (it is
+   * stripped before sending); the demo has no reader, so it files the row on
+   * the card the photo was taken from.
+   */
+  supplierId?: string
 }): Promise<CaptureResult> {
   if (DEMO_MODE) {
-    console.warn('[DEMO MODE] stubbed captureDocument — no network call')
-    return { ok: true, outcome: 'created', docType: input.docType, captureId: `demo-${Date.now()}` }
+    const res = demoCapture(input) as unknown as CaptureResult
+    persistDemoTables()
+    notify(['invoices', 'delivery_notes', 'returns', 'statements'])
+    return res
   }
+  const { supplierId: _demoOnly, ...wire } = input
+  void _demoOnly
   // invoices-ingest now accepts the logged-in user's Supabase JWT (same as call()).
   const { data: { session } } = await supabase.auth.getSession()
   const token = session?.access_token
@@ -135,13 +152,17 @@ export async function captureDocument(input: {
   const res = await fetch(INGEST_BASE, {
     method:  'POST',
     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-    body:    JSON.stringify({ source: 'camera', ...input }),
+    body:    JSON.stringify({ source: 'camera', ...wire }),
   })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
     const d = data as { error?: string; code?: string; details?: string }
     throw new CaptureError(d.error ?? `השרת לא ענה (HTTP ${res.status}).`, d.code, d.details)
   }
+  // Capture writes rows (invoice / delivery note / return / statement, maybe a
+  // supplier, maybe an alert) without going through call(), so it has to announce
+  // them itself — otherwise every other screen shows the capture only on reload.
+  notify(resourcesFor('/ingest'))
   return data as CaptureResult
 }
 

@@ -1,5 +1,8 @@
 import { useState, useEffect, useCallback } from 'react'
+import { reportRead } from '../lib/readHealth'
 import { supabase } from '../lib/supabase'
+import { DEMO_MODE } from '../lib/demo'
+import { readAll } from '../lib/readAll'
 import { api } from '../lib/api'
 import { mockInvoices, type Invoice } from '../data/mockData'
 import { isoToDisplay } from '../lib/dates'
@@ -13,12 +16,20 @@ export function useInvoices() {
 
   const load = useCallback(async () => {
     try {
-      const { data: rows, error: err } = await supabase
+      // Every row (readAll): a plain select stops at 1000 without a word.
+      const { data: rows, error: err } = await readAll(() => supabase
         .from('invoices_v')   // role-aware view: cost columns NULL for employees (DB-enforced)
         .select('*')
         .order('invoice_date', { ascending: false, nullsFirst: false })
         .order('received_at', { ascending: false, nullsFirst: false })
-      if (!err && rows && rows.length > 0) {
+        .order('id'))
+      // An empty table is a real answer, and a failed read is an ERROR — neither
+      // is a reason to show sample data. Until 29.11.2026 this branch put the
+      // FICTITIOUS demo rows on the production screen whenever the read came
+      // back empty or failed. Sample data exists only in demo mode now; outside
+      // it, a failure keeps what was last loaded and says so (`error`).
+      if (!err && rows) {
+        reportRead('invoices', null)
         setData(rows.map(r => ({
           // Spread raw DB row first so any extra N8N fields are preserved
           ...r,
@@ -42,8 +53,6 @@ export function useInvoices() {
           createdAt:         r.created_at         ?? '',
           n8nErrorLink:      r.execution_log_url  ?? '',
           decodeQuality:     r.ai_confidence      ?? '',
-          // sentToAccountant derived from transferred_at timestamp
-          sentToAccountant:  r.transferred_at != null,
           isDuplicate:       r.is_duplicate       ?? false,
           hasError:          r.has_error          ?? false,
           awaitingApproval:  r.awaiting_approval  ?? false,
@@ -66,16 +75,16 @@ export function useInvoices() {
         })) as Invoice[])
         setError(null)
       } else {
-        console.warn(
-          '[useInvoices] falling back to mockInvoices — supabase returned no rows or an error:',
-          err ?? '(no rows)',
-        )
-        setData(mockInvoices)
-        if (err) setError(err.message)
+        console.warn('[useInvoices] read failed:', err)
+        reportRead('invoices', err?.message ?? 'read failed')
+        if (DEMO_MODE) setData(mockInvoices)
+        else setError(`לא ניתן לטעון את הנתונים — ${err?.message ?? 'שגיאה לא ידועה'}`)
       }
     } catch (e) {
-      console.warn('[useInvoices] falling back to mockInvoices — exception thrown:', e)
-      setData(mockInvoices)
+      console.warn('[useInvoices] read threw:', e)
+      reportRead('invoices', e instanceof Error ? e.message : String(e))
+      if (DEMO_MODE) setData(mockInvoices)
+      else setError(`לא ניתן לטעון את הנתונים — ${e instanceof Error ? e.message : String(e)}`)
     } finally {
       setLoading(false)
     }
@@ -178,34 +187,6 @@ export function useInvoices() {
     }
   }
 
-  const ledgerApprove = async (id: string): Promise<number> => {
-    try {
-      const res = await api.put(`/invoices/${id}/ledger-approve`, {})
-      await load()
-      return (res as { notesMoved?: number }).notesMoved ?? 0
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      console.error('[useInvoices] ledgerApprove error:', msg)
-      setError(`שגיאה באישור לכרטסת: ${msg}`)
-      throw err
-    }
-  }
-
-  // Reversible on purpose (§6.14): an approval given by mistake is a mistake about a
-  // pair, not about a document, and taking it back destroys nothing.
-  const ledgerUnapprove = async (id: string): Promise<number> => {
-    try {
-      const res = await api.put(`/invoices/${id}/ledger-unapprove`, {})
-      await load()
-      return (res as { notesMoved?: number }).notesMoved ?? 0
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      console.error('[useInvoices] ledgerUnapprove error:', msg)
-      setError(`שגיאה בביטול האישור: ${msg}`)
-      throw err
-    }
-  }
-
   const remove = async (id: string) => {
     console.log('[useInvoices] delete id:', id)
     try {
@@ -220,5 +201,5 @@ export function useInvoices() {
     }
   }
 
-  return { data, loading, error, create, update, updateStatus, remove, ledgerApprove, ledgerUnapprove, openPipeline, saveNotes, saveLineItems }
+  return { data, loading, error, create, update, updateStatus, remove, openPipeline, saveNotes, saveLineItems }
 }

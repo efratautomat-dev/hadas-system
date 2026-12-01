@@ -1,3 +1,4 @@
+import { hex } from '../../theme/palette'
 import { openPrintWindow, PDF_BRAND, PDF_BRAND_LIGHT, escHtml } from './pdfConfig'
 
 // ── The supplier ledger as a document — "הדפסת כרטסת" ─────────────────────────
@@ -15,13 +16,26 @@ export interface SupplierLedgerPrintRow {
   credit: number
   runningBalance: number
   isReset: boolean
+  /**
+   * A row that moves no balance — a delivery note, a return, an order, a
+   * statement, a note (the enriched ledger, demo). Printed with its date and
+   * description, '—' in both money columns and no balance of its own, so the
+   * balance column stays the ledger's and nothing reads as a movement.
+   */
+  infoOnly?: boolean
 }
 
 const typeBadge: Record<string, { bg: string; color: string }> = {
-  'פתיחה':   { bg: '#F3F4F6', color: '#6B7280' },
-  'חשבונית': { bg: '#FEF9C3', color: '#A16207' },
-  'תשלום':   { bg: '#DCFCE7', color: '#166534' },
-  'זיכוי':   { bg: '#DBEAFE', color: '#1E40AF' },
+  'פתיחה':   { bg: hex('--ds-tag-bg'), color: hex('--ds-text-2') },
+  'חשבונית': { bg: hex('--ds-tint-wait-2'), color: hex('--ds-st-wait') },
+  'תשלום':   { bg: hex('--ds-tint-done-2'), color: hex('--ds-st-done') },
+  'זיכוי':   { bg: hex('--ds-tint-open-2'), color: hex('--ds-st-open') },
+  'תעודת משלוח': { bg: hex('--ds-cat-orange-bg'), color: hex('--ds-cat-orange') },
+  'חזרה':        { bg: hex('--ds-cat-rose-bg'), color: hex('--ds-cat-rose') },
+  'הזמנה מהספק': { bg: hex('--ds-cat-violet-bg'), color: hex('--ds-cat-violet') },
+  'הזמנת לקוחה': { bg: hex('--ds-cat-violet-bg'), color: hex('--ds-cat-violet') },
+  'כרטסת ספק':   { bg: hex('--ds-tint-wait-2'), color: hex('--ds-st-wait') },
+  'הערה כללית':  { bg: hex('--ds-tag-bg'), color: hex('--ds-text-2') },
 }
 
 function formatILS(n: number | null | undefined) {
@@ -38,6 +52,8 @@ export function printSupplierLedger(data: {
   /** The balance at the end of what is printed. */
   finalBalance: number
   logoUrl: string
+  /** What the print is limited to — the enriched ledger's chips. '' / absent = everything. */
+  scopeNote?: string
 }): void {
   const today = new Date().toLocaleDateString('he-IL', { year: 'numeric', month: 'long', day: 'numeric' })
 
@@ -50,21 +66,33 @@ export function printSupplierLedger(data: {
   // exactly what the reset declared. `rows` is chronological, so that is a suffix.
   const lastReset = data.rows.map(r => r.isReset).lastIndexOf(true)
   const printRows = lastReset === -1 ? data.rows : data.rows.slice(lastReset + 1)
-  const printDebit  = printRows.reduce((sum, r) => sum + r.debit, 0)
-  const printCredit = printRows.reduce((sum, r) => sum + r.credit, 0)
+  const printDebit  = printRows.reduce((sum, r) => sum + (r.infoOnly ? 0 : r.debit), 0)
+  const printCredit = printRows.reduce((sum, r) => sum + (r.infoOnly ? 0 : r.credit), 0)
 
   const rowsHtml = printRows.map(row => {
     const bs = typeBadge[row.type] ?? typeBadge['פתיחה']
     const isOpening = row.type === 'פתיחה'
-    return `<tr style="border-bottom:1px solid #EEEEF2;background:${isOpening ? PDF_BRAND_LIGHT : 'white'}">
+    if (row.infoOnly) {
+      return `<tr style="border-bottom:1px solid ${hex('--ds-border')};background:white;color:${hex('--ds-text-2')}">
       <td style="padding:9px 12px">${escHtml(row.displayDate)}</td>
       <td style="padding:9px 12px">${escHtml(row.description)}</td>
       <td style="padding:9px 6px;text-align:center">
         <span style="display:inline-block;padding:2px 8px;border-radius:6px;font-size:11px;background:${bs.bg};color:${bs.color}">${escHtml(row.type)}</span>
       </td>
-      <td style="padding:9px 12px;text-align:left;color:#A16207;font-weight:500">${row.debit > 0 ? formatILS(row.debit) : '—'}</td>
-      <td style="padding:9px 12px;text-align:left;color:#166534;font-weight:500">${row.credit > 0 ? formatILS(row.credit) : '—'}</td>
-      <td style="padding:9px 12px;text-align:left;font-weight:700;color:#1F2937">${formatILS(row.runningBalance)}</td>
+      <td style="padding:9px 12px;text-align:left">—</td>
+      <td style="padding:9px 12px;text-align:left">—</td>
+      <td style="padding:9px 12px;text-align:left"></td>
+    </tr>`
+    }
+    return `<tr style="border-bottom:1px solid ${hex('--ds-border')};background:${isOpening ? PDF_BRAND_LIGHT : 'white'}">
+      <td style="padding:9px 12px">${escHtml(row.displayDate)}</td>
+      <td style="padding:9px 12px">${escHtml(row.description)}</td>
+      <td style="padding:9px 6px;text-align:center">
+        <span style="display:inline-block;padding:2px 8px;border-radius:6px;font-size:11px;background:${bs.bg};color:${bs.color}">${escHtml(row.type)}</span>
+      </td>
+      <td style="padding:9px 12px;text-align:left;color:${hex('--ds-st-wait')};font-weight:500">${row.debit > 0 ? formatILS(row.debit) : '—'}</td>
+      <td style="padding:9px 12px;text-align:left;color:${hex('--ds-st-done')};font-weight:500">${row.credit > 0 ? formatILS(row.credit) : '—'}</td>
+      <td style="padding:9px 12px;text-align:left;font-weight:700;color:${hex('--ds-text')}">${formatILS(row.runningBalance)}</td>
     </tr>`
   }).join('')
 
@@ -80,7 +108,7 @@ export function printSupplierLedger(data: {
   <title>כרטסת ספק – ${escHtml(data.supplier.name)}</title>
   <style>
     *{box-sizing:border-box;font-family:Arial,sans-serif}
-    body{margin:24px;color:#1F2937;direction:rtl}
+    body{margin:24px;color:${hex('--ds-text')};direction:rtl}
     .hdr{display:flex;align-items:center;justify-content:space-between;padding-bottom:16px;margin-bottom:20px;border-bottom:2px solid ${PDF_BRAND}}
     .logo{height:56px;object-fit:contain}
     table{width:100%;border-collapse:collapse}
@@ -94,14 +122,15 @@ export function printSupplierLedger(data: {
 </head>
 <body>
 <div class="hdr">
-  <div style="text-align:left;font-size:12px;color:#6B7280;line-height:2">
+  <div style="text-align:left;font-size:12px;color:${hex('--ds-text-2')};line-height:2">
     <div>תאריך הפקה: <strong>${today}</strong></div>
     <div>טווח תאריכים: <strong>${escHtml(range)}</strong></div>
+    ${data.scopeNote ? `<div>מוצג: <strong>${escHtml(data.scopeNote)}</strong></div>` : ''}
   </div>
   <div style="text-align:right">
-    <div style="font-size:12px;color:#9CA3AF;margin-bottom:4px">כרטסת ספק</div>
+    <div style="font-size:12px;color:${hex('--ds-muted')};margin-bottom:4px">כרטסת ספק</div>
     <div style="font-size:22px;font-weight:900;color:${PDF_BRAND}">${escHtml(data.supplier.name)}</div>
-    ${contact ? `<div style="font-size:12px;color:#6B7280;margin-top:2px">${contact}</div>` : ''}
+    ${contact ? `<div style="font-size:12px;color:${hex('--ds-text-2')};margin-top:2px">${contact}</div>` : ''}
   </div>
   <img src="${escHtml(data.logoUrl)}" class="logo" alt="לוגו" onerror="this.style.display='none'"/>
 </div>
@@ -115,9 +144,9 @@ export function printSupplierLedger(data: {
   <tbody>${rowsHtml}</tbody>
   <tfoot>
     <tr class="foot-row">
-      <td colspan="3" style="color:#6B7280;font-size:13px">סיכום תקופה</td>
-      <td style="text-align:left;color:#A16207">${formatILS(printDebit)}</td>
-      <td style="text-align:left;color:#166534">${formatILS(printCredit)}</td>
+      <td colspan="3" style="color:${hex('--ds-text-2')};font-size:13px">סיכום תקופה</td>
+      <td style="text-align:left;color:${hex('--ds-st-wait')}">${formatILS(printDebit)}</td>
+      <td style="text-align:left;color:${hex('--ds-st-done')}">${formatILS(printCredit)}</td>
       <td style="text-align:left;color:${PDF_BRAND};font-size:15px">${formatILS(data.finalBalance)}</td>
     </tr>
   </tfoot>

@@ -1,5 +1,8 @@
 import { useState, useEffect, useCallback } from 'react'
+import { reportRead } from '../lib/readHealth'
 import { supabase } from '../lib/supabase'
+import { DEMO_MODE } from '../lib/demo'
+import { readAll } from '../lib/readAll'
 import { api } from '../lib/api'
 import { subscribe } from '../lib/dataBus'
 
@@ -51,11 +54,18 @@ export function usePayments() {
         { data: rows,     error: err },
         { data: suppRows },
       ] = await Promise.all([
-        supabase.from('payments').select('*').order('value_date', { ascending: true, nullsFirst: false }),
+        // Every row (readAll): a plain select stops at 1000 without a word.
+        readAll(() => supabase.from('payments').select('*').order('value_date', { ascending: true, nullsFirst: false }).order('id')),
         supabase.from('suppliers_v').select('id, name'),
       ])
 
-      if (!err && rows && rows.length > 0) {
+      // An empty table is a real answer, and a failed read is an ERROR — neither
+      // is a reason to show sample data. Until 29.11.2026 this branch put the
+      // FICTITIOUS demo rows on the production screen whenever the read came
+      // back empty or failed. Sample data exists only in demo mode now; outside
+      // it, a failure keeps what was last loaded and says so (`error`).
+      if (!err && rows) {
+        reportRead('payments', null)
         // Build id→name lookup for supplier display
         const suppMap: Record<string, string> = {}
         for (const s of suppRows ?? []) suppMap[s.id] = s.name
@@ -78,11 +88,16 @@ export function usePayments() {
         })) as Payment[])
         setError(null)
       } else {
-        setData(FALLBACK_PAYMENTS)
-        if (err) setError(err.message)
+        console.warn('[usePayments] read failed:', err)
+        reportRead('payments', err?.message ?? 'read failed')
+        if (DEMO_MODE) setData(FALLBACK_PAYMENTS)
+        else setError(`לא ניתן לטעון את הנתונים — ${err?.message ?? 'שגיאה לא ידועה'}`)
       }
-    } catch {
-      setData(FALLBACK_PAYMENTS)
+    } catch (e) {
+      console.warn('[usePayments] read threw:', e)
+      reportRead('payments', e instanceof Error ? e.message : String(e))
+      if (DEMO_MODE) setData(FALLBACK_PAYMENTS)
+      else setError(`לא ניתן לטעון את הנתונים — ${e instanceof Error ? e.message : String(e)}`)
     } finally {
       setLoading(false)
     }
@@ -183,4 +198,21 @@ export function usePayments() {
   }
 
   return { data, loading, error, create, update, cancel, remove, markBizboxExported }
+}
+
+/**
+ * A payment as the row `lib/matching` reads (snake_case, the DB's names). The
+ * hook spreads the raw row into each Payment, so any other column the rule
+ * looks at (`cancelled_at`) rides along untouched.
+ */
+export function paymentRow(p: Payment): Record<string, unknown> {
+  return {
+    ...(p as unknown as Record<string, unknown>),
+    id: p.id,
+    supplier_id: p.supplier_id,
+    amount: p.amount,
+    payment_date: p.date,
+    status: p.status,
+    created_at: p.createdAt,
+  }
 }

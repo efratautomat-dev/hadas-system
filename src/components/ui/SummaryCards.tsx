@@ -18,7 +18,7 @@ const TONES: Record<SummaryTone, { bg: string; color: string }> = {
   yellow:  { bg: STATUS.yellow.bg, color: STATUS.yellow.fg },
   green:   { bg: STATUS.green.bg,  color: STATUS.green.fg },
   red:     { bg: STATUS.red.bg,    color: STATUS.red.fg },
-  neutral: { bg: '#F3F4F6', color: '#6B7280' },
+  neutral: { bg: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)' },
 }
 
 export interface SummaryItem {
@@ -63,7 +63,7 @@ export function SummaryCards({ items, className = '' }: { items: SummaryItem[]; 
             onKeyDown={clickable ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick?.() } } : undefined}
             className="bg-white flex items-center justify-between transition-all"
             style={{
-              border: `1px solid ${active ? 'var(--brand-primary)' : '#EEEEF2'}`,
+              border: `1px solid ${active ? 'var(--brand-primary)' : 'var(--ds-border)'}`,
               boxShadow: active
                 ? '0 0 0 1px var(--brand-primary), 0 1px 2px rgba(16,17,21,.04), 0 4px 16px rgba(16,17,21,.05)'
                 : '0 1px 2px rgba(16,17,21,.04), 0 4px 16px rgba(16,17,21,.05)',
@@ -73,8 +73,8 @@ export function SummaryCards({ items, className = '' }: { items: SummaryItem[]; 
             }}
           >
             <div className="text-right min-w-0">
-              <p style={{ fontSize: '13px', color: '#6B7280', fontWeight: 500 }}>{label}</p>
-              <p className="truncate" style={{ fontSize: '22px', fontWeight: 700, color: '#12131A', letterSpacing: '-0.01em', marginTop: '3px' }}>{value}</p>
+              <p style={{ fontSize: '13px', color: 'var(--ds-text-2)', fontWeight: 500 }}>{label}</p>
+              <p className="truncate" style={{ fontSize: '22px', fontWeight: 700, color: 'var(--ds-text)', letterSpacing: '-0.01em', marginTop: '3px' }}>{value}</p>
             </div>
             <div className="rounded-xl flex items-center justify-center flex-shrink-0" style={{ width: '42px', height: '42px', background: t.bg, color: t.color }}>
               <Icon className="w-5 h-5" />

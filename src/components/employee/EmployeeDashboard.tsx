@@ -1,25 +1,28 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
+import { SearchTrigger } from '../ui/SearchTrigger'
+import ServerWarnings from '../ui/ServerWarnings'
+import DataHealthBanner from '../ui/DataHealthBanner'
 import UpdateBanner from '../UpdateBanner'
-import { Camera, X, LogOut, Search, FileText, Truck, RotateCcw, ChevronRight, ChevronDown, Plus } from 'lucide-react'
-import { SearchableSelect } from '../SearchableSelect'
+import { Camera, X, LogOut, Truck, ChevronRight, Plus } from 'lucide-react'
+import GlobalSearch, { type SearchTarget } from '../GlobalSearch'
+import { useSearchHotkey } from '../../lib/searchHotkey'
 import CaptureDocument from '../CaptureDocument'
-import OrdersRail from '../pipeline/OrdersRail'
-import CustomerOrdersBook from '../pipeline/CustomerOrdersBook'
 import OrderForm from '../pipeline/OrderForm'
-import { FilterTabs } from '../ui/FilterTabs'
-import { useOrders, type ArrivalCandidate } from '../../hooks/useOrders'
+import { useOrders, upcomingOrders } from '../../hooks/useOrders'
+import { useArrival } from '../../hooks/useArrival'
 import ArrivalChoice from '../pipeline/ArrivalChoice'
+import { ArrivalError } from '../pipeline/ArrivalError'
 import DeliveryPage from '../pipeline/DeliveryPage'
 import SupplierPicker from '../pipeline/SupplierPicker'
 import { useIsWide } from '../../hooks/useIsWide'
 import { useDeliveryLinks } from '../../hooks/useDeliveryLinks'
 import { useDeliveryNotes } from '../../hooks/useDeliveryNotes'
-import { supplierAttention, ATTENTION_COLOR } from '../../lib/supplierAttention'
-import { pendingPairCount, pendingPairFor } from '../../lib/deliveryPairs'
+import { pendingPairFor } from '../../lib/deliveryPairs'
 import { useInvoices } from '../../hooks/useInvoices'
 import { useSuppliers } from '../../hooks/useSuppliers'
-import { tierAllows } from '../../lib/tiers'
-import EmployeeSupplierView, { type EmployeeSection } from './EmployeeSupplierView'
+import EmployeeSupplierView from './EmployeeSupplierView'
+import EmployeeSupplierPicker from './EmployeeSupplierPicker'
+import UpcomingOrders from './UpcomingOrders'
 
 // Time-based greeting WITHOUT a name (managers' header says "בוקר טוב הדס";
 // employees get the neutral form per spec).
@@ -34,39 +37,75 @@ function getGreeting(): string {
 const ACCENT = 'var(--brand-primary)'
 const ACCENT_BG = 'var(--brand-active-bg)'
 
+/** Where the employee is. `idx` counts history entries; `supplierAt` is the
+ *  entry the current supplier was opened on. */
+interface EmpNav {
+  idx: number
+  supplierId: string
+  supplierAt: number
+  tab: string
+  openKey: string | null
+  orderView?: 'open' | 'arrived'
+  invoiceId: string | null
+  noteId: string | null
+  capture: boolean
+}
+const EMP_HOME: EmpNav = {
+  idx: 0, supplierId: '', supplierAt: 0, tab: 'invoices', openKey: null,
+  invoiceId: null, noteId: null, capture: false,
+}
+
 interface Props {
   userEmail: string
   onLogout: () => void | Promise<void>
 }
 
-// The three sections an employee can drill into. Order matches the cards below.
-const SECTION_CARDS: { key: EmployeeSection; label: string; Icon: typeof FileText }[] = [
-  { key: 'invoices',   label: 'חשבוניות',     Icon: FileText },
-  { key: 'deliveries', label: 'הזמנות וסחורה', Icon: Truck },
-  { key: 'returns',    label: 'חזרות',        Icon: RotateCcw },
-]
-
 export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
-  const { data: suppliers } = useSuppliers()
-  const { data: orders, markArrived, setCustomerStatus, cancel: cancelOrder, uncancel: uncancelOrder, create: createOrder } = useOrders()
-  // Cards ⇄ notebook. Two ways of reading the same orders: the board is what
-  // you glance at mid-task, the notebook is what you search when a customer
-  // calls. Neither replaces the other, so it is a tab and not a setting.
-  const [board, setBoard] = useState<'cards' | 'book'>('cards')
-  // A document open below means the rail gives up its column.
-  const [fullPage, setFullPage] = useState(false)
-  // The employee hits this more often than the manager does: the note is almost
-  // always already in the inbox by the time the goods reach the counter.
-  const [arrival, setArrival] = useState<
-    { orderId: string; partial: boolean; candidates: ArrivalCandidate[] } | null
-  >(null)
+  const { data: suppliers, loading: suppliersLoading } = useSuppliers()
+  const { data: orders, loading: ordersLoading, markArrived, setCustomerStatus, create: createOrder } = useOrders()
 
   // The SAME panel the manager opens. The role difference is which props are
   // passed, not which component renders: no onDismantle here, and the amounts are
   // already NULL because the masking view decided that long before this screen.
   const { data: allNotes, link, unlink, candidates, reassignSupplier, resolvePair, create: createDelivery, goodsWithInvoice, saveNotes: saveNoteText, saveLineItems, reload: reloadNotes } = useDeliveryNotes()
-  const { data: allInv, ledgerApprove } = useInvoices()
-  const [openNoteId, setOpenNoteId] = useState<string | null>(null)
+  const { data: allInv } = useInvoices()
+  // ── Where she is — ONE state, and every step of it in the browser history ──
+  // (owner, 05.11 §40). Before, only a "section" was in history: the supplier,
+  // the tab, the open invoice and the open delivery were not, so Back from an
+  // open document left the app section instead of closing the document, and
+  // "חזרה לחיפוש" stacked a new entry on every press.
+  //   push    — a new place (a supplier, a document, the camera): Back returns.
+  //   replace — the same place, another view of it (a tab): Back skips it.
+  const [nav, setNav] = useState<EmpNav>(EMP_HOME)
+  // The ref is written only where the state is (never during render), so a
+  // push right after another sees the first one.
+  const navRef = useRef(nav)
+  const setNavBoth = (next: EmpNav) => { navRef.current = next; setNav(next) }
+  const push = (patch: Partial<EmpNav>) => {
+    const next: EmpNav = { ...navRef.current, ...patch, idx: navRef.current.idx + 1 }
+    if (patch.supplierId && patch.supplierId !== navRef.current.supplierId) next.supplierAt = next.idx
+    setNavBoth(next); history.pushState({ emp: next }, '')
+  }
+  const replace = (patch: Partial<EmpNav>) => {
+    const next: EmpNav = { ...navRef.current, ...patch }
+    setNavBoth(next); history.replaceState({ ...(history.state ?? {}), emp: next }, '')
+  }
+  const back = () => history.back()
+  useEffect(() => {
+    const onPop = (e: PopStateEvent) => {
+      const next = (e.state?.emp as EmpNav | undefined) ?? EMP_HOME
+      navRef.current = next
+      setNav(next)
+    }
+    window.addEventListener('popstate', onPop)
+    history.replaceState({ emp: EMP_HOME }, '')
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+  const openNoteId = nav.noteId
+  const setOpenNoteId = (id: string | null) => { if (id) push({ noteId: id }); else back() }
+  /** Open a supplier's card — optionally on a tab, with a row already open. */
+  const openSupplier = (supplierId: string, at?: Partial<EmpNav>) =>
+    push({ supplierId, tab: 'invoices', openKey: null, orderView: undefined, invoiceId: null, noteId: null, ...at })
   // The delivery page's two-pane threshold (1100) is NOT the board's (1024):
   // one asks "can a document and its details sit side by side", the other "is
   // there a spare column for the orders rail". Different questions, so different
@@ -76,52 +115,63 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
   const [reassign, setReassign] = useState<string | null>(null)
   const openNote = allNotes.find(n => n.id === openNoteId)
 
-  const arrive = async (id: string, partial: boolean, choice?: { adopt?: string; forceNew?: boolean }) => {
-    const res = await markArrived(id, partial, choice)
-    if (res.needsChoice) { setArrival({ orderId: id, partial, candidates: res.candidates ?? [] }); return }
-    setArrival(null)
-    // Same as the manager's board: arrival opens the chain rather than leaving the
-    // employee to go looking for what the order became.
-    if (res.deliveryNoteId) { await reloadNotes(); setOpenNoteId(res.deliveryNoteId) }
-  }
-  const [selectedSupplierId, setSelectedSupplierId] = useState('')
-  const [activeSection, setActiveSection] = useState<EmployeeSection>('invoices')
-  const [showCapture, setShowCapture] = useState(false)
+  // DEMO (03.11): the upcoming supplier orders sit in the action row, folded by default.
+  const [upcomingOpen, setUpcomingOpen] = useState(false)
+  const scrollToCard = useRef(false)
+  const supplierCardRef = useRef<HTMLDivElement | null>(null)
+  // The 👍 on a supplier order (owner, 05.11 §20): marks it arrived AND opens
+  // that order inside its supplier — orders tab, row open — the same from the
+  // home list, from inside the card, and after answering "which delivery was it?"
+  // (that answer used to land on the delivery page instead). The question and the
+  // marking are one hook shared with the manager's card.
+  const arrival = useArrival(markArrived, id => {
+    const o = orders.find(x => x.id === id)
+    const at = { tab: 'supplierOrders', openKey: `ord:${id}`, orderView: 'arrived' as const }
+    if (o && o.supplierId !== navRef.current.supplierId) {
+      // From the home list: the list folds away and the card takes the screen —
+      // scrolled to the card itself, not the top of the page (on a phone the top
+      // is the action row, and the card was a long scroll below it).
+      setUpcomingOpen(false)
+      scrollToCard.current = true
+      openSupplier(o.supplierId, at)
+    } else replace(at)
+  })
+  const likeArrived = (id: string) => arrival.arrive(id)
+  const selectedSupplierId = nav.supplierId
+  // After a 👍 from the home list: bring the opened card into view once it renders.
+  useEffect(() => {
+    if (!scrollToCard.current || !selectedSupplierId) return
+    scrollToCard.current = false
+    supplierCardRef.current?.scrollIntoView({ block: 'start' })
+  }, [selectedSupplierId])
+  const showCapture = nav.capture
+  const setShowCapture = (open: boolean) => { if (open) push({ capture: true }); else back() }
   const [newCustomerOrder, setNewCustomerOrder] = useState(false)
-  // Folded on a tablet, remembered for the visit: a board she opened once should
-  // not close itself behind her back on the next screen.
-  const [boardOpen, setBoardOpen] = useState(
-    () => { try { return sessionStorage.getItem('empBoardOpen') === '1' } catch { return false } },
-  )
-  useEffect(() => {
-    try { sessionStorage.setItem('empBoardOpen', boardOpen ? '1' : '0') } catch { /* private mode */ }
-  }, [boardOpen])
-  // The board only gets its own column when there is width to give it.
-  const [isWide, setIsWide] = useState(
-    () => typeof window !== 'undefined' && window.innerWidth >= 1024,
-  )
-  useEffect(() => {
-    const h = () => setIsWide(window.innerWidth >= 1024)
-    window.addEventListener('resize', h)
-    return () => window.removeEventListener('resize', h)
-  }, [])
 
-  // Arrived orders leave the board — it shows what is still on its way.
-  // Crossed-out entries leave every board and every count. They live in exactly
-  // one place — the notebook's "לא רלוונטיות" filter — which is the difference
-  // between a notebook and a list nobody trusts.
-  const openOrders = orders.filter(o => o.status !== 'order_arrived' && !o.cancelledAt)
-
-  // Browser back/forward across employee sections (flat set, no stack).
-  const go = (section: EmployeeSection) => { setActiveSection(section); history.pushState({ section }, '') }
-  useEffect(() => {
-    const onPop = (e: PopStateEvent) => setActiveSection((e.state?.section as EmployeeSection) ?? 'invoices')
-    window.addEventListener('popstate', onPop)
-    history.replaceState({ section: 'invoices' }, '')
-    return () => window.removeEventListener('popstate', onPop)
-  }, [])
 
   const selectedSupplier = suppliers.find(s => s.id === selectedSupplierId) ?? null
+  // "חזרה לחיפוש" walks back to the entry before the supplier was opened,
+  // instead of pushing a new one on top (which is what filled history before).
+  const backToSearch = () => {
+    const steps = navRef.current.idx - navRef.current.supplierAt + 1
+    if (navRef.current.supplierId && steps > 0) history.go(-steps)
+  }
+
+  // ── Global search (05.11) — the same box the manager has, employee mode: no
+  // payments, statements, returns or notes, and never a figure. A result lands on
+  // its supplier; a delivery opens its page, as everywhere else on her screen.
+  const [searchOpen, setSearchOpen] = useState(false)
+  useSearchHotkey(() => setSearchOpen(true))
+  const openSearchResult = (t: SearchTarget) => {
+    if (t.kind === 'delivery') { setOpenNoteId(t.id); return }
+    const supplierId = t.kind === 'supplier' ? t.id
+      : t.kind === 'invoice' || t.kind === 'order' ? t.supplierId : ''
+    if (!supplierId) return
+    if (t.kind === 'invoice') openSupplier(supplierId, { invoiceId: t.id })
+    else openSupplier(supplierId, t.kind === 'order'
+      ? (t.isCustomer ? { tab: 'customerOrders' } : { tab: 'supplierOrders', openKey: `ord:${t.id}` })
+      : undefined)
+  }
 
   // The delivery opens as a PAGE for the employee too — same component, same
   // layout, fewer props. Comparing two documents needs the width whoever is doing
@@ -132,14 +182,26 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
   // and a page that drops them strands her.
   if (openNote) {
     return (
-      <div className="min-h-screen" style={{ background: '#F8F8FA', direction: 'rtl' }}>
+      <div className="min-h-screen touch-targets" style={{ background: 'var(--ds-bg)', direction: 'rtl' }}>
         <header
           className="sticky top-0 z-40 flex items-center"
           style={{ height: '60px', padding: '0 16px', background: ACCENT, color: 'white' }}
         >
-          <span className="font-semibold" style={{ fontSize: '16px' }}>הזמנות וסחורה</span>
+          {/* A way out and the search, as on every other screen of hers (05.11). */}
+          <button type="button" onClick={() => setOpenNoteId(null)}
+            className="flex items-center gap-1 rounded-xl font-medium"
+            style={{ minHeight: '44px', padding: '0 12px', background: 'rgba(255,255,255,0.18)', color: 'var(--ds-surface)', border: 'none', cursor: 'pointer', fontSize: '14px' }}>
+            <ChevronRight className="w-4 h-4" />חזרה
+          </button>
+          <span className="font-semibold" style={{ fontSize: '16px', marginInlineStart: '12px' }}>תעודת משלוח</span>
+          <span style={{ flex: 1 }} />
+          <SearchTrigger tone="onColor" onOpen={() => setSearchOpen(true)} />
         </header>
+        {searchOpen && (
+          <GlobalSearch mode="employee" onClose={() => setSearchOpen(false)} onSelect={openSearchResult} />
+        )}
         <main style={{ padding: '20px 16px', margin: '0 auto', maxWidth: '1420px' }}>
+          <DataHealthBanner />
           <DeliveryPage
             note={openNote}
             stage={openNote.stage ?? 'awaiting_invoice'}
@@ -153,7 +215,6 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
             onLoadCandidates={candidates}
             onLink={async (id, invoiceId) => { await link(id, invoiceId); await reloadNotes() }}
             onUnlink={async (id, invoiceId) => { await unlink(id, invoiceId); await reloadNotes() }}
-            onApprove={async invoiceId => { const n = await ledgerApprove(invoiceId); await reloadNotes(); return n }}
             onChangeSupplier={() => setReassign(openNote.id)}
             pendingPair={pendingPairFor(openNote, allNotes)}
             onResolvePair={async (arrivedId, action) => { await resolvePair(openNote.id, arrivedId, action) }}
@@ -182,7 +243,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
   }
 
   return (
-    <div className="min-h-screen" style={{ background: '#F8F8FA', direction: 'rtl' }}>
+    <div className="min-h-screen" style={{ background: 'var(--ds-bg)', direction: 'rtl' }}>
       {/* The shared tablet is the hardest one to reinstall by hand, so the update
           notice belongs here more than anywhere. No-op in the browser. */}
       <UpdateBanner />
@@ -198,23 +259,29 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
         }}
       >
         {/* First child → RIGHT in RTL: greeting, no name */}
-        <h2 className="font-semibold" style={{ fontSize: '17px', color: '#FFFFFF' }}>
+        <h2 className="font-semibold" style={{ fontSize: '17px', color: 'var(--ds-surface)' }}>
           {getGreeting()}
         </h2>
 
-        {/* Last child → LEFT in RTL: logout */}
+        {/* Last child → LEFT in RTL: search, then logout */}
+        <div className="flex items-center gap-2">
+        <SearchTrigger tone="onColor" onOpen={() => setSearchOpen(true)} />
         <button
           onClick={onLogout}
           className="flex items-center gap-2 rounded-xl font-medium transition-colors"
-          style={{ height: '38px', padding: '0 14px', background: 'rgba(255,255,255,0.18)', color: '#FFFFFF', border: 'none', cursor: 'pointer', fontSize: '14px' }}
-          title="התנתקות"
+          style={{ height: '38px', padding: '0 14px', background: 'rgba(255,255,255,0.18)', color: 'var(--ds-surface)', border: 'none', cursor: 'pointer', fontSize: '14px' }}
+          title="התנתקות" aria-label="התנתקות"
           onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.30)')}
           onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'rgba(255,255,255,0.18)')}
         >
           <LogOut className="w-4 h-4" />
           יציאה
         </button>
+        </div>
       </header>
+      {searchOpen && (
+        <GlobalSearch mode="employee" onClose={() => setSearchOpen(false)} onSelect={openSearchResult} />
+      )}
 
       {/* ── Content ──
           Two columns from 1024px up: the screen keeps its 1000px column on the
@@ -224,14 +291,13 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
           same rule the supplier notes panel follows. */}
       <main
         style={{
-          padding: '20px 16px', margin: '0 auto', maxWidth: '1420px',
-          display: 'grid', gap: '20px', alignItems: 'start',
-          // RTL: the FIRST track is the right-hand one. The screen keeps its own
-          // column there; the board takes the narrow track on the left.
-          gridTemplateColumns: isWide && !fullPage ? 'minmax(0, 1000px) minmax(0, 320px)' : '1fr',
+          // 31.10: no orders board on the employee home, so one column.
+          padding: '20px 16px', margin: '0 auto', maxWidth: '1100px',
+          display: 'grid', gap: '20px', alignItems: 'start', gridTemplateColumns: '1fr',
         }}
       >
-        {/* LEFT in RTL — declared last so the reading order stays screen-first. */}
+        <DataHealthBanner />
+        <ServerWarnings />
         {/* Hidden outright rather than shrunk: a board with no width is not a
             smaller board, it is a column of clipped text. */}
         {/* ── On a tablet the board sits ON TOP of the screen, so it opens SHUT ──
@@ -244,106 +310,35 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
             Wide keeps it open; narrow folds it behind a line that still says
             how many are waiting, because a triangle with no count is a control
             nobody opens. */}
-        {!fullPage && !isWide && !boardOpen && (
-          <button
-            onClick={() => setBoardOpen(true)}
-            className="bg-white border flex items-center gap-2 w-full text-right"
-            style={{ order: 1, borderColor: '#EEEEF2', padding: '11px 14px', cursor: 'pointer', font: 'inherit' }}
-          >
-            <ChevronDown className="w-4 h-4" style={{ color: ACCENT, flex: 'none' }} />
-            <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#1F2125' }}>הזמנות ומחברת לקוחות</span>
-            <span style={{ fontSize: '12px', color: '#9CA3AF' }}>
-              {openOrders.length} בדרך · {orders.filter(o => o.customerName && o.customerStatus !== 'customer_delivered' && !o.cancelledAt).length} ללקוחות
-            </span>
-          </button>
-        )}
 
-        {!fullPage && (isWide || boardOpen) && (
-        <div style={{ order: isWide ? 2 : 1 }}>
-          {!isWide && (
-            <button
-              onClick={() => setBoardOpen(false)}
-              className="inline-flex items-center gap-1"
-              style={{
-                background: 'none', border: 'none', cursor: 'pointer', color: '#9CA3AF',
-                fontSize: '12px', fontWeight: 600, fontFamily: 'inherit', padding: '0 2px 8px',
-              }}
-            ><ChevronDown className="w-3.5 h-3.5" style={{ transform: 'rotate(180deg)' }} />סגירה</button>
-          )}
-          <FilterTabs
-            tabs={[
-              { key: 'cards' as const, label: 'הזמנות בדרך', count: openOrders.length },
-              // Delivered orders are gone from her board, so counting them here
-              // would advertise lines she cannot see.
-              { key: 'book'  as const, label: 'מחברת לקוחות', count: orders.filter(o => o.customerName && o.customerStatus !== 'customer_delivered' && !o.cancelledAt).length },
-            ]}
-            value={board}
-            onChange={setBoard}
-            style={{ marginBottom: '12px' }}
-          />
-          {board === 'cards' ? (
-            <OrdersRail
-              orders={openOrders}
-              onArrived={id => arrive(id, false)}
-              onArrivedPartial={id => arrive(id, true)}
-              onCancel={cancelOrder}
-            />
-          ) : (
-            <>
-              {/* ── הזמנה חדשה, מתוך המחברת ──────────────────────────────────
-                  The owner: "במחברת לקוחות אפשרות הזמנה חדשה ובחירת ספק מהרשימה
-                  כדי להקל על חוויית המשתמש." Until now a customer order could be
-                  opened only from INSIDE a supplier's card — which is the right
-                  place when you are already there, and the wrong one when the
-                  customer is on the phone and the notebook is what is open. The
-                  supplier is then a field like any other, picked from the list.
-                  Same form either way: `customerOnly`, so the customer's name
-                  stays required — an order for nobody is a restock, and it
-                  belongs on the other tab. */}
-              {newCustomerOrder ? (
-                <div style={{ marginBottom: '12px' }}>
-                  <OrderForm
-                    inline
-                    customerOnly
-                    suppliers={suppliers.map(sp => ({ id: sp.id, name: sp.name, hp: (sp as { hp?: string }).hp }))}
-                    openOrders={orders
-                      .filter(o => !o.cancelledAt && o.status !== 'order_arrived')
-                      .map(o => ({
-                        id: o.id, supplierId: o.supplierId, description: o.description,
-                        date: o.date, expectedDate: o.expectedDate, customerName: o.customerName,
-                        customerStatus: o.customerStatus,
-                      }))}
-                    onClose={() => setNewCustomerOrder(false)}
-                    onCreate={async d => { await createOrder(d); setNewCustomerOrder(false) }}
-                  />
-                </div>
-              ) : (
-                <button
-                  onClick={() => setNewCustomerOrder(true)}
-                  className="w-full flex items-center justify-center gap-1.5 font-bold"
-                  style={{
-                    background: 'white', color: ACCENT, border: `1px solid ${ACCENT}`,
-                    padding: '9px', fontSize: '13px', cursor: 'pointer',
-                    marginBottom: '12px', fontFamily: 'inherit',
-                  }}
-                ><Plus className="w-4 h-4" />הזמנה חדשה ללקוחה</button>
-              )}
-              <CustomerOrdersBook
-                orders={orders}
-                onOpen={setOpenNoteId}
-                onSetStatus={setCustomerStatus}
-                onCancel={cancelOrder}
-                onUncancel={uncancelOrder}
-                delivered="hide"
-              />
-            </>
-          )}
-        </div>
-        )}
 
-        <div style={{ order: isWide ? 1 : 2, minWidth: 0 }}>
+        <div style={{ minWidth: 0 }}>
         {/* Prominent standalone capture button (below header, visual left in RTL) */}
-        <div className="flex mb-5" style={{ justifyContent: 'flex-end' }}>
+        <div className="flex mb-5 gap-3 flex-wrap" style={{ justifyContent: 'flex-end' }}>
+          {/* DEMO (31.10): the orders board left the home screen; the one thing
+              from it she needs here — taking a customer's order on the phone —
+              stays as a button, with the supplier picked from the list. */}
+          <button
+            type="button"
+            aria-expanded={upcomingOpen}
+            onClick={() => setUpcomingOpen(!upcomingOpen)}
+            className="flex items-center gap-2 rounded-2xl font-bold"
+            style={{ minHeight: '52px', padding: '0 18px', background: upcomingOpen ? ACCENT_BG : 'white', color: 'var(--ds-text)', border: '1.5px solid var(--ds-border)', fontSize: '15px', cursor: 'pointer', fontFamily: 'inherit' }}
+          >
+            <span aria-hidden style={{ fontSize: '13px', color: ACCENT, display: 'inline-block', transform: upcomingOpen ? 'rotate(-90deg)' : undefined, transition: 'transform .15s' }}>◀</span>
+            <Truck className="w-5 h-5" style={{ color: ACCENT }} />
+            הזמנות מספקים קרובות · {ordersLoading ? '…' : upcomingOrders(orders).length}
+          </button>
+          {!newCustomerOrder && (
+            <button
+              onClick={() => setNewCustomerOrder(true)}
+              className="flex items-center gap-2 rounded-2xl font-bold"
+              style={{ minHeight: '52px', padding: '0 22px', background: 'white', color: ACCENT, border: `1.5px solid ${ACCENT}`, fontSize: '15px', cursor: 'pointer', fontFamily: 'inherit' }}
+            >
+              <Plus className="w-5 h-5" />
+              הזמנה ללקוחה
+            </button>
+          )}
           <button
             onClick={() => setShowCapture(true)}
             className="flex items-center gap-2 rounded-2xl font-bold text-white transition-all"
@@ -356,73 +351,56 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
           </button>
         </div>
 
-        {/* Supplier search */}
-        <div className="bg-white rounded-2xl shadow-sm border p-4 mb-5" style={{ borderColor: '#EEEEF2' }}>
-          <div className="flex items-center gap-2 mb-3">
-            <div className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ background: ACCENT_BG }}>
-              <Search className="w-4 h-4" style={{ color: ACCENT }} />
-            </div>
-            <div className="text-right">
-              <h1 className="font-bold text-gray-800" style={{ fontSize: '17px' }}>חיפוש ספק</h1>
-              <p className="text-gray-400" style={{ fontSize: '13px' }}>בחרי ספק כדי לצפות בחשבוניות, בהזמנות ובסחורה, בחזרות ובפרטי קשר</p>
-            </div>
-          </div>
-          <SearchableSelect
-            value={selectedSupplierId}
-            onChange={(v) => { setSelectedSupplierId(v); go('invoices') }}
-            placeholder="— חיפוש לפי שם ספק או ח.פ —"
-            allowClear
-            options={suppliers.map(s => {
-              // Derived from STAGES only — how many and at which step, never how
-              // much. Safe on a screen where every amount is masked.
-              const mine = allNotes.filter(n => n.supplierId === s.id)
-              const a = supplierAttention(mine.map(n => n.stage), pendingPairCount(mine))
-              return {
-                value: s.id,
-                label: s.name,
-                keywords: (s as { hp?: string }).hp,
-                dot: { color: ATTENTION_COLOR[a.level], title: a.label },
-              }
-            })}
+        {upcomingOpen && (
+          <UpcomingOrders
+            orders={orders}
+            loading={ordersLoading}
+            onLike={likeArrived}
+            onOpenSupplier={id => { setUpcomingOpen(false); openSupplier(id) }}
           />
-        </div>
+        )}
 
-        {/* Section cards */}
-        <div className="grid grid-cols-3 gap-3 mb-5">
-          {/* Same tier rule as the manager nav — an employee on a basic-tier
-              account has no deliveries or returns to open either. */}
-          {SECTION_CARDS.filter(({ key }) => tierAllows(key)).map(({ key, label, Icon }) => {
-            const active = !!selectedSupplier && activeSection === key
-            const enabled = !!selectedSupplier
-            return (
-              <button
-                key={key}
-                disabled={!enabled}
-                onClick={() => go(key)}
-                className="bg-white rounded-2xl shadow-sm border flex flex-col items-center justify-center gap-2 transition-all"
-                style={{
-                  borderColor: active ? ACCENT : '#EEEEF2',
-                  background: active ? ACCENT_BG : 'white',
-                  padding: '18px 8px',
-                  cursor: enabled ? 'pointer' : 'not-allowed',
-                  opacity: enabled ? 1 : 0.55,
-                }}
-              >
-                <Icon className="w-7 h-7" style={{ color: active ? ACCENT : '#9CA3AF' }} />
-                <span className="font-bold" style={{ fontSize: '14px', color: active ? ACCENT : '#374151' }}>{label}</span>
-              </button>
-            )
-          })}
-        </div>
+        {newCustomerOrder && (
+          <div className="mb-5">
+            <OrderForm
+              inline
+              customerOnly
+              suppliers={suppliers.map(sp => ({ id: sp.id, name: sp.name, hp: (sp as { hp?: string }).hp }))}
+              openOrders={orders
+                .filter(o => !o.cancelledAt && o.status !== 'order_arrived')
+                .map(o => ({
+                  id: o.id, supplierId: o.supplierId, description: o.description,
+                  date: o.date, expectedDate: o.expectedDate, customerName: o.customerName,
+                  customerStatus: o.customerStatus,
+                }))}
+              onClose={() => setNewCustomerOrder(false)}
+              onCreate={async d => { await createOrder(d); setNewCustomerOrder(false) }}
+            />
+          </div>
+        )}
+
+        <EmployeeSupplierPicker
+          loading={suppliersLoading}
+          suppliers={suppliers.map(s => ({ id: s.id, name: s.name, hp: (s as { hp?: string }).hp }))}
+          invoices={allInv}
+          deliveryNotes={allNotes}
+          orders={orders}
+          value={selectedSupplierId}
+          onChange={v => { if (v) openSupplier(v); else if (nav.supplierId) backToSearch() }}
+        />
+
+        {/* Supplier search */}
+
+        {/* Section cards — replaced by the supplier card's own tabs in demo. */}
 
         {/* Scoped supplier view, or empty hint */}
         {selectedSupplier ? (
-          <div className="space-y-4">
+          <div className="space-y-4" ref={supplierCardRef} style={{ scrollMarginTop: 72 }}>
             <button
-              onClick={() => { setSelectedSupplierId(''); go('invoices') }}
+              onClick={backToSearch}
               className="flex items-center gap-1.5 font-medium transition-colors"
-              style={{ background: 'white', border: '1.5px solid #DEDFE5', borderRadius: '12px', padding: '10px 16px', fontSize: '14px', color: '#6B7280', cursor: 'pointer' }}
-              onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = '#FAFAFC')}
+              style={{ background: 'white', border: '1.5px solid var(--ds-border)', borderRadius: '12px', padding: '10px 16px', fontSize: '14px', color: 'var(--ds-text-2)', cursor: 'pointer' }}
+              onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.background = 'var(--ds-th-bg)')}
               onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.background = 'white')}
             >
               <ChevronRight className="w-4 h-4" />
@@ -430,24 +408,19 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
             </button>
             <EmployeeSupplierView
               supplier={selectedSupplier}
-              activeSection={activeSection}
+              tab={nav.tab}
+              onTab={t => replace({ tab: t, openKey: null, orderView: undefined })}
+              openKey={nav.openKey}
+              orderView={nav.orderView}
+              invoiceId={nav.invoiceId}
+              onOpenInvoice={id => push({ invoiceId: id })}
+              onCloseInvoice={back}
             onOpenPipeline={setOpenNoteId}
             userEmail={userEmail}
-            onFullPage={setFullPage}
+            onArriveOrder={id => likeArrived(id)}
             />
           </div>
-        ) : (
-          <div
-            className="bg-white rounded-2xl border flex flex-col items-center justify-center text-center"
-            style={{ borderColor: '#EEEEF2', padding: '48px 20px' }}
-          >
-            <div className="w-16 h-16 rounded-2xl flex items-center justify-center mb-4" style={{ background: ACCENT_BG }}>
-              <Search className="w-8 h-8" style={{ color: ACCENT }} />
-            </div>
-            <p className="font-semibold text-gray-700" style={{ fontSize: '16px' }}>בחרי ספק כדי להתחיל</p>
-            <p className="text-gray-400 mt-1" style={{ fontSize: '14px' }}>כל המידע שיוצג שייך לספק שתבחרי בלבד</p>
-          </div>
-        )}
+        ) : null}
         </div>
       </main>
 
@@ -459,7 +432,7 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
           onClick={(e) => { if (e.target === e.currentTarget) setShowCapture(false) }}
         >
           <div className="bg-white rounded-2xl shadow-2xl w-full" style={{ maxWidth: '600px', direction: 'rtl' }}>
-            <div className="flex items-center justify-between px-5 py-3 border-b" style={{ borderColor: '#EEEEF2' }}>
+            <div className="flex items-center justify-between px-5 py-3 border-b" style={{ borderColor: 'var(--ds-border)' }}>
               <button
                 onClick={() => setShowCapture(false)}
                 className="text-gray-400 hover:text-gray-600 transition-colors"
@@ -471,20 +444,34 @@ export default function EmployeeDashboard({ userEmail, onLogout }: Props) {
               <span className="font-bold text-gray-700">צילום מסמך</span>
             </div>
             <div className="p-5">
-              <CaptureDocument capturedBy={userEmail} />
+              {/* "המסמך כבר קיים" leads on, as on the manager's screen. The camera
+                  entry is REPLACED by the record, so Back from it returns home. */}
+              <CaptureDocument
+                capturedBy={userEmail}
+                employee
+                onOpenDelivery={id => replace({ capture: false, noteId: id })}
+                onOpenInvoice={id => {
+                  const inv = allInv.find(i => i.id === id)
+                  if (!inv?.supplierId) return
+                  replace({ capture: false, supplierId: inv.supplierId, supplierAt: navRef.current.idx,
+                    tab: 'invoices', openKey: null, orderView: undefined, invoiceId: id, noteId: null })
+                }}
+              />
             </div>
           </div>
         </div>
       )}
 
 
-      {arrival && (
+      {!arrival.pending && <ArrivalError message={arrival.error} onClose={arrival.clearError} />}
+      {arrival.pending && (
         <ArrivalChoice
-          supplierName={orders.find(o => o.id === arrival.orderId)?.supplierName ?? ''}
-          candidates={arrival.candidates}
-          onClose={() => setArrival(null)}
-          onPick={async id => { await arrive(arrival.orderId, arrival.partial, { adopt: id }) }}
-          onNew={async () => { await arrive(arrival.orderId, arrival.partial, { forceNew: true }) }}
+          supplierName={orders.find(o => o.id === arrival.pending!.orderId)?.supplierName ?? ''}
+          candidates={arrival.pending.candidates}
+          error={arrival.error}
+          onClose={arrival.dismiss}
+          onPick={arrival.pick}
+          onNew={arrival.fresh}
         />
       )}
     </div>

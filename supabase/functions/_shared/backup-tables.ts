@@ -57,6 +57,8 @@ export const BACKUP_TABLES: BackupTableSpec[] = [
   { table: "alerts",                 orderBy: ["id"],    label: "התראות",             sheet: "התראות" },
   { table: "app_settings",           orderBy: ["key"],   label: "הגדרות",             sheet: "הגדרות" },
   { table: "ingest_failures",        orderBy: ["gmail_message_id"], label: "כשלי קליטה", sheet: "כשלי קליטה" },
+  // Who deleted what — the only place a deleted invoice still exists.
+  { table: "deletion_log",           orderBy: ["id"],    label: "יומן מחיקות",         sheet: "יומן מחיקות" },
 
   // ── The two composite keys. delivery_note_invoices has NO `id` column; both
   // would have been read with a non-existent single key had the shape above not
@@ -69,6 +71,16 @@ export const BACKUP_TABLES: BackupTableSpec[] = [
   // otherwise have been absent from every backup.
   { table: "note_handled",           orderBy: ["source_key", "record_id"],
     label: "הערות שטופלו",        sheet: "הערות שטופלו" },
+
+  // ── Step ג (25.11.2026). Each is a person's decision or words that no other
+  // row can re-derive: a thread line, "שולם" with or without a payment, a pair
+  // she undid (without it the weekly job would re-make every one of them after a
+  // restore), and her "תואם" on a supplier.
+  { table: "record_notes",           orderBy: ["id"],    label: "שרשורי הערות",        sheet: "שרשורי הערות" },
+  { table: "invoice_payments",       orderBy: ["id"],    label: "שיוך תשלום-חשבונית",   sheet: "שיוך תשלומים" },
+  { table: "invoice_payment_rejects", orderBy: ["invoice_id", "payment_id"],
+    label: "שיוכי תשלום שבוטלו",   sheet: "שיוכים שבוטלו" },
+  { table: "statement_checks",       orderBy: ["id"],    label: "בדיקות כרטסת",        sheet: "בדיקות כרטסת" },
 ];
 
 export const BACKUP_EXCLUDED: { table: string; why: string }[] = [
@@ -86,6 +98,18 @@ export const BACKUP_EXCLUDED: { table: string; why: string }[] = [
     why: "A single-row mutex. Restoring a held lease would leave ingest " +
          "permanently convinced another run is in flight. State that only means " +
          "something to a process which is not running is worse than no state.",
+  },
+  {
+    table: "job_health",
+    why: "Each scheduled job's last success and failure streak — live operational " +
+         "state, rewritten every five minutes. A restored copy would describe runs " +
+         "that happened before the restore, which is worse than starting empty.",
+  },
+  {
+    table: "storage_backup_files",
+    why: "The backup's index of which Storage files it already copied to Drive. " +
+         "Restoring it would tell the next run that files are safe in Drive " +
+         "when the Drive they were copied to may be the very thing being restored.",
   },
   {
     table: "backup_runs",
@@ -112,15 +136,22 @@ export const RESTORE_ORDER: string[] = [
   "note_handled",         // references suppliers; record_id is deliberately not an FK
   "ledger_resets",
   "ledger_marks",         // supplier_id deliberately not an FK (merge_suppliers)
+  "record_notes",         // supplier_id / record_id deliberately not FKs
+  "statement_checks",     // supplier_id deliberately not an FK (merge_suppliers)
   "invoices",
   "payments",
-  "returns",
+  "invoice_payments",        // ← references invoices AND payments
+  "invoice_payment_rejects", // ← references invoices AND payments
+  "returns",              // credit_invoice_id references invoices
   "delivery_notes",
   "delivery_note_invoices", // ← references delivery_notes AND invoices
+  // orders.carried_by references orders: a rider is usually OLDER than the order
+  // carrying it, so insert every row with carried_by NULL, then set carried_by.
   "orders",
   "vendor_statements",
   "alerts",
   "ingest_failures",
+  "deletion_log",
 ];
 
 /**
@@ -136,9 +167,11 @@ export const BACKUP_GAPS: { what: string; why: string }[] = [
          "a manager.",
   },
   {
-    what: "Supabase Storage objects",
-    why: "The document files themselves (documents + branding buckets). Not row " +
-         "data, and the invoice originals are already in Drive from ingest.",
+    what: "Supabase Storage objects that are also in Drive",
+    why: "Copied only when Storage holds the ONLY copy: tablet photos with no " +
+         "Drive file, and the branding bucket. Those go to גיבויים/קבצים מהאחסון, " +
+         "incrementally. Documents ingest already filed to Drive are not copied " +
+         "twice.",
   },
   {
     what: "The Drive source documents",

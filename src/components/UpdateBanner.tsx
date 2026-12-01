@@ -36,7 +36,7 @@ export default function UpdateBanner() {
         gap: '12px',
         flexWrap: 'wrap',
         padding: '10px 16px',
-        background: 'linear-gradient(135deg, var(--brand-primary-dark), #E8645A)',
+        background: 'linear-gradient(135deg, var(--brand-primary-dark), var(--ds-action))',
         color: 'white',
         fontSize: '14px',
         direction: 'rtl',
@@ -53,9 +53,15 @@ export default function UpdateBanner() {
           // The app downloads and installs it itself. Only if that is unavailable
           // does it fall back to opening the link — which needs a browser these
           // tablets deliberately do not have.
-          const installing = await installUpdate(update.url)
-          if (!installing && !(await openExternal(update.url))) setCopied(true)
-          setBusy(false)
+          try {
+            const installing = await installUpdate(update.url)
+            if (!installing && !(await openExternal(update.url))) setCopied(true)
+          } catch (e) {
+            // The button comes back (finally) so she can try again.
+            console.warn('[UpdateBanner] update failed:', e)
+          } finally {
+            setBusy(false)
+          }
         }}
         disabled={busy}
         style={{

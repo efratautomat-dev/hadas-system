@@ -1,4 +1,5 @@
 import { LogOut } from 'lucide-react'
+import { brand } from '../brand.config'
 
 interface Props {
   userEmail: string
@@ -13,7 +14,7 @@ export default function WaitingScreen({ userEmail, onSignOut }: Props) {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: '#F4F5F7',
+        backgroundColor: 'var(--ds-tag-bg)',
         direction: 'rtl',
       }}
     >
@@ -30,36 +31,41 @@ export default function WaitingScreen({ userEmail, onSignOut }: Props) {
       >
         <div style={{ fontSize: '52px', marginBottom: '20px' }}>💜</div>
 
-        <h1 style={{ fontSize: '20px', fontWeight: 700, color: '#1F2937', marginBottom: '12px' }}>
+        <h1 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--ds-text)', marginBottom: '12px' }}>
           המסך שלך נמצא בפיתוח
         </h1>
 
-        <p style={{ color: '#6B7280', lineHeight: 1.7, marginBottom: '8px' }}>
+        <p style={{ color: 'var(--ds-text-2)', lineHeight: 1.7, marginBottom: '8px' }}>
           בקרוב כאן יופיעו הפעולות שלך 💜
         </p>
 
-        <p style={{ color: '#9CA3AF', fontSize: '14px', marginBottom: '28px' }}>
-          לשאלות פנו למנהלת:{' '}
-          <a
-            href="mailto:h8420785@gmail.com"
-            style={{ color: 'var(--brand-primary-dark)', textDecoration: 'none' }}
-          >
-            h8420785@gmail.com
-          </a>
+        {/* The manager's address comes from the build (VITE_BRAND_SUPPORT_EMAIL),
+            never from the code — the code is shared by every client. */}
+        <p style={{ color: 'var(--ds-muted)', fontSize: '14px', marginBottom: '28px' }}>
+          לשאלות פנו למנהלת
+          {brand.supportEmail && (<>
+            :{' '}
+            <a
+              href={`mailto:${brand.supportEmail}`}
+              style={{ color: 'var(--brand-primary-dark)', textDecoration: 'none' }}
+            >
+              {brand.supportEmail}
+            </a>
+          </>)}
         </p>
 
         <div
           style={{
-            background: '#F4F5F7',
+            background: 'var(--ds-tag-bg)',
             borderRadius: '12px',
             padding: '10px 16px',
             fontSize: '14px',
-            color: '#6B7280',
+            color: 'var(--ds-text-2)',
             marginBottom: '24px',
           }}
         >
           מחוברת בתור:{' '}
-          <span style={{ color: '#374151', fontWeight: 500 }}>{userEmail}</span>
+          <span style={{ color: 'var(--ds-text)', fontWeight: 500 }}>{userEmail}</span>
         </div>
 
         <button
@@ -68,8 +74,8 @@ export default function WaitingScreen({ userEmail, onSignOut }: Props) {
             display: 'inline-flex',
             alignItems: 'center',
             gap: '8px',
-            background: '#FFF0EF',
-            color: '#E8645A',
+            background: 'var(--ds-active-bg)',
+            color: 'var(--ds-action)',
             border: 'none',
             borderRadius: '12px',
             padding: '10px 20px',
@@ -77,8 +83,8 @@ export default function WaitingScreen({ userEmail, onSignOut }: Props) {
             fontWeight: 500,
             cursor: 'pointer',
           }}
-          onMouseEnter={e => ((e.currentTarget as HTMLButtonElement).style.background = '#FFE0DE')}
-          onMouseLeave={e => ((e.currentTarget as HTMLButtonElement).style.background = '#FFF0EF')}
+          onMouseEnter={e => ((e.currentTarget as HTMLButtonElement).style.background = 'var(--ds-tint-error-2)')}
+          onMouseLeave={e => ((e.currentTarget as HTMLButtonElement).style.background = 'var(--ds-cat-rose-bg)')}
         >
           <LogOut style={{ width: '16px', height: '16px' }} />
           התנתקות

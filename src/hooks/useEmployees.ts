@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { reportRead } from '../lib/readHealth'
 import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
 
@@ -25,7 +26,9 @@ export function useEmployees() {
 
       if (err) {
         setError(err.message)
+        reportRead('employees', err.message)
       } else {
+        reportRead('employees', null)
         setData((rows ?? []).map(r => ({
           id: String(r.id),
           name: r.name ?? '',
@@ -38,6 +41,7 @@ export function useEmployees() {
       }
     } catch {
       setError('שגיאה בטעינת עובדים')
+      reportRead('employees', 'שגיאה בטעינת עובדים')
     } finally {
       setLoading(false)
     }

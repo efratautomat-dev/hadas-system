@@ -18,7 +18,18 @@
 // ╚══════════════════════════════════════════════════════════════════════════╝
 
 // ── Config (mirrors the live Drive layout) ──────────────────────────────────
-export const DRIVE_ROOT_ID = "1ocbxq5-ReY7WutAm48pKHDiaB8rBe6SM";
+/**
+ * The client's root Drive folder — from the environment, never from the code
+ * (30.11.2026). The code is copied per client; a folder id written here sent
+ * every copy's documents into ONE client's Drive. Set `DRIVE_ROOT_FOLDER_ID` on
+ * each Supabase project (Edge Functions → Secrets). Missing = a loud error, not a
+ * silent write somewhere else.
+ */
+export function driveRootId(): string {
+  const id = (Deno.env.get("DRIVE_ROOT_FOLDER_ID") ?? "").trim();
+  if (!id) throw new Error("DRIVE_ROOT_FOLDER_ID is not set — no Drive folder to file into (set it in the project's Edge Function secrets)");
+  return id;
+}
 export const DRIVE_SUBFOLDERS = {
   invoice:      "חשבוניות",
   partialReturn:"החזר חלקי",
@@ -96,7 +107,7 @@ export async function driveFindFolder(
     `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id,name)`,
     { headers: { Authorization: `Bearer ${token}` } },
   );
-  if (!resp.ok) throw new Error(`drive.list folder failed: ${resp.status} ${await resp.text()}`);
+  if (!resp.ok) throw Object.assign(new Error(`drive.list folder failed: ${resp.status} ${await resp.text()}`), { status: resp.status });
   const data = await resp.json() as { files?: Array<{ id: string; name: string }> };
   return data.files?.[0]?.id ?? null;
 }
@@ -115,7 +126,7 @@ export async function driveCreateFolder(
       parents:  [parentId],
     }),
   });
-  if (!resp.ok) throw new Error(`drive.create folder failed: ${resp.status} ${await resp.text()}`);
+  if (!resp.ok) throw Object.assign(new Error(`drive.create folder failed: ${resp.status} ${await resp.text()}`), { status: resp.status });
   const data = await resp.json() as { id: string };
   return data.id;
 }
@@ -161,7 +172,7 @@ export async function driveMoveFile(token: string, fileId: string, newParentId: 
     `https://www.googleapis.com/drive/v3/files/${fileId}?${params.toString()}`,
     { method: "PATCH", headers: { Authorization: `Bearer ${token}` } },
   );
-  if (!resp.ok) throw new Error(`drive move failed: ${resp.status} ${await resp.text()}`);
+  if (!resp.ok) throw Object.assign(new Error(`drive move failed: ${resp.status} ${await resp.text()}`), { status: resp.status });
 }
 
 // ── Resolve (ensure) the actual Drive folders for an invoice ─────────────────
@@ -174,10 +185,28 @@ export async function resolveInvoiceFolder(
   partialReturn: boolean,
   now:           Date = new Date(),
 ): Promise<FolderTarget> {
-  const plan = planInvoiceFolder(invoiceDate, now, partialReturn);
+  let plan = planInvoiceFolder(invoiceDate, now, partialReturn);
 
-  const invoiceRoot = await driveEnsureFolder(token, DRIVE_ROOT_ID, DRIVE_SUBFOLDERS.invoice);
-  const yearFolder  = await driveEnsureFolder(token, invoiceRoot, plan.year);
+  const invoiceRoot = await driveEnsureFolder(token, driveRootId(), DRIVE_SUBFOLDERS.invoice);
+
+  // No folder is ever OPENED for a year that is over, or one that has not begun
+  // (owner, 29.11.2026). A year folder that already exists is used as before — a
+  // December invoice in early January still lands in December. One that does not
+  // exist means the date is the thing that is wrong, so the file goes to this
+  // month instead of founding an archive year on a misreading.
+  const thisYear = String(now.getUTCFullYear());
+  let yearFolder: string;
+  if (plan.year === thisYear) {
+    yearFolder = await driveEnsureFolder(token, invoiceRoot, plan.year);
+  } else {
+    const existing = await driveFindFolder(token, invoiceRoot, plan.year);
+    if (existing) {
+      yearFolder = existing;
+    } else {
+      plan = planInvoiceFolder(now.toISOString().slice(0, 10), now, partialReturn);
+      yearFolder = await driveEnsureFolder(token, invoiceRoot, plan.year);
+    }
+  }
   const monthFolder = await driveEnsureFolder(token, yearFolder,  plan.monthName);
 
   if (plan.overflow) {
@@ -195,7 +224,7 @@ export async function resolveInvoiceFolder(
 // ── File-level Drive I/O ────────────────────────────────────────────────────
 // Upload / trash / list / copy. These lived unexported inside the functions that
 // happened to need them first — upload in invoices-ingest, trash in hadas-api
-// (and again in drive-reconcile) — which was fine while there was one caller
+// (and once more in a since-removed one-off tool) — which was fine while there was one caller
 // each. The weekly backup needs all four, and a second hand-rolled multipart
 // encoder is the kind of duplicate this repo already keeps a guard script for.
 
@@ -243,7 +272,7 @@ export async function driveUploadFile(
       body,
     },
   );
-  if (!resp.ok) throw new Error(`drive upload failed: ${resp.status} ${await resp.text()}`);
+  if (!resp.ok) throw Object.assign(new Error(`drive upload failed: ${resp.status} ${await resp.text()}`), { status: resp.status });
   return resp.json() as Promise<UploadedFile>;
 }
 
@@ -261,7 +290,7 @@ export async function driveTrashFile(token: string, fileId: string): Promise<voi
     body:    JSON.stringify({ trashed: true }),
   });
   if (!resp.ok && resp.status !== 404)
-    throw new Error(`drive trash failed: ${resp.status} ${await resp.text()}`);
+    throw Object.assign(new Error(`drive trash failed: ${resp.status} ${await resp.text()}`), { status: resp.status });
 }
 
 export interface DriveChild { id: string; name: string; mimeType: string }
@@ -297,7 +326,7 @@ export async function driveListChildren(token: string, parentId: string): Promis
       `https://www.googleapis.com/drive/v3/files?${params.toString()}`,
       { headers: { Authorization: `Bearer ${token}` } },
     );
-    if (!resp.ok) throw new Error(`drive list children failed: ${resp.status} ${await resp.text()}`);
+    if (!resp.ok) throw Object.assign(new Error(`drive list children failed: ${resp.status} ${await resp.text()}`), { status: resp.status });
     const data = await resp.json() as {
       nextPageToken?: string;
       files?: DriveChild[];
@@ -331,6 +360,6 @@ export async function driveCopyFile(
       body:    JSON.stringify(body),
     },
   );
-  if (!resp.ok) throw new Error(`drive copy failed: ${resp.status} ${await resp.text()}`);
+  if (!resp.ok) throw Object.assign(new Error(`drive copy failed: ${resp.status} ${await resp.text()}`), { status: resp.status });
   return resp.json() as Promise<UploadedFile>;
 }

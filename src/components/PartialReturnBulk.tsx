@@ -65,9 +65,9 @@ export default function PartialReturnBulk({
         style={{ background: 'white', borderRadius: '20px', width: '100%', maxWidth: '560px', maxHeight: '90vh', overflowY: 'auto', padding: '20px 22px', display: 'flex', flexDirection: 'column', gap: '14px' }}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-          <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: '#1F2937' }}>החזר חלקי — {supplierName}</h2>
+          <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: 'var(--ds-text)' }}>החזר חלקי — {supplierName}</h2>
           {!busy && (
-            <button onClick={onClose} aria-label="סגירה" style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9CA3AF', padding: '4px' }}>
+            <button onClick={onClose} aria-label="סגירה" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ds-muted)', padding: '4px' }}>
               <X className="w-5 h-5" />
             </button>
           )}
@@ -75,11 +75,11 @@ export default function PartialReturnBulk({
 
         {done ? (
           <>
-            <p style={{ margin: 0, fontSize: '14px', lineHeight: 1.7, color: '#065F46', background: '#ECFDF5', border: '1px solid #A7F3D0', borderRadius: '12px', padding: '12px 14px' }}>
+            <p style={{ margin: 0, fontSize: '14px', lineHeight: 1.7, color: 'var(--ds-st-done)', background: 'var(--ds-tint-done)', border: '1px solid var(--ds-tint-done-line)', borderRadius: '12px', padding: '12px 14px' }}>
               {done.ok} חשבוניות סומנו "החזר חלקי", והקבצים שלהן הועברו בדרייב לתיקיית "החזר חלקי" של החודש.
             </p>
             {done.failed.length > 0 && (
-              <p style={{ margin: 0, fontSize: '13.5px', lineHeight: 1.7, color: '#991B1B', background: '#FEF2F2', border: '1px solid #FECACA', borderRadius: '12px', padding: '12px 14px' }}>
+              <p style={{ margin: 0, fontSize: '13.5px', lineHeight: 1.7, color: 'var(--ds-st-error)', background: 'var(--ds-tint-error)', border: '1px solid var(--ds-tint-error-line)', borderRadius: '12px', padding: '12px 14px' }}>
                 לא עודכנו: {done.failed.join(', ')} — אפשר לסמן אותן אחת-אחת בעריכת החשבונית.
               </p>
             )}
@@ -89,19 +89,19 @@ export default function PartialReturnBulk({
           </>
         ) : (
           <>
-            <p style={{ margin: 0, fontSize: '14px', lineHeight: 1.7, color: '#374151' }}>
+            <p style={{ margin: 0, fontSize: '14px', lineHeight: 1.7, color: 'var(--ds-text)' }}>
               מעכשיו כל חשבונית <strong>חדשה</strong> של הספק תתויק ב"החזר חלקי". <strong>אילו חשבוניות קיימות להעביר גם?</strong>
             </p>
             {loading && candidates.length === 0 ? (
-              <p style={{ margin: 0, fontSize: '13px', color: '#6B7280' }}>טוען חשבוניות…</p>
+              <p style={{ margin: 0, fontSize: '13px', color: 'var(--ds-text-2)' }}>טוען חשבוניות…</p>
             ) : candidates.length === 0 ? (
-              <p style={{ margin: 0, fontSize: '13px', color: '#6B7280' }}>אין לספק חשבוניות קיימות שעוד לא סומנו.</p>
+              <p style={{ margin: 0, fontSize: '13px', color: 'var(--ds-text-2)' }}>אין לספק חשבוניות קיימות שעוד לא סומנו.</p>
             ) : (
-              <div style={{ border: '1px solid #E2E4E9', borderRadius: '12px', overflow: 'hidden' }}>
+              <div style={{ border: '1px solid var(--ds-border)', borderRadius: '12px', overflow: 'hidden' }}>
                 {candidates.map(inv => (
                   <label
                     key={inv.id}
-                    style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 12px', borderBottom: '1px solid #EEF0F3', fontSize: '14px', minHeight: '44px', cursor: busy ? 'default' : 'pointer' }}
+                    style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 12px', borderBottom: '1px solid var(--ds-row-line)', fontSize: '14px', minHeight: '44px', cursor: busy ? 'default' : 'pointer' }}
                   >
                     <input
                       type="checkbox"
@@ -112,20 +112,20 @@ export default function PartialReturnBulk({
                     />
                     <span>
                       <strong>{inv.invoiceNumber || 'ללא מספר'}</strong>
-                      <span style={{ color: '#6B7280' }}> · {inv.date || '—'} · {formatILS(inv.amount)}</span>
+                      <span style={{ color: 'var(--ds-text-2)' }}> · {inv.date || '—'} · {formatILS(inv.amount)}</span>
                     </span>
                   </label>
                 ))}
               </div>
             )}
             <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-              <button onClick={onClose} disabled={busy} style={{ ...btn, background: 'white', color: '#374151', border: '1px solid #D1D5DB' }}>
+              <button onClick={onClose} disabled={busy} style={{ ...btn, background: 'white', color: 'var(--ds-text)', border: '1px solid var(--ds-border)' }}>
                 רק חשבוניות חדשות
               </button>
               <button
                 onClick={apply}
                 disabled={busy || chosen.length === 0}
-                style={{ ...btn, border: 'none', color: 'white', background: busy || chosen.length === 0 ? '#D1D5DB' : 'var(--brand-primary)', cursor: busy || chosen.length === 0 ? 'not-allowed' : 'pointer' }}
+                style={{ ...btn, border: 'none', color: 'white', background: busy || chosen.length === 0 ? 'var(--ds-border)' : 'var(--brand-primary)', cursor: busy || chosen.length === 0 ? 'not-allowed' : 'pointer' }}
               >
                 {busy ? 'מעביר…' : `סמן והעבר ${chosen.length} חשבוניות`}
               </button>

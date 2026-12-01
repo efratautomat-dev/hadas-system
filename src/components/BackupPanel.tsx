@@ -27,7 +27,7 @@ import { STATUS } from '../theme/status'
 // The shop runs this on an Android tablet where a new tab does not exist and a
 // plain target="_blank" does nothing at all, silently. See docs/09-ANDROID-APP.md §5.
 
-const HAIRLINE = '#E2E4E9'
+const HAIRLINE = 'var(--ds-border)'
 
 function fmtDateTime(iso: string): string {
   const d = new Date(iso)
@@ -47,7 +47,7 @@ function Fact({ children }: { children: React.ReactNode }) {
   return (
     <span
       className="text-xs font-bold rounded-full px-2.5 py-0.5"
-      style={{ background: 'white', border: `1px solid ${HAIRLINE}`, color: '#4B5563', fontVariantNumeric: 'tabular-nums' }}
+      style={{ background: 'white', border: `1px solid ${HAIRLINE}`, color: 'var(--ds-text-2)', fontVariantNumeric: 'tabular-nums' }}
     >
       {children}
     </span>
@@ -57,11 +57,11 @@ function Fact({ children }: { children: React.ReactNode }) {
 type Tone = 'ok' | 'bad' | 'warn' | 'run' | 'none'
 
 const TONE: Record<Tone, { bg: string; border: string; chip: string; chipFg: string; title: string; body: string }> = {
-  ok:   { bg: '#F4FCF6', border: '#CBEBD4', chip: STATUS.green.bg,  chipFg: STATUS.green.fg,  title: STATUS.green.fg,  body: '#4B7A5A' },
-  bad:  { bg: '#FFF6F6', border: '#F6CDCD', chip: STATUS.red.bg,    chipFg: STATUS.red.fg,    title: STATUS.red.fg,    body: '#9B5555' },
-  warn: { bg: '#FFFDF2', border: '#EFE3B4', chip: STATUS.yellow.bg, chipFg: STATUS.yellow.fg, title: STATUS.yellow.fg, body: '#8A7530' },
-  run:  { bg: '#F5F9FF', border: '#C9DCF6', chip: STATUS.blue.bg,   chipFg: STATUS.blue.fg,   title: STATUS.blue.fg,   body: '#4A6590' },
-  none: { bg: '#FAFAFB', border: HAIRLINE,  chip: STATUS.gray.bg,   chipFg: STATUS.gray.fg,   title: '#4B5563',        body: '#6B7280' },
+  ok:   { bg: 'var(--ds-cat-teal-bg)', border: 'var(--ds-tint-done-2)', chip: STATUS.green.bg,  chipFg: STATUS.green.fg,  title: STATUS.green.fg,  body: 'var(--ds-st-done)' },
+  bad:  { bg: 'var(--ds-tint-error)', border: 'var(--ds-cat-rose-line)', chip: STATUS.red.bg,    chipFg: STATUS.red.fg,    title: STATUS.red.fg,    body: 'var(--ds-st-error)' },
+  warn: { bg: 'var(--ds-tint-wait)', border: 'var(--ds-tint-wait-2)', chip: STATUS.yellow.bg, chipFg: STATUS.yellow.fg, title: STATUS.yellow.fg, body: 'var(--ds-st-wait)' },
+  run:  { bg: 'var(--ds-tint-open)', border: 'var(--ds-tint-open-line)', chip: STATUS.blue.bg,   chipFg: STATUS.blue.fg,   title: STATUS.blue.fg,   body: 'var(--ds-st-open)' },
+  none: { bg: 'var(--ds-th-bg)', border: HAIRLINE,  chip: STATUS.gray.bg,   chipFg: STATUS.gray.fg,   title: 'var(--ds-text-2)',        body: 'var(--ds-th-text)' },
 }
 
 function StatusCard({
@@ -110,7 +110,7 @@ function DriveLink({ url, label }: { url: string; label: string }) {
 
 function HistoryRow({ run }: { run: BackupRun }) {
   const pill = run.status === 'ok'
-    ? (run.quarter_anchor ? { bg: '#EDE9FE', fg: '#5B21B6', text: `עוגן · ${run.quarter_anchor}` }
+    ? (run.quarter_anchor ? { bg: 'var(--ds-cat-indigo-bg)', fg: 'var(--ds-cat-violet)', text: `עוגן · ${run.quarter_anchor}` }
                           : { bg: STATUS.green.bg, fg: STATUS.green.fg, text: 'הצליח' })
     : run.status === 'failed'
       ? { bg: STATUS.red.bg,  fg: STATUS.red.fg,  text: 'נכשל' }
@@ -119,17 +119,17 @@ function HistoryRow({ run }: { run: BackupRun }) {
   return (
     <div
       className="grid gap-3 items-center py-2.5 text-[13px]"
-      style={{ gridTemplateColumns: '1fr auto auto', borderBottom: '1px solid #F2F3F5' }}
+      style={{ gridTemplateColumns: '1fr auto auto', borderBottom: '1px solid var(--ds-tag-bg)' }}
     >
-      <span style={{ color: '#4B5563', fontVariantNumeric: 'tabular-nums', minWidth: 0 }}>
+      <span style={{ color: 'var(--ds-text-2)', fontVariantNumeric: 'tabular-nums', minWidth: 0 }}>
         {new Date(run.started_at).toLocaleDateString('he-IL')}
-        <small className="block text-[11.5px]" style={{ color: '#9CA3AF' }}>
+        <small className="block text-[11.5px]" style={{ color: 'var(--ds-muted)' }}>
           {new Date(run.started_at).toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}
           {' · '}
           {run.triggered_by === 'cron' ? 'אוטומטי' : 'ידני'}
         </small>
       </span>
-      <span style={{ color: '#6B7280', fontVariantNumeric: 'tabular-nums' }}>
+      <span style={{ color: 'var(--ds-text-2)', fontVariantNumeric: 'tabular-nums' }}>
         {run.total_rows !== null ? `${run.total_rows.toLocaleString('he-IL')} שורות` : '—'}
       </span>
       <span className="text-[11.5px] font-bold rounded-full px-2.5 py-0.5" style={{ background: pill.bg, color: pill.fg }}>
@@ -188,9 +188,11 @@ export default function BackupPanel() {
   return (
     <div className="space-y-5">
       <SectionCard title="גיבוי אוטומטי לדרייב">
-        <p className="text-sm mb-4.5 leading-relaxed" style={{ color: '#6B7280', maxWidth: '66ch', marginBottom: 18 }}>
-          בכל לילה שבין ראשון לשני, בסביבות 04:00, המערכת שולפת את <b style={{ color: '#374151' }}>כל</b> נתוני המערכת
+        <p className="text-sm mb-4.5 leading-relaxed" style={{ color: 'var(--ds-text-2)', maxWidth: '66ch', marginBottom: 18 }}>
+          בכל לילה, בסביבות 03:00–04:00, המערכת שולפת את <b style={{ color: 'var(--ds-text)' }}>כל</b> נתוני המערכת
           ושומרת אותם בדרייב, בתיקייה של אותו חודש. כל גיבוי הוא צילום מלא ועומד בפני עצמו.
+          קבצים שנמצאים רק באחסון (צילומים מהטאבלט, הלוגו) מועתקים לתיקייה ״קבצים מהאחסון״.
+          נשמרים 30 הגיבויים האחרונים ועוד הגיבוי הראשון של כל חודש; השאר עוברים אוטומטית לסל של דרייב.
         </p>
 
         {/* An unreadable history is reported as such. Saying "never backed up"
@@ -220,7 +222,7 @@ export default function BackupPanel() {
           <StatusCard
             tone="none" Icon={DatabaseBackup} title="עדיין לא בוצע גיבוי" actions={canRun ? runButton : undefined}
           >
-            התזמון השבועי יתחיל בלילה שבין ראשון לשני הקרוב. אפשר גם להריץ אחד עכשיו.
+            התזמון היומי יתחיל בלילה הקרוב. אפשר גם להריץ אחד עכשיו.
           </StatusCard>
         )}
 
@@ -273,7 +275,7 @@ export default function BackupPanel() {
               {isStale && (
                 <>
                   <br />
-                  <b>הריצה הצליחה, אבל מאז לא רץ גיבוי — ייתכן שהתזמון השבועי הפסיק לפעול.</b>
+                  <b>הריצה הצליחה, אבל מאז לא רץ גיבוי — ייתכן שהתזמון היומי הפסיק לפעול.</b>
                 </>
               )}
               <div className="flex flex-wrap gap-2 mt-2.5">
@@ -305,7 +307,7 @@ export default function BackupPanel() {
         {latest?.status === 'ok' && !!latest.summary?.warnings?.length && (
           <div
             className="mt-2.5 rounded-2xl text-[13px]"
-            style={{ background: '#FFFDF2', border: '1px solid #EFE3B4', padding: '14px 18px', color: '#8A7530' }}
+            style={{ background: 'var(--ds-tint-wait)', border: '1px solid var(--ds-tint-wait-2)', padding: '14px 18px', color: 'var(--ds-st-wait)' }}
           >
             {latest.summary.warnings.map((w, i) => <div key={i}>• {w}</div>)}
           </div>
@@ -316,8 +318,8 @@ export default function BackupPanel() {
         )}
 
         {runs.length > 0 && (
-          <div className="mt-5 pt-4" style={{ borderTop: '1px solid #ECECEF' }}>
-            <h5 className="text-xs font-extrabold mb-2.5" style={{ color: '#9CA3AF', letterSpacing: '.04em' }}>
+          <div className="mt-5 pt-4" style={{ borderTop: '1px solid var(--ds-border)' }}>
+            <h5 className="text-xs font-extrabold mb-2.5" style={{ color: 'var(--ds-muted)', letterSpacing: '.04em' }}>
               הריצות האחרונות
             </h5>
             {/* The page must never scroll sideways — wide content scrolls inside
@@ -332,25 +334,25 @@ export default function BackupPanel() {
           </div>
         )}
 
-        <p className="mt-4 pt-3.5 text-xs leading-relaxed" style={{ borderTop: '1px solid #F2F3F5', color: '#9CA3AF' }}>
-          <b style={{ color: '#6B7280' }}>מה נשמר:</b> ספקים, חשבוניות, תשלומים, חזרות,
+        <p className="mt-4 pt-3.5 text-xs leading-relaxed" style={{ borderTop: '1px solid var(--ds-tag-bg)', color: 'var(--ds-muted)' }}>
+          <b style={{ color: 'var(--ds-text-2)' }}>מה נשמר:</b> ספקים, חשבוניות, תשלומים, חזרות,
           תעודות משלוח, הזמנות, כרטסות, הערות, התראות והגדרות.
           <br />
           {/* Anyone reading "full backup" assumes everything is in there. This
               line is the difference between an assumption and a known limit. */}
-          <b style={{ color: '#6B7280' }}>מה לא:</b> קבצי המסמכים עצמם, ששמורים בדרייב
+          <b style={{ color: 'var(--ds-text-2)' }}>מה לא:</b> קבצי המסמכים עצמם, ששמורים בדרייב
           מרגע הקליטה, ולוגי המערכת.
         </p>
       </SectionCard>
 
       <SectionCard title="ניקוי סוף שנה">
-        <p className="text-sm leading-relaxed" style={{ color: '#6B7280', maxWidth: '66ch', marginBottom: 16 }}>
+        <p className="text-sm leading-relaxed" style={{ color: 'var(--ds-text-2)', maxWidth: '66ch', marginBottom: 16 }}>
           מחיקת תיקיות החודשים של שנה שהסתיימה.{' '}
-          <b style={{ color: '#374151' }}>ארבע תיקיות הרבעונים נשמרות</b> — נשארת תמונה אחת לכל רבעון.
+          <b style={{ color: 'var(--ds-text)' }}>ארבע תיקיות הרבעונים נשמרות</b> — נשארת תמונה אחת לכל רבעון.
         </p>
 
         {prunableYears.length === 0 && (
-          <p className="text-[13px]" style={{ color: '#9CA3AF' }}>
+          <p className="text-[13px]" style={{ color: 'var(--ds-muted)' }}>
             אין עדיין שנה שהסתיימה עם גיבויים לנקות.
           </p>
         )}
@@ -372,9 +374,9 @@ export default function BackupPanel() {
         {confirmYear !== null && (
           <div
             className="rounded-2xl"
-            style={{ background: '#FFF6F6', border: '1px solid #F6CDCD', padding: '16px 18px' }}
+            style={{ background: 'var(--ds-tint-error)', border: '1px solid var(--ds-cat-rose-line)', padding: '16px 18px' }}
           >
-            <p className="text-[13.5px] leading-relaxed mb-3" style={{ color: '#9B5555' }}>
+            <p className="text-[13.5px] leading-relaxed mb-3" style={{ color: 'var(--ds-st-error)' }}>
               <b style={{ color: STATUS.red.fg }}>למחוק את תיקיות החודשים של {confirmYear}?</b>
               <br />
               תיקיות הרבעונים של {confirmYear} נשמרות.
@@ -395,11 +397,11 @@ export default function BackupPanel() {
         )}
 
         {!canRun && prunableYears.length > 0 && (
-          <p className="text-xs mt-2" style={{ color: '#9CA3AF' }}>לא זמין בהדגמה.</p>
+          <p className="text-xs mt-2" style={{ color: 'var(--ds-muted)' }}>לא זמין בהדגמה.</p>
         )}
 
         {cleanups.length > 0 && (
-          <p className="text-xs mt-4 pt-3" style={{ borderTop: '1px solid #F2F3F5', color: '#9CA3AF' }}>
+          <p className="text-xs mt-4 pt-3" style={{ borderTop: '1px solid var(--ds-tag-bg)', color: 'var(--ds-muted)' }}>
             ניקוי אחרון: {fmtDateTime(cleanups[0].started_at)}
             {cleanups[0].status !== 'ok' && ' — נכשל'}
           </p>

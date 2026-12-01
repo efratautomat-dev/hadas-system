@@ -34,6 +34,8 @@ export interface Invoice {
   uploadDate: string
   status: string
   isDuplicate: boolean
+  /** Owner said "both are fine" in the duplicates dialog (invoices.duplicate_ok). Write-only from the UI. */
+  duplicateOk?: boolean
   hasError: boolean
   /**
    * Over the approval threshold and not yet approved or rejected by the owner
@@ -52,7 +54,6 @@ export interface Invoice {
   notes?: string
   n8nErrorLink: string
   decodeQuality: string
-  sentToAccountant: boolean
   date: string
   invoiceNumber: string
   duplicateFlag: 'כפילות אפשרית' | null
@@ -66,6 +67,12 @@ export interface Invoice {
   // of the amounts by `lib/creditNote.ts` — never set it on its own. Optional:
   // mock rows and legacy rows omit it.
   invoice_type?: string | null
+  // A credit note by its SIGN, computed in `invoices_v` for every role. The
+  // employee's amount is masked to NULL, so without this she cannot tell a credit
+  // from a charge, and the same document would sit on a different tab for her
+  // than for the owner. A sign is not a figure. Absent in the demo (no views) —
+  // there the amount itself is visible and serves the same test.
+  is_credit?: boolean | null
 }
 
 export const mockInvoices: Invoice[] = [
@@ -78,7 +85,7 @@ export const mockInvoices: Invoice[] = [
     senderName: 'רחל לוי', senderEmail: 'rachel@tavorim.co.il',
     driveFileLink: '', monthFolderLink: '', originalEmailLink: '',
     emailReceivedAt: '2026-05-01T09:00', emailId: 'MSG-001', uploadDate: '2026-05-01',
-    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'גבוהה', sentToAccountant: false,
+    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'גבוהה',
     invoiceNumber: 'TAB-5501', duplicateFlag: 'כפילות אפשרית', duplicateNote: '',
   },
   {
@@ -90,7 +97,7 @@ export const mockInvoices: Invoice[] = [
     senderName: 'אסתר מזרחי', senderEmail: 'esther@makorot.co.il',
     driveFileLink: '', monthFolderLink: '', originalEmailLink: '',
     emailReceivedAt: '2026-04-28T11:30', emailId: 'MSG-002', uploadDate: '2026-04-28',
-    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'גבוהה', sentToAccountant: true,
+    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'גבוהה',
     invoiceNumber: 'MAK-6601', duplicateFlag: null, duplicateNote: '',
   },
   {
@@ -102,7 +109,7 @@ export const mockInvoices: Invoice[] = [
     senderName: 'משה כהן', senderEmail: 'moshe@tnuva.co.il',
     driveFileLink: '', monthFolderLink: '', originalEmailLink: '',
     emailReceivedAt: '2026-04-25T08:15', emailId: 'MSG-003', uploadDate: '2026-04-25',
-    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'בינונית', sentToAccountant: false,
+    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'בינונית',
     invoiceNumber: 'TNV-10082', duplicateFlag: 'כפילות אפשרית', duplicateNote: '',
   },
   {
@@ -114,7 +121,7 @@ export const mockInvoices: Invoice[] = [
     senderName: 'יוסף אברהם', senderEmail: 'yosef@osem.co.il',
     driveFileLink: '', monthFolderLink: '', originalEmailLink: '',
     emailReceivedAt: '2026-04-20T14:00', emailId: 'MSG-004', uploadDate: '2026-04-20',
-    isDuplicate: false, hasError: true, n8nErrorLink: '', decodeQuality: 'נמוכה', sentToAccountant: false,
+    isDuplicate: false, hasError: true, n8nErrorLink: '', decodeQuality: 'נמוכה',
     invoiceNumber: 'OSM-7701', duplicateFlag: null, duplicateNote: '',
   },
   {
@@ -126,7 +133,7 @@ export const mockInvoices: Invoice[] = [
     senderName: 'שרה גרין', senderEmail: 'sarah@elite.co.il',
     driveFileLink: '', monthFolderLink: '', originalEmailLink: '',
     emailReceivedAt: '2026-04-18T10:45', emailId: 'MSG-005', uploadDate: '2026-04-18',
-    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'גבוהה', sentToAccountant: true,
+    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'גבוהה',
     invoiceNumber: 'ELT-3301', duplicateFlag: null, duplicateNote: '',
   },
   {
@@ -138,7 +145,7 @@ export const mockInvoices: Invoice[] = [
     senderName: 'דוד רוזן', senderEmail: 'david@nestle.co.il',
     driveFileLink: '', monthFolderLink: '', originalEmailLink: '',
     emailReceivedAt: '2026-04-15T09:30', emailId: 'MSG-006', uploadDate: '2026-04-15',
-    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'גבוהה', sentToAccountant: true,
+    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'גבוהה',
     invoiceNumber: 'NST-9901', duplicateFlag: null, duplicateNote: '',
   },
   {
@@ -150,7 +157,7 @@ export const mockInvoices: Invoice[] = [
     senderName: 'נתן שפירא', senderEmail: 'natan@strauss.co.il',
     driveFileLink: '', monthFolderLink: '', originalEmailLink: '',
     emailReceivedAt: '2026-04-10T13:00', emailId: 'MSG-007', uploadDate: '2026-04-10',
-    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'בינונית', sentToAccountant: false,
+    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'בינונית',
     invoiceNumber: 'STR-7801', duplicateFlag: null, duplicateNote: '',
   },
   {
@@ -162,7 +169,7 @@ export const mockInvoices: Invoice[] = [
     senderName: 'משה כהן', senderEmail: 'moshe@tnuva.co.il',
     driveFileLink: '', monthFolderLink: '', originalEmailLink: '',
     emailReceivedAt: '2026-04-05T11:00', emailId: 'MSG-008', uploadDate: '2026-04-05',
-    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'גבוהה', sentToAccountant: true,
+    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'גבוהה',
     invoiceNumber: 'TNV-10082', duplicateFlag: 'כפילות אפשרית', duplicateNote: '',
   },
   {
@@ -174,7 +181,7 @@ export const mockInvoices: Invoice[] = [
     senderName: 'יוסף אברהם', senderEmail: 'yosef@osem.co.il',
     driveFileLink: '', monthFolderLink: '', originalEmailLink: '',
     emailReceivedAt: '2026-04-01T09:00', emailId: 'MSG-009', uploadDate: '2026-04-01',
-    isDuplicate: true, hasError: false, n8nErrorLink: '', decodeQuality: 'נמוכה', sentToAccountant: false,
+    isDuplicate: true, hasError: false, n8nErrorLink: '', decodeQuality: 'נמוכה',
     invoiceNumber: 'OSM-7702', duplicateFlag: null, duplicateNote: '',
   },
   {
@@ -186,7 +193,7 @@ export const mockInvoices: Invoice[] = [
     senderName: 'רחל לוי', senderEmail: 'rachel@tavorim.co.il',
     driveFileLink: '', monthFolderLink: '', originalEmailLink: '',
     emailReceivedAt: '2026-03-28T10:00', emailId: 'MSG-010', uploadDate: '2026-03-28',
-    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'גבוהה', sentToAccountant: true,
+    isDuplicate: false, hasError: false, n8nErrorLink: '', decodeQuality: 'גבוהה',
     invoiceNumber: 'TAB-5501', duplicateFlag: 'כפילות אפשרית', duplicateNote: '',
   },
 ]
@@ -295,7 +302,9 @@ export interface DeliveryNote {
   date: string        // DD/MM/YYYY
   isoDate: string     // YYYY-MM-DD
   amount: number
-  status: 'pending' | 'archived'
+  /** The legacy `status` column. NOT read for display (owner, 28.11) — the
+   *  stage and the link table say where a note stands. Kept only for old mocks. */
+  status?: 'pending' | 'archived'
   linkedInvoiceId?: string
   /**
    * A remark about THIS delivery — what was short, what was damaged, what the
@@ -369,7 +378,7 @@ export interface DeliveryNote {
    * lines in a grid, but one of them is a model's reading of a photograph and is
    * worth nothing without the photograph. See `src/lib/intakeSource.ts`.
    */
-  intakeSource?: 'email' | 'manual' | 'photo' | 'sheet' | 'order' | 'invoice'
+  intakeSource?: 'email' | 'manual' | 'photo' | 'sheet' | 'order' | 'invoice' | 'api'
   /**
    * Another delivery a PERSON confirmed is a different shipment, despite looking
    * like a duplicate. Set only by answering "keep both" — never inferred.
@@ -378,7 +387,8 @@ export interface DeliveryNote {
 }
 
 /** The four pipeline states. Mirrors delivery_notes_stage_check in the DB. */
-export type PipelineStage = 'awaiting_goods' | 'awaiting_invoice' | 'awaiting_approval' | 'in_ledger'
+// No `awaiting_approval` (owner, 28.11): a linked note is final.
+export type PipelineStage = 'awaiting_goods' | 'awaiting_invoice' | 'in_ledger'
 
 /**
  * An invoice the system SUGGESTS for a delivery note. Returned ranked by
@@ -452,15 +462,6 @@ export const mockAlerts: Alert[] = [
     relatedId: 'INV-2026-001',
   },
   {
-    id: 'ALT-002',
-    type: 'statement_mismatch',
-    date: '12/05/2026',
-    description: 'הפרש של ₪3,200 בין כרטסת ספק למסמכי ספק — יש לבדוק ולפתור לפני סגירת החודש',
-    status: 'new',
-    supplier: 'אסם השקעות',
-    relatedId: 'REC-044',
-  },
-  {
     id: 'ALT-003',
     type: 'delivery_note',
     date: '12/05/2026',
@@ -479,15 +480,6 @@ export const mockAlerts: Alert[] = [
     relatedId: 'INV-2026-007',
   },
   {
-    id: 'ALT-005',
-    type: 'statement_mismatch',
-    date: '10/05/2026',
-    description: 'הפרש של ₪850 בין כרטסת ספק לנתוני המערכת — טרם טופל',
-    status: 'read',
-    supplier: 'שטראוס גרופ',
-    relatedId: 'REC-041',
-  },
-  {
     id: 'ALT-006',
     type: 'delivery_note',
     date: '09/05/2026',
@@ -504,14 +496,5 @@ export const mockAlerts: Alert[] = [
     status: 'resolved',
     supplier: 'מקורות מים',
     relatedId: 'INV-2026-002',
-  },
-  {
-    id: 'ALT-008',
-    type: 'statement_mismatch',
-    date: '05/05/2026',
-    description: 'אי-התאמה בכרטסת ספק נסטלה ישראל טופלה — עודכנה רשומת התשלום ואושרה',
-    status: 'resolved',
-    supplier: 'נסטלה ישראל',
-    relatedId: 'REC-038',
   },
 ]

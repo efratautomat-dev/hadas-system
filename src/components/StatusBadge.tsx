@@ -11,10 +11,10 @@ import { CUSTOMER_STATUS_LABEL } from '../lib/customerStatus'
 // FALLBACK (mandatory): any status NOT in the map renders GRAY with its RAW value
 // as the label and never crashes — protects un-migrated rows and future statuses.
 
-type StatusStyle = { label: string; bg: string; color: string }
+type StatusStyle = { label: string; bg: string; color: string; dot: string }
 
-const GRAY = { bg: STATUS.gray.bg, color: STATUS.gray.fg }
-const badge = (label: string, sw: Swatch): StatusStyle => ({ label, bg: sw.bg, color: sw.fg })
+const GRAY = { bg: STATUS.gray.bg, color: STATUS.gray.fg, dot: STATUS.gray.dot }
+const badge = (label: string, sw: Swatch): StatusStyle => ({ label, bg: sw.bg, color: sw.fg, dot: sw.dot })
 
 const STATUS_MAP: Record<string, StatusStyle> = {
   new:         badge('חדש', SEMANTIC.new),
@@ -24,44 +24,13 @@ const STATUS_MAP: Record<string, StatusStyle> = {
   mismatch:    badge('אי-התאמה', SEMANTIC.mismatch),
   matched:     badge('תואם', SEMANTIC.matched),
   closed:      badge('נסגר', SEMANTIC.closed),
-
-  // ── The goods pipeline (spec ch. 6–7) ─────────────────────────────────────
-  // Registered HERE rather than given a badge of their own. The generic four
-  // above would have worked mechanically — a delivery waiting for its invoice is
-  // "new" — but they throw away the only words that say WHAT it is waiting for,
-  // and those words were already settled in the spec. So: the spec's vocabulary,
-  // this component's fixed functional colours, one badge in the app.
-  //
-  // The colour still carries the same meaning it does everywhere else: blue =
-  // waiting its turn, orange = a person has to act, green = done, red = something
-  // is wrong. A reader who has never seen these screens still reads the row.
-  awaiting_invoice:  badge('ממתין לחשבונית',   SEMANTIC.new),
-  awaiting_approval: badge('ממתין לאישור',      SEMANTIC.in_progress),
-  in_ledger:         badge('בכרטסת',            SEMANTIC.done),
-  // Red, not orange: an invoice with no goods behind it is not a queue position,
-  // it is a discrepancy — the same reading `mismatch` has on a statement.
-  awaiting_goods:    badge('חשבונית ללא סחורה', SEMANTIC.mismatch),
-
-  // ── An invoice's three states, in the invoice's own words ─────────────────
-  // These used to be mapped onto the generic trio above, so a row read `חדש` /
-  // `בטיפול` / `טופל` while the filter tabs and the counters over the very same
-  // table read `ממתין` / `בבדיקה` / `הועבר לרו״ח`. One screen, two vocabularies
-  // for one state, and nothing on it explaining that they were the same thing —
-  // the owner asked what `חדש` and `בטיפול` meant, which is the question a
-  // second vocabulary always produces.
-  //
-  // Same reasoning as the pipeline stages right above: the words say WHAT the
-  // invoice is waiting for, and `בטיפול` throws that away. The colours are
-  // unchanged, so the badge still reads the same at a glance.
-  invoice_waiting:     badge('ממתין',        SEMANTIC.check),
-  invoice_review:      badge('בבדיקה',       SEMANTIC.in_progress),
-  invoice_transferred: badge('הועבר לרו״ח',  SEMANTIC.done),
+  // An alert that was opened but not yet handled (Alerts.tsx).
+  alert_read:  badge('נקראה', SEMANTIC.neutral),
 
   // Orders (§7.3). Stored as English keys like every other column added in this
   // chapter; the Hebrew lives here, where every other Hebrew label lives.
   order_waiting: badge('ממתינה',       SEMANTIC.new),
   order_arrived: badge('הגיעה',        SEMANTIC.done),
-  order_partial: badge('הגיעה חלקית',  SEMANTIC.in_progress),
 
   // ── The customer's line, separate from the goods' ─────────────────────────
   // An order for a person carries two states at once: where the goods are, and
@@ -86,15 +55,18 @@ export function StatusBadge({
 }) {
   const cfg = STATUS_MAP[status]
   // Unknown status → gray + raw value. Never throws.
-  const bg = cfg?.bg ?? GRAY.bg
   const color = cfg?.color ?? GRAY.color
+  const dot = cfg?.dot ?? GRAY.dot
   const label = cfg?.label ?? status
 
+  // v2 (29.11.2026): a status is an 8px dot + the word, no fill. Same word,
+  // same meaning per colour as before.
   return (
     <span
-      className={`inline-flex items-center rounded-lg font-bold whitespace-nowrap ${className}`}
-      style={{ background: bg, color, fontSize: '12px', padding: '3px 9px', ...style }}
+      className={`inline-flex items-center font-semibold whitespace-nowrap ${className}`}
+      style={{ color, fontSize: '14px', gap: '7px', ...style }}
     >
+      <i aria-hidden="true" className="ds-pill" style={{ width: 8, height: 8, background: dot, flex: 'none', display: 'inline-block' }} />
       {label}
     </span>
   )
@@ -135,8 +107,8 @@ export function StatusFlag({
         color: sw.fg,
         background: 'transparent',
         border: `1px dashed ${sw.fg}`,
-        fontSize: '11px',
-        padding: '2px 9px',
+        fontSize: '13px',
+        padding: '2px 10px',
         ...style,
       }}
     >

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { readAll } from '../lib/readAll'
 import { supabase } from '../lib/supabase'
 import { subscribe } from '../lib/dataBus'
 import { NOTE_SOURCES } from '../lib/noteSources'
@@ -35,7 +36,7 @@ export function useSuppliersWithNotes(): Set<string> {
     // Notes written in the panel itself. Not in the registry — the registry
     // declares notes that live ELSEWHERE — so it is asked for separately.
     try {
-      const { data, error } = await supabase.from('supplier_notes').select('supplier_id')
+      const { data, error } = await readAll(() => supabase.from('supplier_notes').select('supplier_id').order('id'))
       if (error) throw error
       for (const r of data ?? []) found.add(String(r.supplier_id))
     } catch (e) {
@@ -80,7 +81,7 @@ export function useSuppliersWithNotes(): Set<string> {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void load() }, [load])
   useEffect(
-    () => subscribe(['supplier_notes', 'suppliers', 'invoices', 'payments', 'returns', 'statements', 'delivery_notes'], load),
+    () => subscribe(['supplier_notes', 'suppliers', 'invoices', 'payments', 'returns', 'statements', 'delivery_notes', 'record_notes'], load),
     [load],
   )
 

@@ -1,10 +1,13 @@
+import { hex } from '../../theme/palette'
+import { brand } from '../../brand.config'
 import { PDF_BASE_CSS, getPdfLogoUrl, todayHebrew, escHtml, openPrintWindow } from './pdfConfig'
 
 export interface ReturnPDFData {
   id: string
   date: string           // DD/MM/YYYY
   dateIso: string        // YYYY-MM-DD
-  status: string
+  /** Not printed (owner, 05.11: no status labels). */
+  status?: string
   amount: number
   reason: string
   detail: string
@@ -16,16 +19,9 @@ export interface ReturnPDFData {
   supplierPhone?: string
 }
 
-const STATUS_STYLE: Record<string, { bg: string; color: string }> = {
-  'אושר':   { bg: '#DCFCE7', color: '#166534' },
-  'בטיפול': { bg: '#FEF3C7', color: '#D97706' },
-  'נדחה':   { bg: '#FEE2E2', color: '#DC2626' },
-}
-
 export function printReturnPDF(data: ReturnPDFData): void {
   const logoUrl = getPdfLogoUrl()
   const today   = todayHebrew()
-  const st      = STATUS_STYLE[data.status] ?? { bg: '#F3F4F6', color: '#6B7280' }
   const title   = `חזרה-${data.id}-${data.dateIso}`
 
   const html = `<!DOCTYPE html>
@@ -36,7 +32,7 @@ export function printReturnPDF(data: ReturnPDFData): void {
   <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600;700;900&display=swap" rel="stylesheet">
   <style>
     ${PDF_BASE_CSS}
-    .sig-line   { border-bottom: 1px solid #9CA3AF; height: 36px; margin-top: 8px; width: 55%; }
+    .sig-line   { border-bottom: 1px solid ${hex('--ds-muted')}; height: 36px; margin-top: 8px; width: 55%; }
   </style>
 </head>
 <body>
@@ -44,7 +40,7 @@ export function printReturnPDF(data: ReturnPDFData): void {
   <div class="hdr">
     <div>
       <p class="doc-title">מסמך חזרה</p>
-      <p class="doc-sub">הדס - ניהול ספקים</p>
+      <p class="doc-sub">${escHtml(brand.appName)} - ניהול ספקים</p>
     </div>
     <img src="${logoUrl}" class="logo" alt="לוגו" onerror="this.style.display='none'"/>
   </div>
@@ -61,12 +57,7 @@ export function printReturnPDF(data: ReturnPDFData): void {
         <p class="lbl">תאריך</p>
         <p class="val">${escHtml(data.date)}</p>
       </div>
-      <div>
-        <p class="lbl">סטטוס</p>
-        <span style="display:inline-block;padding:3px 10px;border-radius:7px;font-size:12px;font-weight:700;background:${st.bg};color:${st.color}">
-          ${escHtml(data.status)}
-        </span>
-      </div>
+      <div></div>
     </div>
   </div>
 
@@ -113,7 +104,7 @@ export function printReturnPDF(data: ReturnPDFData): void {
   </div>
 
   <!-- Footer -->
-  <div class="footer">מסמך זה הופק אוטומטית ממערכת הדס בתאריך ${today}</div>
+  <div class="footer">מסמך זה הופק אוטומטית ממערכת ${escHtml(brand.appName)} בתאריך ${today}</div>
 
   <script>
     document.fonts.ready.then(function() { setTimeout(function() { window.print() }, 400) })

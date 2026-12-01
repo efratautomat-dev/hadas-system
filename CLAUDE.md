@@ -39,7 +39,7 @@ npm run preview    # preview the production build
 npx playwright test                              # run the demo-walkthrough E2E (boots dev server, demo mode)
 npx playwright test e2e/demo-walkthrough.spec.ts # run a single spec
 
-node scripts/statement-drift-report.mjs          # READ-ONLY: which `תואם` statements no longer reconcile
+node scripts/statement-drift-report.mjs          # READ-ONLY: legacy — reads the automatic `matched` verdict, which is no longer written (28.11.2026)
 ```
 
 There is **no unit-test runner**. The only tests are Playwright E2E under `e2e/`
@@ -117,25 +117,28 @@ way. When the guard ran first it was hard-coded to `invoice_*` alerts, so a כר
 couldn't be fetched was reported as a failed *invoice* and never reached `vendor_statements`
 (`spec/09-IDEAS.md §10`).
 
-**Statements** (`כרטסת`) are reconciled at ingest: Sonnet extracts only the supplier's
-**closing balance** (plus `hp` and the period — never the rows), the supplier is resolved by
-hp → `suppliers.email` → name → `invoices.email_sender` → orphan, with the route recorded in
-`match_method`, and the balance is compared against `buildLedger` with **no tolerance band**,
-raising `statement_mismatch` on a gap. A statement never creates a supplier card. See
-`spec/01-PRD.md §7`.
+**Statements** (`כרטסת`) are filed at ingest and **checked by hand only** (decided
+28.11.2026): Sonnet extracts only the supplier's **closing balance** (plus `hp` and the
+period — never the rows), the supplier is resolved by hp → `suppliers.email` → name →
+`invoices.email_sender` → orphan, with the route recorded in `match_method`, and the row is
+filed `needs_review` (shown as `חדש`). There is **no automatic comparison** — no verdict,
+no `statement_mismatch` alert; the owner marks "בדקתי · תואם / לא תואם" (`statement_checks`).
+A statement never creates a supplier card. See `spec/01-PRD.md §7`.
 
 ## Conventions that will bite you
 
 - **RTL / Hebrew.** The app is Hebrew-first, `dir="rtl"`. Hebrew status strings are matched
-  **literally** in code (e.g. `אושר`, `ממתין`, `הסתיים`) — don't "clean up" or translate them.
+  **literally** in code (e.g. `זוכתה`, `ממתין`, `נקראה`) — don't "clean up" or translate them.
   In docs they're wrapped in backticks to preserve exact bytes.
 - **Hebrew-in-source hazard.** Raw Hebrew string literals can scramble a source file's visual
   order. The overflow folder name is built via `String.fromCharCode(...)` for exactly this reason
   (`docs/04` §E3). Be cautious adding Hebrew literals near LTR code/JSX.
-- **Derived, not stored, status.** Invoice status badges are **computed live** in
-  `Invoices.tsx` (transferred → under-review-if-alert → waiting); the stored `status` column is
-  considered unreliable and ignored for display. Same pattern for supplier balances (computed in
-  `useSuppliers.ts`).
+- **No invoice or payment status (28.11.2026).** An invoice shows marks, not a state: paid
+  comes from `invoice_payments` (`PaidMark`), plus awaiting-approval / duplicate / error /
+  arrangement / `נבדק`. The stored invoice `status` column is ignored for display (it only
+  carries the `נבדק` marker); `transferred_at` ("הועבר לרו״ח") is no longer written. A payment
+  is `paid` unless `cancelled` (`בוטל`) — never "pending", even before its value date.
+  Supplier balances are still computed live (`useSuppliers.ts`).
 - **VAT rate is keyed on the invoice date**, not on "today" — Israeli VAT is **18% since
   1.1.2025** and **17%** before it. Never reintroduce a bare `0.17` / `0.18`; use
   `vatRateFor(date)`. Amounts are computed to the **agora** (`round₂`), never to whole shekels,
@@ -152,6 +155,11 @@ raising `statement_mismatch` on a gap. A statement never creates a supplier card
     `src/lib/supplierLedger.ts` is a thin wrapper adding `displayDate`; screens import that.
     Four independent copies of this rule caused the bug in `spec/06-RULES.md §9` — the guard
     is why a fifth cannot appear quietly.
+  - `src/lib/matching.ts` ↔ `supabase/functions/_shared/matching.ts` — the matching rules
+    (weekly payment↔invoice job, delivery note↔invoice, credit note→return, the `explain*`
+    reasons), **byte-identical below the header** and import-free (`round2` is inlined, as
+    in `ledgerEngine.ts`). The demo, hadas-api's `/matching/run` and invoices-ingest's
+    link-on-arrival all decide with it.
   - `src/lib/vat.ts` ↔ `supabase/functions/_shared/vat.ts` — **not** byte twins and not
     expected to be: the UI copy carries the `edited` path and display helpers, and
     `completeAmounts` has a different signature on each side. The VAT bands and hole-filling
@@ -187,14 +195,21 @@ raising `statement_mismatch` on a gap. A statement never creates a supplier card
   itself, never on its list. A note taken out of its context is half the
   information. If a new source can't express itself in that shape, widen the
   shape — do not special-case it inside the panel or the hook.
-  ⚠️ **A source on `invoices`, `suppliers` or `delivery_notes` must name the `_v`
-  VIEW, not the base table.** `20260708000000_employee_financial_column_mask.sql`
+  ⚠️ **A source on `invoices`, `suppliers`, `delivery_notes` or `returns` must name the `_v`
+  VIEW, not the base table.** (`returns_v` since 01.12.2026 — employees see no amounts, enforced in the DB.) `20260708000000_employee_financial_column_mask.sql`
   REVOKEs base-table SELECT from `anon`/`authenticated`. Getting this wrong fails
   *silently* — `loadDerived` skips a failing source — and the demo cannot catch it,
   because `demoClient` has no permissions and aliases `_v` back to the base table.
   The supplier-card note shipped this way and never appeared in production.
-- **Return vocabulary mismatch:** UI uses `אושר`/`בטיפול`/`נדחה`; ingest closes returns with
-  `הסתיים`. Both are live — don't unify them without checking `docs/07-OPEN-ISSUES.md`.
+- **A return has three states, and ONE function decides them** (owner, 28.11.2026):
+  `ממתינה לזיכוי` / `זוכתה` / `נדחתה`, from `returnState()` in `src/lib/matching.ts` (and its
+  byte-twin in `_shared/matching.ts`). The **credit link** decides — a credit on the return
+  (`credit_invoice_id`, or a legacy `supplier_credit_note_number`) → `זוכתה`; rejected by hand
+  → `נדחתה`; else `ממתינה לזיכוי`. `isOpenReturn` = `awaiting`, so a rejected return never
+  catches a credit. Screens read `ReturnEntry.state`, **never** `status`. The stored column
+  holds the same three words (migration `20261128100700`; `נדחה` is still read as rejected
+  until it runs), and only `PUT /returns/:id/status` writes it by hand — `נדחתה` or back to
+  `ממתינה לזיכוי`, refused on a credited return. The old `אושר`/`בטיפול`/`הסתיים` are gone.
 
 ## Demo mode
 
@@ -213,7 +228,14 @@ Two demo behaviours are worth knowing before you touch either: `app_settings` is
 table whose writes are real** in demo mode (`src/lib/demoSettings.ts`, sessionStorage-backed) —
 because the logo upload lands there and a demo that announces a save it discarded is worse
 than one without the button; and the standalone build **renames itself** via the four
-`VITE_BRAND_*` overrides in `src/brand.config.ts`. That is also why `brand` now separates
+`VITE_BRAND_*` overrides in `src/brand.config.ts`.
+**Since 30.11.2026 no client's identity lives in the code at all** — the defaults
+are the neutral product ("InControl"), and EVERY build, production included, names
+its client through `VITE_BRAND_*` (Vercel env for production). Server-side the same
+rule: the Drive root is `DRIVE_ROOT_FOLDER_ID`, the payments inbox
+`PAYMENTS_INBOX_ADDRESS` — Edge Function secrets, never constants. A client value
+written into the code ends up in every other client's copy. Full list:
+`spec/DEPLOY-PLAN.md §0.7`. That is also why `brand` now separates
 `appName` (the product) from `greetingName` (the person the dashboard greets) — they were the
 same string only because Hadas the system is named after Hadas the owner.
 

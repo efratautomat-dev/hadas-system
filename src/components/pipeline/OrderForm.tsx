@@ -3,6 +3,8 @@ import { X, Check, Package } from 'lucide-react'
 import { SearchableSelect } from '../SearchableSelect'
 import { FieldLabel, TextInput, Textarea } from '../ui/form'
 import { FormShell } from './FormShell'
+import { todayIso } from '../../lib/clock'
+import { isoToDisplay } from '../../lib/dates'
 
 // ── Opening an order (spec ch. 7) ────────────────────────────────────────────
 //
@@ -163,20 +165,20 @@ export default function OrderForm({
   return (
     <FormShell onClose={onClose} inline={inline} maxWidth={'620px'}>
 
-        <div className="flex items-center justify-between px-5 py-3 border-b" style={{ borderColor: '#EEEEF2' }}>
+        <div className="flex items-center justify-between px-5 py-3 border-b" style={{ borderColor: 'var(--ds-border)' }}>
           <span className="font-bold text-gray-800 inline-flex items-center gap-2" style={{ fontSize: '15px' }}>
             <Package className="w-4 h-4" style={{ color: 'var(--brand-primary)' }} />
             {customerOnly ? 'הזמנה ללקוחה' : 'הזמנה חדשה'}
           </span>
           <button
             onClick={onClose}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9CA3AF' }}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ds-muted)' }}
             title="סגירה"
           ><X className="w-5 h-5" /></button>
         </div>
 
         <div className="px-5 py-4 grid gap-4">
-          <p style={{ fontSize: '12.5px', color: '#9CA3AF', margin: 0 }}>
+          <p style={{ fontSize: '12.5px', color: 'var(--ds-muted)', margin: 0 }}>
             {customerOnly
               ? 'ההזמנה תיפתח אצל הספק הזה, ותופיע למנהלת כשתיפתח הזמנה אצלו כדי לצרף.'
               : 'מה הוזמן, ממי. הסכום יגיע מהחשבונית.'}
@@ -187,10 +189,10 @@ export default function OrderForm({
               <FieldLabel>ספק</FieldLabel>
               <div
                 className="flex items-center justify-between"
-                style={{ background: '#F3F4F6', border: '1px solid #E2E4E9', padding: '10px 14px', fontSize: '13.5px', color: '#4B5563' }}
+                style={{ background: 'var(--ds-tag-bg)', border: '1px solid var(--ds-border)', padding: '10px 14px', fontSize: '13.5px', color: 'var(--ds-text-2)' }}
               >
                 <span style={{ fontWeight: 700 }}>{lockedSupplier.name}</span>
-                <small style={{ fontSize: '10.5px', color: '#9CA3AF', fontWeight: 700 }}>מכרטיס הספק</small>
+                <small style={{ fontSize: '10.5px', color: 'var(--ds-muted)', fontWeight: 700 }}>מכרטיס הספק</small>
               </div>
             </div>
           ) : (
@@ -202,7 +204,7 @@ export default function OrderForm({
                 placeholder="-- בחר --"
                 options={suppliers.map(s => ({ value: s.id, label: s.name, keywords: s.hp }))}
               />
-              <p style={{ margin: '3px 2px 0', fontSize: '11.5px', color: '#9CA3AF' }}>
+              <p style={{ margin: '3px 2px 0', fontSize: '11.5px', color: 'var(--ds-muted)' }}>
                 חיפוש לפי שם או ח.פ.
               </p>
             </div>
@@ -213,7 +215,7 @@ export default function OrderForm({
               is not a caution, it is a list of things to add before sending the
               order. A person is waiting at the other end of every line. */}
           {supplierId && waitingCustomers.length > 0 && (
-            <div style={{ background: 'var(--brand-active-bg)', border: '1px solid #F3D6DD', padding: '12px 14px' }}>
+            <div style={{ background: 'var(--brand-active-bg)', border: '1px solid var(--ds-tint-error-2)', padding: '12px 14px' }}>
               <div style={{ fontSize: '13px', fontWeight: 800, color: 'var(--brand-primary)' }}>
                 {waitingCustomers.length === 1
                   ? 'לקוחה אחת ממתינה אצל הספק הזה — להוסיף להזמנה?'
@@ -224,7 +226,7 @@ export default function OrderForm({
                   <label
                     key={o.id}
                     className="flex items-start gap-2.5"
-                    style={{ cursor: 'pointer', fontSize: '12.5px', color: '#4B5563' }}
+                    style={{ cursor: 'pointer', fontSize: '12.5px', color: 'var(--ds-text-2)' }}
                   >
                     <input
                       type="checkbox"
@@ -233,17 +235,17 @@ export default function OrderForm({
                       style={{ marginTop: '3px', accentColor: 'var(--brand-primary)' }}
                     />
                     <span>
-                      <b style={{ color: '#2F3136' }}>{o.customerName}</b>
+                      <b style={{ color: 'var(--ds-tag-text)' }}>{o.customerName}</b>
                       {' — '}
                       {o.description || 'ללא פירוט'}
                       {o.date ? (
-                        <small style={{ color: '#9CA3AF', fontWeight: 700 }}>{` · הוזמנה ${o.date}`}</small>
+                        <small style={{ color: 'var(--ds-muted)', fontWeight: 700 }}>{` · הוזמנה ${o.date}`}</small>
                       ) : null}
                     </span>
                   </label>
                 ))}
               </div>
-              <p style={{ margin: '8px 0 0', fontSize: '11.5px', color: '#9CA3AF' }}>
+              <p style={{ margin: '8px 0 0', fontSize: '11.5px', color: 'var(--ds-muted)' }}>
                 מה שתסמני ייכנס לשורת "מה הוזמן", וההזמנה של הלקוחה תסומן
                 "הוזמנה מהספק". בלי סימון — שום דבר לא משתנה אצלה.
               </p>
@@ -253,11 +255,11 @@ export default function OrderForm({
           {/* The restock notice, unchanged in intent and now only about restocks:
               a second order at a supplier who already has one open. */}
           {supplierId && restockSiblings.length > 0 && (
-            <div style={{ background: '#FFFBEB', border: '1px solid #FDE68A', padding: '12px 14px' }}>
-              <div style={{ fontSize: '12.5px', fontWeight: 800, color: '#92400E' }}>
+            <div style={{ background: 'var(--ds-tint-wait)', border: '1px solid var(--ds-tint-wait-line)', padding: '12px 14px' }}>
+              <div style={{ fontSize: '12.5px', fontWeight: 800, color: 'var(--ds-st-wait)' }}>
                 {`יש כבר ${restockSiblings.length === 1 ? 'הזמנה פתוחה' : `${restockSiblings.length} הזמנות פתוחות`} אצל הספק הזה`}
               </div>
-              <ul style={{ margin: '6px 0 0', paddingInlineStart: '16px', fontSize: '12.5px', color: '#6B6E73' }}>
+              <ul style={{ margin: '6px 0 0', paddingInlineStart: '16px', fontSize: '12.5px', color: 'var(--ds-text-2)' }}>
                 {restockSiblings.slice(0, 3).map(o => (
                   <li key={o.id}>
                     {o.description || '—'}
@@ -265,7 +267,7 @@ export default function OrderForm({
                   </li>
                 ))}
               </ul>
-              <p style={{ margin: '6px 0 0', fontSize: '11.5px', color: '#9CA3AF' }}>
+              <p style={{ margin: '6px 0 0', fontSize: '11.5px', color: 'var(--ds-muted)' }}>
                 אפשר לצרף את מה שדרוש להזמנה קיימת במקום לפתוח חדשה.
               </p>
             </div>
@@ -277,9 +279,9 @@ export default function OrderForm({
               rows={3}
               value={description}
               onChange={setDescription}
-              placeholder="2 ארגזי חלב 3%, 1 ארגז קוטג׳"
+              placeholder="3 גלילי סרט סאטן לבן, 2 קופסאות כפתורי צדף"
             />
-            <p style={{ margin: '3px 2px 0', fontSize: '11.5px', color: '#9CA3AF' }}>
+            <p style={{ margin: '3px 2px 0', fontSize: '11.5px', color: 'var(--ds-muted)' }}>
               טקסט חופשי — בדיוק כפי שנרשם היום בקבוצה. אפשר גם להשאיר ריק ולהשלים
               כשהסחורה מגיעה.
             </p>
@@ -292,12 +294,12 @@ export default function OrderForm({
                   that can be edited invites back-dating nobody asked for. */}
               <div
                 className="flex items-center justify-between"
-                style={{ background: '#F3F4F6', border: '1px solid #E2E4E9', padding: '10px 14px', fontSize: '13.5px', color: '#4B5563' }}
+                style={{ background: 'var(--ds-tag-bg)', border: '1px solid var(--ds-border)', padding: '10px 14px', fontSize: '13.5px', color: 'var(--ds-text-2)' }}
               >
                 <span style={{ fontVariantNumeric: 'tabular-nums' }}>
-                  {new Date().toLocaleDateString('he-IL')}
+                  {isoToDisplay(todayIso())}
                 </span>
-                <small style={{ fontSize: '10.5px', color: '#9CA3AF', fontWeight: 700 }}>היום</small>
+                <small style={{ fontSize: '10.5px', color: 'var(--ds-muted)', fontWeight: 700 }}>היום</small>
               </div>
             </div>
             <div>
@@ -306,13 +308,13 @@ export default function OrderForm({
                   native date input paints a browser-localised hint (a Hebrew
                   Chrome renders the month as מ"מ) that no CSS overrides. */}
               <TextInput type="date" value={expectedDate} onChange={setExpectedDate} />
-              <p style={{ margin: '3px 2px 0', fontSize: '11.5px', color: '#9CA3AF' }}>
+              <p style={{ margin: '3px 2px 0', fontSize: '11.5px', color: 'var(--ds-muted)' }}>
                 לא חובה.
               </p>
             </div>
           </div>
 
-          <div style={{ borderTop: '1px solid #ECECEF', paddingTop: '14px' }}>
+          <div style={{ borderTop: '1px solid var(--ds-border)', paddingTop: '14px' }}>
             {!customerOnly && (
             <label className="flex items-start gap-2.5" style={{ cursor: 'pointer' }}>
               <input
@@ -323,7 +325,7 @@ export default function OrderForm({
               />
               <span>
                 <b style={{ fontSize: '13.5px' }}>הזמנה עבור לקוחה</b>
-                <span style={{ display: 'block', fontSize: '11.5px', color: '#9CA3AF' }}>
+                <span style={{ display: 'block', fontSize: '11.5px', color: 'var(--ds-muted)' }}>
                   נפתח רק בסימון — רוב ההזמנות אינן כאלה.
                 </span>
               </span>
@@ -333,7 +335,7 @@ export default function OrderForm({
             {forCustomer && (
               <div
                 className="grid gap-3"
-                style={{ gridTemplateColumns: '1fr 1fr', marginTop: '12px', padding: '14px', background: 'var(--brand-active-bg)', border: '1px solid #F3D6DD' }}
+                style={{ gridTemplateColumns: '1fr 1fr', marginTop: '12px', padding: '14px', background: 'var(--brand-active-bg)', border: '1px solid var(--ds-tint-error-2)' }}
               >
                 <div>
                   <FieldLabel required={customerOnly}>שם הלקוחה</FieldLabel>
@@ -343,7 +345,7 @@ export default function OrderForm({
                   <FieldLabel>טלפון</FieldLabel>
                   <TextInput value={customerPhone} onChange={setCustomerPhone} dir="ltr" />
                 </div>
-                <p style={{ gridColumn: '1 / -1', margin: 0, fontSize: '11.5px', color: '#9CA3AF' }}>
+                <p style={{ gridColumn: '1 / -1', margin: 0, fontSize: '11.5px', color: 'var(--ds-muted)' }}>
                   כשההזמנה תסומן "הגיעה", הלקוחה תופיע בכרטיס כדי שאפשר יהיה להודיע לה.
                 </p>
               </div>
@@ -351,7 +353,7 @@ export default function OrderForm({
           </div>
 
           {err && (
-            <p style={{ margin: 0, fontSize: '13px', color: '#DC2626' }}>{err}</p>
+            <p style={{ margin: 0, fontSize: '13px', color: 'var(--ds-st-error)' }}>{err}</p>
           )}
         </div>
 
@@ -361,14 +363,14 @@ export default function OrderForm({
             onClick={submit}
             className="font-semibold inline-flex items-center gap-1.5 text-white"
             style={{
-              background: ready ? 'var(--brand-primary)' : '#D6D7DD', border: 'none',
+              background: ready ? 'var(--brand-primary)' : 'var(--ds-border)', border: 'none',
               padding: '9px 18px', fontSize: '13px',
               cursor: !ready ? 'not-allowed' : busy ? 'wait' : 'pointer',
             }}
           ><Check className="w-4 h-4" />{busy ? 'שומר…' : 'יצירת הזמנה'}</button>
           <button
             onClick={onClose}
-            style={{ background: 'transparent', border: '1px solid #E2E4E9', color: '#6B6E73', padding: '9px 16px', fontSize: '13px', cursor: 'pointer' }}
+            style={{ background: 'transparent', border: '1px solid var(--ds-border)', color: 'var(--ds-th-text)', padding: '9px 16px', fontSize: '13px', cursor: 'pointer' }}
           >ביטול</button>
         </div>
     </FormShell>

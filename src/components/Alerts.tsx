@@ -1,4 +1,9 @@
-import { useState, useLayoutEffect } from 'react'
+import { useState, useLayoutEffect, useRef } from 'react'
+import { DocDecisionDialog, ConfirmBox } from './shared/DocDecisionDialog'
+import { decisionBtn } from './shared/decisionButtons'
+import { signedDocUrl } from '../lib/docUrl'
+import { useShowMore } from '../hooks/useShowMore'
+import { listSurface } from './ui/tableStyles'
 import {
   Truck, Copy, Scale, Check, Eye, Trash2, Bell, UserPlus,
   HelpCircle, FileX, Paperclip, Unlink, AlertTriangle, Clock,
@@ -8,7 +13,6 @@ import {
 import type { Alert, AlertStatus } from '../data/mockData'
 import { openStoredFile } from '../lib/storage'
 import { openEmail, emailOpenNote, externalLinkProps, type EmailOpen } from '../lib/native'
-import { DocumentBody } from './PdfPreviewModal'
 import { supabase } from '../lib/supabase'
 import { ReclassifyModal } from './ReclassifyModal'
 import { api } from '../lib/api'
@@ -31,10 +35,10 @@ type AlertTypeConf = {
 }
 
 const BUCKET_PALETTE: Record<Bucket, { bg: string; color: string }> = {
-  urgent: { bg: '#FEE2E2', color: '#B91C1C' }, // red    — broken, needs manual handling
-  action: { bg: '#FFEDD5', color: '#C2410C' }, // orange — a human action is required
-  check:  { bg: '#FEF9C3', color: '#B45309' }, // yellow — worth a look / verify
-  info:   { bg: '#F3F4F6', color: '#6B7280' }, // gray   — informational
+  urgent: { bg: 'var(--ds-tint-error-2)', color: 'var(--ds-st-error)' }, // red    — broken, needs manual handling
+  action: { bg: 'var(--ds-tint-wait)', color: 'var(--ds-st-wait)' }, // orange — a human action is required
+  check:  { bg: 'var(--ds-tint-wait-2)', color: 'var(--ds-st-wait)' }, // yellow — worth a look / verify
+  info:   { bg: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)' }, // gray   — informational
 }
 
 // Filter-chip labels per bucket (the leading dot mirrors the badge palette).
@@ -71,7 +75,6 @@ const ALERT_TYPE_CONFIG: Record<string, AlertTypeConf> = {
   return_amount_mismatch:      b('פער בהחזר',               AlertCircle,   'urgent'),
   // Raised for real by the statement reconciliation on ingest — no longer a
   // mock-only type, so it gets a bucket and appears in the type filter.
-  statement_mismatch:          b('אי-התאמת כרטסת',          Scale,         'urgent'),
   // The כרטסת twin of invoice_ingest_failed: extraction returned nothing usable,
   // so the row was saved with no supplier and no balance and is inert until a
   // human reads the document and fills both in. Broken ingest → urgent, not a
@@ -88,15 +91,31 @@ const ALERT_TYPE_CONFIG: Record<string, AlertTypeConf> = {
   delivery_note_ingest_failed: b('פענוח תעודת משלוח נכשל — טיפול ידני', Truck,    'urgent'),
   statement_ingest_failed:     b('פענוח כרטסת נכשל — טיפול ידני',       Scale,    'urgent'),
   return_ingest_failed:        b('פענוח זיכוי/חזרה נכשל — טיפול ידני',  Receipt,  'urgent'),
+  // payments-ingest's twin: a payment email failed MAX_PAYMENT_ATTEMPTS times and
+  // is parked behind the "תשלומים שנכשלו" label. Nothing was saved; the email is
+  // the only place the payment is.
+  payment_ingest_failed:       b('קליטת תשלום נכשלה — טיפול ידני',      Coins,    'urgent'),
 
   // ── Action (orange): a human action is required ──
   supplier_incomplete:         b('ספק – חסר פרטים',         UserPlus,      'action'),
   supplier_details_review:     b('ספק – לבדיקת פרטים',      UserPlus,      'action'),
   unmatched_credit_note:       b('זיכוי ללא חזרה',          Receipt,       'action'),
+  // A credit note that fits TWO OR MORE open returns of its supplier (same
+  // amount). Nothing was attached or opened; she picks one in a popup here.
+  ambiguous_credit_note:       b('זיכוי מתאים לכמה חזרות',  Receipt,       'action'),
   statement_save_failed:       b('שמירת כרטסת נכשלה',       Scale,         'action'),
   // The approval gate. ACTION, not urgent: nothing is broken and nothing was
   // lost — the invoice is filed and counted. What is outstanding is a decision.
   invoice_approval_required:   b('חשבונית גדולה — נדרש אישור', ShieldCheck, 'action'),
+  // The date gate (29.11.2026): a date over a year old or over a week ahead.
+  // Held exactly like the approval gate — filed, counted, marked — and decided
+  // in the same popup.
+  invoice_date_suspect:        b('תאריך חשוד — נדרש אישור',  Clock,       'action'),
+  // Filed with a zero total or no supplier: a row that looks finished and is not.
+  invoice_incomplete:          b('חשבונית חסרה — לבדיקה',     AlertTriangle, 'action'),
+  // A delivery note filed with the arrival day because its own date was missing
+  // or implausible. Delivery notes have no approval gate, so it is only said.
+  delivery_note_date_suspect:  b('תאריך בתעודת משלוח — לבדיקה', Clock,     'check'),
   // A figure the extractor read off the document could not be a price, so it was
   // dropped and the document filed without it. ACTION rather than urgent for the
   // same reason as the gate: nothing was lost, a number is missing. The invoice
@@ -120,7 +139,18 @@ const ALERT_TYPE_CONFIG: Record<string, AlertTypeConf> = {
   // the "check this" one: nothing is wrong with the data, the safety net is not
   // there. A type missing from this map renders as a grey English string inside a
   // Hebrew screen, which is why registering here is not optional.
-  backup_failed:               b('הגיבוי השבועי נכשל',      DatabaseBackup,  'urgent'),
+  backup_failed:               b('הגיבוי היומי נכשל',      DatabaseBackup,  'urgent'),
+  // Raised by the db-size-watch cron (supabase/SCHEDULE-LOG-RETENTION.sql) over
+  // 400 MB of the free tier's 500. Urgent: at the limit the database stops
+  // taking writes, and every ingest fails at once.
+  db_size_warning:             b('המסד מתקרב למגבלת האחסון', DatabaseBackup,  'urgent'),
+  // Operations health (29.11.2026, _shared/job-health.ts + job-health-watch):
+  // a job that keeps failing, one that stopped, and Google refusing the token.
+  job_failing:                 b('משימה אוטומטית נכשלת',     AlertOctagon,    'urgent'),
+  job_stale:                   b('משימה אוטומטית הפסיקה',    AlertOctagon,    'urgent'),
+  google_auth_failed:          b('החיבור לגוגל נותק',        AlertOctagon,    'urgent'),
+  // Filed with no copy of the document anywhere (Drive and Storage both failed).
+  document_file_missing:       b('מסמך בלי קובץ',            FileX,           'action'),
   invoice_low_confidence:      b('וודאות נמוכה',            AlertTriangle, 'check'),
   document_misclassified:      b('מסמך לא חשבונית',         FileX,         'check'),
   backup_table_unlisted:       b('טבלה חדשה אינה מגובה',    TableProperties, 'check'),
@@ -140,12 +170,13 @@ const ALERT_TYPE_CONFIG: Record<string, AlertTypeConf> = {
   // ── Info (gray): informational ──
   invoice_old_date:            b('תאריך מוקדם',             Clock,         'info'),
   receipt_skipped:             b('קבלה — לא נקלטה',         Receipt,       'info'),
+  ingest_skipped:              b('לא נקלט בכוונה',          Receipt,       'info'),
 
   // ── Legacy / mock-only types (kept so demo + mock data still render; no
   //     bucket → intentionally absent from the bucket type filter) ──
-  delivery_note:               { label: 'תעודת משלוח',     Icon: Truck,         bg: '#DBEAFE', color: '#1E40AF' },
-  invoice_unclassified:        { label: 'לא סווג',         Icon: HelpCircle,    bg: '#F3F4F6', color: '#4B5563' },
-  extraction_failed:           { label: 'פענוח נכשל',      Icon: FileWarning,   bg: '#FEE2E2', color: '#B91C1C' },
+  delivery_note:               { label: 'תעודת משלוח',     Icon: Truck,         bg: 'var(--ds-tint-open-2)', color: 'var(--ds-st-open)' },
+  invoice_unclassified:        { label: 'לא סווג',         Icon: HelpCircle,    bg: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)' },
+  extraction_failed:           { label: 'פענוח נכשל',      Icon: FileWarning,   bg: 'var(--ds-tint-error-2)', color: 'var(--ds-st-error)' },
 }
 
 // Resolve config for any alert type. Unknown types get a neutral gray badge
@@ -155,8 +186,8 @@ export function getAlertTypeConf(type: string): AlertTypeConf {
   return ALERT_TYPE_CONFIG[type] ?? {
     label: type || 'לא ידוע',
     Icon: Tag,
-    bg: '#F3F4F6',
-    color: '#6B7280',
+    bg: 'var(--ds-tag-bg)',
+    color: 'var(--ds-text-2)',
   }
 }
 
@@ -166,27 +197,30 @@ const STATUS_CONFIG: Record<AlertStatus, {
   color: string
   indicator: string
 }> = {
-  new:      { label: 'חדש',  bg: '#FEE2E2', color: '#DC2626', indicator: '#EF4444' },
-  read:     { label: 'נקרא', bg: '#F3F4F6', color: '#6B7280', indicator: '#D1D5DB' },
-  resolved: { label: 'טופל', bg: '#DCFCE7', color: '#166534', indicator: '#22C55E' },
+  new:      { label: 'חדש',  bg: 'var(--ds-tint-error-2)', color: 'var(--ds-st-error)', indicator: 'var(--ds-st-error-dot)' },
+  read:     { label: 'נקראה', bg: 'var(--ds-tag-bg)', color: 'var(--ds-text-2)', indicator: 'var(--ds-border)' },
+  resolved: { label: 'טופל', bg: 'var(--ds-tint-done-2)', color: 'var(--ds-st-done)', indicator: 'var(--ds-st-done-dot)' },
 }
 
-// Map the alert status vocabulary onto the unified taxonomy (spec/06-RULES.md §1):
-// new → new, read → in_progress, resolved → done. (STATUS_CONFIG above still drives
-// the per-status row indicator color.)
+// An alert has exactly three states (owner, 28.11.2026):
+//   חדש    — nobody has opened it yet. The ONLY state the bell counts.
+//   נקראה  — set automatically the moment it is opened/clicked. There is no
+//            "סמן כנקרא" button any more: opening it IS reading it.
+//   טופל   — set by hand ("סמן כטופל"). A handled alert leaves the list, the
+//            counters and every other screen — useAlerts drops it at the source.
+// Stored values are unchanged (`new`/`unread`, `read`, `resolved`); only the
+// words moved. `read` used to be shown as `בטיפול`, which said someone was
+// working on it when all that had happened was a click.
 const ALERT_STATUS_INTERNAL: Record<AlertStatus, string> = {
   new:      'new',
-  read:     'in_progress',
+  read:     'alert_read',
   resolved: 'done',
 }
 
-// Status-filter chip labels — the unified taxonomy (spec/06-RULES.md §1):
-// new=חדש, read→in_progress=בטיפול, resolved→done=טופל. (Selecting טופל is the
-// only way to surface resolved alerts, which are hidden from the default view.)
-const STATUS_LABELS: Record<AlertStatus, string> = {
+// Status-filter chip labels. No `טופל` chip: handled alerts are hidden.
+const STATUS_LABELS: Partial<Record<AlertStatus, string>> = {
   new:      'חדש',
-  read:     'בטיפול',
-  resolved: 'טופל',
+  read:     'נקראה',
 }
 
 interface AlertCardProps {
@@ -227,7 +261,7 @@ function AlertCard({ alert, onMarkRead, onMarkResolved, onDelete, onClick }: Ale
       } : undefined}
       className={`bg-white rounded-2xl shadow-sm border overflow-hidden transition-all ${clickable ? 'hover:shadow-md' : ''}`}
       style={{
-        borderColor: '#E2E4E9',
+        borderColor: 'var(--ds-border)',
         borderRight: `4px solid ${statusConf.indicator}`,
         opacity: isResolved ? 0.72 : 1,
         cursor: clickable ? 'pointer' : 'default',
@@ -285,6 +319,8 @@ function AlertCard({ alert, onMarkRead, onMarkResolved, onDelete, onClick }: Ale
             {messageLink && (
               <button
                 onClick={async () => {
+                  // Opening the source email is opening the alert: it is read now.
+                  if (alert.status === 'new') onMarkRead(alert.id)
                   const how = await openEmail(messageLink, subject)
                   if (how !== 'opened') {
                     setMailResult(how)
@@ -292,32 +328,22 @@ function AlertCard({ alert, onMarkRead, onMarkResolved, onDelete, onClick }: Ale
                   }
                 }}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-opacity hover:opacity-80"
-                style={{ background: '#EFF6FF', color: '#1D4ED8' }}
+                style={{ background: 'var(--ds-tint-open)', color: 'var(--ds-st-open)' }}
               >
                 <Mail className="w-3 h-3" />
                 פתח מייל מקורי
               </button>
             )}
             {mailResult && (
-              <span style={{ fontSize: '11.5px', color: '#6B7280', lineHeight: 1.5 }}>
+              <span style={{ fontSize: '11.5px', color: 'var(--ds-text-2)', lineHeight: 1.5 }}>
                 {emailOpenNote(mailResult)}
               </span>
-            )}
-            {!isResolved && alert.status === 'new' && (
-              <button
-                onClick={() => onMarkRead(alert.id)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-opacity hover:opacity-80"
-                style={{ background: '#F3F4F6', color: '#374151' }}
-              >
-                <Eye className="w-3 h-3" />
-                סמן כנקרא
-              </button>
             )}
             {!isResolved && (
               <button
                 onClick={() => onMarkResolved(alert.id)}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-opacity hover:opacity-80"
-                style={{ background: '#DCFCE7', color: '#166534' }}
+                style={{ background: 'var(--ds-tint-done-2)', color: 'var(--ds-st-done)' }}
               >
                 <Check className="w-3 h-3" />
                 סמן כטופל
@@ -327,7 +353,7 @@ function AlertCard({ alert, onMarkRead, onMarkResolved, onDelete, onClick }: Ale
               <button
                 onClick={() => onDelete(alert.id)}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-opacity hover:opacity-80"
-                style={{ background: '#FEE2E2', color: '#DC2626' }}
+                style={{ background: 'var(--ds-tint-error-2)', color: 'var(--ds-st-error)' }}
               >
                 <Trash2 className="w-3 h-3" />
                 מחק
@@ -358,6 +384,10 @@ interface AlertsProps {
   onOpenStatement?:                (statementId: string)  => void
   onOpenDeliveryNote?:             (deliveryNoteId: string) => void
   onPageChange?:                   (page: string)         => void
+  /** Open the approval popup for this alert on arrival (from home, or from an
+   *  approval alert clicked anywhere), and what to do once it closes. */
+  initialApprovalAlertId?:         string | null
+  onApprovalDone?:                 () => void
   // Scroll restoration: parent remembers the list position across navigation.
   // onScrollSave is called right before we navigate away (alert click);
   // savedScrollY is reapplied when this page re-mounts.
@@ -383,6 +413,8 @@ export function resolveAlertDestination(
     onOpenDeliveryNote?:            (id: string)   => void
     onPageChange?:                  (page: string) => void
     onCreateSupplierFromAlert?:     (alert: Alert) => void
+    /** The approval popup for this alert (Layout: alerts page, popup open). */
+    onOpenApproval?:                (alertId: string) => void
   },
 ): void {
   const t = alert.type as string
@@ -419,7 +451,15 @@ export function resolveAlertDestination(
   // The approval gate is decided in a popup on the alerts screen — approving or
   // rejecting needs the document and the figures side by side, and rejection
   // DELETES the invoice, so it must not be one stray click away in a list.
-  if (t === 'invoice_approval_required') {
+  if (t === 'invoice_approval_required' || t === 'invoice_date_suspect') {
+    if (handlers.onOpenApproval) { handlers.onOpenApproval(alert.id); return }
+    handlers.onPageChange?.('alerts')
+    return
+  }
+
+  // A credit note that fits several open returns: the pick happens in a popup on
+  // the alerts screen (CreditPickModal), with the candidates side by side.
+  if (t === 'ambiguous_credit_note') {
     handlers.onPageChange?.('alerts')
     return
   }
@@ -431,11 +471,7 @@ export function resolveAlertDestination(
     if (!messageLink) { handlers.onPageChange?.('alerts'); return }
     void openEmail(messageLink, p.subject as string | undefined).then((how) => {
       // window.alert: `alert` is the name of the alert row in this file.
-      if (how === 'gmail-app' || how === 'copied-subject') {
-        window.alert('נושא המייל הועתק.\nהדביקי אותו בחיפוש של Gmail כדי למצוא את ההודעה.')
-      } else if (how === 'copied-link') {
-        window.alert('אין במכשיר אפליקציה שפותחת את הקישור.\nהוא הועתק — אפשר להדביק אותו בטלפון או במחשב.')
-      }
+      if (how !== 'opened') window.alert(emailOpenNote(how))
     })
   }
 
@@ -453,7 +489,8 @@ export function resolveAlertDestination(
     t === 'invoice_low_confidence' || t === 'invoice_ingest_failed' ||
     t === 'invoice_link_failed'    || t === 'invoice_old_date'      ||
     t === 'needs_review'           || t === 'invoice_unclassified'  ||
-    t === 'extraction_failed'
+    t === 'extraction_failed'      || t === 'invoice_amount_unreadable' ||
+    t === 'invoice_incomplete'
   ) {
     if (invoiceId       && handlers.onOpenInvoice)                { handlers.onOpenInvoice(invoiceId);                 return }
     if (gmailMessageId  && handlers.onOpenInvoiceByGmailMessageId){ handlers.onOpenInvoiceByGmailMessageId(gmailMessageId, openSourceEmail); return }
@@ -474,7 +511,10 @@ export function resolveAlertDestination(
     t === 'invoice_no_attachment'  || t === 'invoice_no_valid_attachment' ||
     t === 'statement_no_file'      || t === 'delivery_note_no_file'       ||
     t === 'return_no_file'         || t === 'delivery_note_ingest_failed' ||
-    t === 'statement_ingest_failed'|| t === 'return_ingest_failed'
+    t === 'statement_ingest_failed'|| t === 'return_ingest_failed' ||
+    t === 'receipt_skipped'        || t === 'payment_ingest_failed' ||
+    t === 'ingest_skipped'         ||
+    t === 'document_file_missing'
   ) {
     openSourceEmail()
     return
@@ -491,7 +531,8 @@ export function resolveAlertDestination(
   // the amounts and "פירוק" are all where they already are. Falling back to the
   // list rather than to the alerts page: the alert names a supplier and a note
   // number, so even without an id she is one glance from the row.
-  if (t === 'delivery_note_duplicate' || t === 'delivery_note_amount_unreadable') {
+  if (t === 'delivery_note_duplicate' || t === 'delivery_note_amount_unreadable' ||
+      t === 'delivery_note_date_suspect') {
     if (deliveryNoteId && handlers.onOpenDeliveryNote) { handlers.onOpenDeliveryNote(deliveryNoteId); return }
     handlers.onPageChange?.('deliveries')
     return
@@ -501,6 +542,14 @@ export function resolveAlertDestination(
   // supplier's page so the details can be completed/verified.
   if (t === 'supplier_incomplete' || t === 'supplier_details_review') {
     if (supplierId && handlers.onOpenSupplier) { handlers.onOpenSupplier(supplierId); return }
+    // No supplier id: ingest failed to create the card (the alert is raised with
+    // the name it read). Open the new-supplier form prefilled with that name —
+    // the form's own duplicate check catches a supplier that does exist under it.
+    const typedName = (p.typedSupplierName as string | undefined)?.trim()
+    if (t === 'supplier_incomplete' && typedName && handlers.onCreateSupplierFromAlert) {
+      handlers.onCreateSupplierFromAlert(alert)
+      return
+    }
     handlers.onPageChange?.('suppliers')
     return
   }
@@ -534,7 +583,7 @@ export function resolveAlertDestination(
   // job. The card's own "פתח מייל מקורי" button still covers the email whenever
   // payload.messageLink is present.
   if (
-    t === 'statement_save_failed' || t === 'statement_mismatch' ||
+    t === 'statement_save_failed' ||
     t === 'statement_extract_failed'
   ) {
     if (statementId && handlers.onOpenStatement) { handlers.onOpenStatement(statementId); return }
@@ -544,20 +593,39 @@ export function resolveAlertDestination(
   }
 
   if (t === 'delivery_note')      { handlers.onPageChange?.('deliveries');     return }
+  // The weekly backup lives in Settings (its "גיבוי" tab); there is no row to open.
+  if (t === 'backup_failed' || t === 'backup_table_unlisted') { handlers.onPageChange?.('settings'); return }
   // Unknown type — leave the user on the alerts page (no-op).
 }
 
 export default function Alerts({
-  alerts, onMarkRead, onMarkResolved, onDelete,
+  alerts, onMarkRead, onMarkResolved, onDelete, onCreateSupplierFromAlert,
   onOpenInvoice, onOpenInvoiceDuplicate, onOpenInvoiceByGmailMessageId,
   onOpenSupplier, onOpenSupplierByName, onOpenReturn, onOpenStatement, onOpenDeliveryNote, onPageChange,
-  savedScrollY, onScrollSave,
+  savedScrollY, onScrollSave, initialApprovalAlertId = null, onApprovalDone,
 }: AlertsProps) {
   const [typeFilter,   setTypeFilter]   = useState<TypeFilter>('all')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
+  const pager = useShowMore(`${typeFilter}|${statusFilter}`)
   // document_misclassified opens an in-page re-classify popup (not a page nav).
   const [reclassifyAlert, setReclassifyAlert] = useState<Alert | null>(null)
-  const [approvalAlert, setApprovalAlert]     = useState<Alert | null>(null)
+  const [approvalAlertRaw, setApprovalAlert]  = useState<Alert | null>(null)
+  // Arriving with an approval to decide: the popup is open straight away, and
+  // closing it (or deciding) goes back to where she came from.
+  const [arrivalDone, setArrivalDone] = useState(false)
+  const arrivalAlert = !arrivalDone && initialApprovalAlertId
+    ? alerts.find(a => a.id === initialApprovalAlertId && a.status !== 'resolved') ?? null
+    : null
+  const approvalAlert = approvalAlertRaw ?? arrivalAlert
+  const closeApproval = () => {
+    setApprovalAlert(null)
+    if (arrivalAlert && !approvalAlertRaw) { setArrivalDone(true); onApprovalDone?.() }
+  }
+  const [creditPickAlert, setCreditPickAlert] = useState<Alert | null>(null)
+  // Alerts whose decision / re-filing is in flight. A ref, not state: it must
+  // stop a second click in the SAME tick, before any re-render. Without it the
+  // popup closed before the call and the document could be filed twice.
+  const inFlight = useRef(new Set<string>())
 
   // Restore the remembered scroll position after the list has rendered. Using
   // useLayoutEffect (pre-paint) avoids a visible jump from 0 to the saved spot.
@@ -567,28 +635,22 @@ export default function Alerts({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const newCount      = alerts.filter(a => a.status === 'new').length
-  const readCount     = alerts.filter(a => a.status === 'read').length
-  const resolvedCount = alerts.filter(a => a.status === 'resolved').length
+  // Handled (טופל) alerts never reach this screen — useAlerts drops them — but
+  // the guard stays so an optimistic mark cannot flash a handled row.
+  const active    = alerts.filter(a => a.status !== 'resolved')
+  const newCount  = active.filter(a => a.status === 'new').length
+  const readCount = active.filter(a => a.status === 'read').length
 
-  // Resolved alerts drop out of the main view: the default ("all") status filter
-  // shows only unresolved alerts, and resolved ones surface only when the "טופל"
-  // status filter is explicitly selected.
-  const filtered = alerts.filter(a => {
+  const filtered = active.filter(a => {
     if (typeFilter !== 'all' && getAlertTypeConf(a.type).bucket !== typeFilter) return false
-    if (statusFilter === 'all') {
-      if (a.status === 'resolved') return false
-    } else if (a.status !== statusFilter) {
-      return false
-    }
+    if (statusFilter !== 'all' && a.status !== statusFilter) return false
     return true
   })
+  // "הצג עוד 100": the counters above still count every alert.
+  const pageRows = pager.apply(filtered)
 
-  // Denominator for the "showing X of Y" line — the count in the current status
-  // scope (unresolved by default), so it never includes hidden resolved alerts.
-  const visibleTotal = alerts.filter(a =>
-    statusFilter === 'all' ? a.status !== 'resolved' : a.status === statusFilter,
-  ).length
+  // Denominator for the "showing X of Y" line — the count in the current status scope.
+  const visibleTotal = active.filter(a => statusFilter === 'all' || a.status === statusFilter).length
 
   return (
     <div className="space-y-6">
@@ -601,15 +663,17 @@ export default function Alerts({
 
       {/* Summary stat cards */}
       <SummaryCards items={[
-        { label: 'חדש',    value: newCount,      Icon: Bell, tone: 'blue' },
-        { label: 'בטיפול', value: readCount,     Icon: Eye,  tone: 'neutral' },
-        { label: 'טופל',   value: resolvedCount, Icon: Check, tone: 'green' },
+        { label: 'חדש',   value: newCount,  Icon: Bell, tone: 'blue' },
+        { label: 'נקראה', value: readCount, Icon: Eye,  tone: 'neutral' },
       ]} />
 
       {/* Filters — two rows of tabs rather than two rows of chips inside a card.
           The card was doing nothing but holding them together, and the rule under
           each row groups it better than a border around both. */}
-      <div className="space-y-1">
+      {/* v2 (29.11.2026): the two tab rows and the list in ONE white surface; the
+          alert cards become its rows (.ds-flatten) — same order, same words. */}
+      <div style={listSurface} className="ds-flatten">
+      <div className="space-y-1" style={{ padding: '4px 20px 0' }}>
         <FilterTabs
           tabs={[
             { key: 'all' as const, label: 'הכל' },
@@ -621,7 +685,7 @@ export default function Alerts({
         <FilterTabs
           tabs={[
             { key: 'all' as const, label: 'הכל' },
-            ...(Object.keys(STATUS_LABELS) as AlertStatus[]).map(s => ({ key: s, label: STATUS_LABELS[s] })),
+            ...(Object.keys(STATUS_LABELS) as AlertStatus[]).map(s => ({ key: s, label: STATUS_LABELS[s] ?? s })),
           ]}
           value={statusFilter}
           onChange={setStatusFilter}
@@ -631,12 +695,12 @@ export default function Alerts({
       {/* Alert list */}
       {filtered.length === 0 ? (
         <div
-          className="flex flex-col items-center justify-center rounded-2xl bg-white border shadow-sm"
-          style={{ borderColor: '#E2E4E9', minHeight: '220px' }}
+          className="flex flex-col items-center justify-center"
+          style={{ minHeight: '220px' }}
         >
           <div
             className="w-14 h-14 rounded-2xl flex items-center justify-center mb-4"
-            style={{ background: '#F3F4F6' }}
+            style={{ background: 'var(--ds-tag-bg)' }}
           >
             <Bell className="w-6 h-6 text-gray-300" />
           </div>
@@ -644,11 +708,11 @@ export default function Alerts({
           <p className="text-xs text-gray-400 mt-1">שנה את הסינון כדי לראות התראות נוספות</p>
         </div>
       ) : (
-        <div className="space-y-3">
-          <p className="text-xs text-gray-400 text-right font-medium">
+        <div>
+          <p className="text-xs text-gray-400 text-right font-medium" style={{ padding: '12px 20px 8px', margin: 0 }}>
             מציג {filtered.length} מתוך {visibleTotal} התראות
           </p>
-          {filtered.map(alert => (
+          {pageRows.visible.map(alert => (
             <AlertCard
               key={alert.id}
               alert={alert}
@@ -663,7 +727,9 @@ export default function Alerts({
                 if ((alert.type as string) === 'document_misclassified') { setReclassifyAlert(alert); return }
                 // Same reasoning: the approval decision happens here, over the
                 // document, not after navigating away from it.
-                if ((alert.type as string) === 'invoice_approval_required') { setApprovalAlert(alert); return }
+                if ((alert.type as string) === 'invoice_approval_required' ||
+                    (alert.type as string) === 'invoice_date_suspect') { setApprovalAlert(alert); return }
+                if ((alert.type as string) === 'ambiguous_credit_note') { setCreditPickAlert(alert); return }
                 // Remember where we are so we can return here after the alert
                 // is handled (e.g. resolving a duplicate in the popup).
                 onScrollSave?.(window.scrollY)
@@ -677,45 +743,83 @@ export default function Alerts({
                   onOpenDeliveryNote,
                   onOpenStatement,
                   onPageChange,
+                  onCreateSupplierFromAlert,
                 })
               }}
             />
           ))}
+          {pageRows.more}
         </div>
       )}
+      </div>
 
       {approvalAlert && (
         <ApprovalModal
           alert={approvalAlert}
-          onClose={() => setApprovalAlert(null)}
+          onClose={closeApproval}
           onDecide={async (decision) => {
             const a  = approvalAlert
-            const p  = (a.payload ?? {}) as Record<string, unknown>
-            const id = (p.invoiceId as string | undefined) ?? a.relatedId
-            setApprovalAlert(null)
-            if (!id) {
-              console.error('[approval] alert carries no invoiceId — resolving alert only')
-              onMarkResolved(a.id)
-              return
-            }
+            if (inFlight.current.has(a.id)) return
+            inFlight.current.add(a.id)
             try {
-              if (decision === 'approve') {
-                await api.put(`/invoices/${id}/approve`, {})
-              } else {
-                // Rejection deletes the invoice AND its Drive copy, its Storage
-                // copy and its sibling alerts — hadas-api's deleteInvoice owns
-                // all of it. The Drive file goes to the TRASH, not to nothing,
-                // which is the only reason a mistake here is survivable.
-                await api.delete(`/invoices/${id}`)
+              const id = await approvalInvoiceId(a)
+              if (!id) {
+                console.error('[approval] no invoice could be identified for this alert — resolving alert only')
+                closeApproval()
+                onMarkResolved(a.id)
+                return
               }
-            } catch (e) {
-              // Do NOT resolve the alert on a failure: leaving it in the queue is
-              // how the owner finds out the decision did not take.
-              console.error('[approval] decision failed — alert left open:', e)
-              window.alert('הפעולה נכשלה. ההתראה נשארה פתוחה — אפשר לנסות שוב.')
-              return
+              try {
+                if (decision === 'approve') {
+                  await api.put(`/invoices/${id}/approve`, {})
+                } else {
+                  // Rejection deletes the invoice AND its Drive copy, its Storage
+                  // copy and its sibling alerts — hadas-api's deleteInvoice owns
+                  // all of it. The Drive file goes to the TRASH, not to nothing,
+                  // which is the only reason a mistake here is survivable.
+                  await api.delete(`/invoices/${id}`)
+                }
+              } catch (e) {
+                // Do NOT resolve the alert on a failure: leaving it in the queue is
+                // how the owner finds out the decision did not take.
+                console.error('[approval] decision failed — alert left open:', e)
+                closeApproval()
+                window.alert('הפעולה נכשלה. ההתראה נשארה פתוחה — אפשר לנסות שוב.')
+                return
+              }
+              closeApproval()
+              onMarkResolved(a.id)
+            } finally {
+              inFlight.current.delete(a.id)
             }
+          }}
+        />
+      )}
+
+      {creditPickAlert && (
+        <CreditPickModal
+          alert={creditPickAlert}
+          onClose={() => setCreditPickAlert(null)}
+          onOpenInvoice={onOpenInvoice ? (id) => { setCreditPickAlert(null); onOpenInvoice(id) } : undefined}
+          onPick={async (returnId) => {
+            const a = creditPickAlert
+            const invoiceId = String((a.payload as Record<string, unknown> | undefined)?.invoiceId ?? '')
+            if (!invoiceId || inFlight.current.has(a.id)) return false
+            inFlight.current.add(a.id)
+            try {
+              // hadas-api attaches the credit (status RETURN_CREDITED_STATUS) and
+              // resolves the alert server-side too; resolving here updates the list.
+              await api.put(`/returns/${returnId}/credit`, { invoiceId })
+            } catch (e) {
+              console.error('[credit pick] attach failed — alert left open:', e)
+              window.alert(`השיוך לא נשמר — ההתראה נשארה פתוחה.\n${e instanceof Error ? e.message : ''}`)
+              return false
+            } finally {
+              inFlight.current.delete(a.id)
+            }
+            setCreditPickAlert(null)
             onMarkResolved(a.id)
+            return true
           }}
         />
       )}
@@ -737,7 +841,10 @@ export default function Alerts({
           onConfirm={async (docType) => {
             const a = reclassifyAlert
             const p = (a.payload ?? {}) as Record<string, unknown>
-            setReclassifyAlert(null)
+            // The popup stays open until the move lands; a second confirm while
+            // the first is in flight is ignored rather than filed again.
+            if (inFlight.current.has(a.id)) return
+            inFlight.current.add(a.id)
             // Re-file the document into the correct table via hadas-api. If that
             // fails the alert STAYS OPEN: it used to be resolved anyway, and since
             // the alert is the only place an unclassified document lives, a failed
@@ -757,13 +864,37 @@ export default function Alerts({
               console.warn('[reclassify] failed; alert left open:', e)
               window.alert(`הסיווג לא נשמר — ההתראה נשארה פתוחה.\n${e instanceof Error ? e.message : ''}`)
               return
+            } finally {
+              inFlight.current.delete(a.id)
             }
+            setReclassifyAlert(null)
             onMarkResolved(a.id)
           }}
         />
       )}
     </div>
   )
+}
+
+/**
+ * The invoice an approval alert is about. Ingest writes `invoiceId`; an older
+ * alert without it is matched the way lib/invoiceStatus.ts matches alerts to
+ * invoices — the other id keys, then the Gmail message id. The message id is
+ * used only when it names exactly ONE invoice (narrowed by number when the
+ * payload has one): an email can carry several, and rejection deletes.
+ * null = cannot tell which invoice; resolving the alert is then all there is.
+ */
+async function approvalInvoiceId(a: Alert): Promise<string | null> {
+  const p = (a.payload ?? {}) as Record<string, unknown>
+  const direct = (p.invoiceId ?? p.existingInvoiceId ?? p.duplicateInvoiceId ?? a.relatedId) as string | undefined
+  if (direct) return direct
+  const gm = p.gmailMessageId as string | undefined
+  if (!gm) return null
+  const { data, error } = await supabase.from('invoices_v').select('id, invoice_number').eq('gmail_message_id', gm)
+  if (error || !data) return null
+  const num = (p.invoiceNumber as string | undefined) ?? ''
+  const rows = num ? data.filter(r => r.invoice_number === num) : data
+  return rows.length === 1 ? String(rows[0].id) : null
 }
 
 // ── Approval popup (invoice_approval_required) ──────────────────────────────
@@ -784,6 +915,9 @@ function ApprovalModal({
   onDecide: (decision: 'approve' | 'reject') => void
 }) {
   const p = (alert.payload ?? {}) as Record<string, unknown>
+  // One popup, two gates: the same figures, document and approve / reject; only
+  // the question at the top differs.
+  const isDateGate  = (alert.type as string) === 'invoice_date_suspect'
   const driveLink   = p.driveFileLink as string | undefined
   const storagePath = p.storageUrl    as string | undefined
   const mailLink    = p.messageLink   as string | undefined
@@ -794,7 +928,7 @@ function ApprovalModal({
   useLayoutEffect(() => {
     if (!storagePath) return
     let alive = true
-    supabase.storage.from('documents').createSignedUrl(storagePath, 120).then(({ data }) => {
+    signedDocUrl(storagePath, 120).then((data) => {
       if (alive && data?.signedUrl) setDocUrl(data.signedUrl)
     })
     return () => { alive = false }
@@ -818,6 +952,106 @@ function ApprovalModal({
     ['קטגוריה',        String(p.category ?? '') || '—'],
   ]
 
+  // DOC-04 (30.11): the same frame as the duplicate comparison — document on
+  // the right, figures on the left, the decision in the bottom row.
+  const links = (driveLink || mailLink) ? (
+    <div style={{ display: 'flex', gap: '12px', marginTop: '10px', flexWrap: 'wrap' }}>
+      {driveLink && (
+        <a {...externalLinkProps(driveLink)} style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--brand-primary)' }}>
+          פתיחה ב-Drive ↗
+        </a>
+      )}
+      {mailLink && (
+        <a href={mailLink} onClick={(e) => { e.preventDefault(); void openEmail(mailLink, p.subject as string | undefined).then((how) => { if (how !== 'opened') window.alert(emailOpenNote(how)) }) }} style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--brand-primary)' }}>
+          פתיחת המייל ↗
+        </a>
+      )}
+    </div>
+  ) : null
+
+  return (
+    <DocDecisionDialog
+      title={isDateGate ? 'תאריך חשוד — נדרש אישור' : 'חשבונית גדולה — נדרש אישור'}
+      icon={<ShieldCheck className="w-5 h-5" style={{ color: 'var(--ds-st-wait)' }} />}
+      lead={isDateGate
+        ? alert.description
+        : <>הסכום לפני מע״מ עבר את סף האישור{p.threshold != null ? ` (${ils(p.threshold)})` : ''}.
+            {' '}החשבונית כבר נשמרה ונספרת ביתרת הספק — נותרה ההכרעה.</>}
+      docs={[{
+        key: 'doc', label: 'החשבונית',
+        url: docUrl ?? (storagePath ? null : (driveLink ?? null)),
+        previewSrc: docUrl ?? undefined,
+        loading: !!storagePath && !docUrl,
+        emptyText: 'אין תצוגת מסמך — אפשר לפתוח ב-Drive',
+      }]}
+      details={(
+        <div>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13.5px' }}>
+            <tbody>
+              {rows.map(([k, v]) => (
+                <tr key={k} style={{ borderBottom: '1px solid var(--ds-row-line)' }}>
+                  <td style={{ padding: '9px 0', color: 'var(--ds-text-2)', whiteSpace: 'nowrap' }}>{k}</td>
+                  <td style={{ padding: '9px 0', fontWeight: 700, color: 'var(--ds-text)', textAlign: 'left', fontVariantNumeric: 'tabular-nums' }}>{v}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {links}
+        </div>
+      )}
+      busy={busy}
+      onClose={onClose}
+      actions={(
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          <button type="button" onClick={() => { setBusy(true); onDecide('approve') }} disabled={busy} style={decisionBtn.keep(busy)}>אישור החשבונית</button>
+          <button type="button" onClick={() => setConfirming(true)} disabled={busy} style={decisionBtn.destroy()}>דחייה ומחיקה</button>
+        </div>
+      )}
+      confirm={confirming ? (
+        <ConfirmBox
+          title="למחוק את החשבונית?"
+          body={<>השורה תימחק מהמערכת, היתרה של {String(p.supplierName ?? 'הספק')} תרד ב-{ils(p.totalAmount)},
+            והקובץ יעבור ל<b>אשפת ה-Drive</b> (משם אפשר לשחזר). גם התראות אחרות מאותו מייל ייסגרו.</>}
+        >
+          <button type="button" onClick={() => { setBusy(true); onDecide('reject') }} disabled={busy} style={decisionBtn.confirmYes(busy)}>כן, למחוק</button>
+          <button type="button" onClick={() => setConfirming(false)} disabled={busy} style={decisionBtn.confirmNo()}>ביטול</button>
+        </ConfirmBox>
+      ) : null}
+    />
+  )
+}
+
+// ── Pick a return for a credit note (ambiguous_credit_note) ─────────────────
+// The credit note fits two or more open returns of its supplier, all of the same
+// amount — the rule never picks between them (owner, 25.11.2026), so nothing was
+// attached and no return was opened. The candidates come from the alert payload
+// (`ambiguousCreditAlert` in lib/matching.ts writes it); picking one calls
+// PUT /returns/:id/credit. Alerts are manager-only (RLS), so the amounts here are
+// never in front of an employee.
+type CreditCandidate = { id: string; date: string; amount: number; reason: string; status: string; createdBy: string }
+
+function CreditPickModal({
+  alert, onClose, onPick, onOpenInvoice,
+}: {
+  alert: Alert
+  onClose: () => void
+  onPick: (returnId: string) => Promise<boolean>
+  onOpenInvoice?: (invoiceId: string) => void
+}) {
+  const p = (alert.payload ?? {}) as Record<string, unknown>
+  const candidates = (Array.isArray(p.candidates) ? p.candidates : []) as CreditCandidate[]
+  const [busy, setBusy] = useState<string | null>(null)
+  const ils = (v: unknown): string => {
+    const n = Number(v ?? NaN)
+    if (!Number.isFinite(n)) return '—'
+    return '\u20AA' + Math.abs(n).toLocaleString('he-IL', { maximumFractionDigits: 2 })
+  }
+  const dmy = (iso: unknown): string => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso ?? ''))
+    return m ? `${m[3]}/${m[2]}/${m[1].slice(2)}` : '—'
+  }
+  const invoiceId = String(p.invoiceId ?? '')
+
   return (
     <div
       onClick={onClose}
@@ -826,125 +1060,59 @@ function ApprovalModal({
       <div
         onClick={(e) => e.stopPropagation()}
         dir="rtl"
-        style={{ background: 'white', borderRadius: '20px', width: '100%', maxWidth: '720px', maxHeight: '92vh', overflowY: 'auto' }}
+        data-testid="credit-pick-modal"
+        style={{ background: 'white', borderRadius: '20px', width: '100%', maxWidth: '560px', maxHeight: '92vh', overflowY: 'auto' }}
       >
-        {/* Header */}
-        <div style={{ padding: '18px 22px', borderBottom: '1px solid #EEEEF2', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#9CA3AF', padding: '4px' }}>
+        <div style={{ padding: '18px 22px', borderBottom: '1px solid var(--ds-border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ds-muted)', padding: '4px' }}>
             <X className="w-5 h-5" />
           </button>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <h2 style={{ fontSize: '17px', fontWeight: 600, color: '#1F2937', margin: 0 }}>חשבונית גדולה — נדרש אישור</h2>
-            <ShieldCheck className="w-5 h-5" style={{ color: '#C2410C' }} />
+            <h2 style={{ fontSize: '17px', fontWeight: 600, color: 'var(--ds-text)', margin: 0 }}>לאיזו חזרה שייך הזיכוי?</h2>
+            <Receipt className="w-5 h-5" style={{ color: 'var(--ds-st-wait)' }} />
           </div>
         </div>
 
-        <div style={{ padding: '16px 22px 0' }}>
-          <p style={{ fontSize: '13px', color: '#6B7280', margin: '0 0 12px', lineHeight: 1.6 }}>
-            הסכום לפני מע״מ עבר את סף האישור{p.threshold != null ? ` (${ils(p.threshold)})` : ''}.
-            החשבונית כבר נשמרה ונספרת ביתרת הספק — נותרה ההכרעה.
+        <div style={{ padding: '16px 22px 4px' }}>
+          <p style={{ fontSize: '13.5px', color: 'var(--ds-text)', margin: 0, lineHeight: 1.7 }}>
+            זיכוי {String(p.invoiceNumber ?? '') || 'ללא מספר'} מ-{String(p.supplierName ?? '') || 'הספק'} מתאריך {dmy(p.invoiceDate)} בסך <b>{ils(p.amount)}</b> מתאים
+            ל-{candidates.length} חזרות פתוחות באותו סכום. המערכת לא בוחרת ביניהן — בחרי את החזרה שהזיכוי סוגר.
           </p>
+          {invoiceId && onOpenInvoice && (
+            <button
+              onClick={() => onOpenInvoice(invoiceId)}
+              style={{ marginTop: '6px', background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: '12.5px', fontWeight: 700, color: 'var(--brand-primary)', fontFamily: 'inherit' }}
+            >פתיחת חשבונית הזיכוי ↗</button>
+          )}
         </div>
 
-        {/* Figures + document, side by side */}
-        <div style={{ padding: '0 22px', display: 'flex', gap: '14px', flexWrap: 'wrap' }}>
-          <div style={{ flex: '1 1 260px', minWidth: 0 }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13.5px' }}>
-              <tbody>
-                {rows.map(([k, v]) => (
-                  <tr key={k}>
-                    <td style={{ padding: '7px 0', color: '#6B7280', whiteSpace: 'nowrap' }}>{k}</td>
-                    <td style={{ padding: '7px 0', fontWeight: 600, color: '#1F2125', textAlign: 'left', fontVariantNumeric: 'tabular-nums' }}>{v}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {(driveLink || mailLink) && (
-              <div style={{ display: 'flex', gap: '10px', marginTop: '8px', flexWrap: 'wrap' }}>
-                {driveLink && (
-                  <a {...externalLinkProps(driveLink)} style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--brand-primary)' }}>
-                    פתיחה ב-Drive ↗
-                  </a>
-                )}
-                {mailLink && (
-                  <a href={mailLink} onClick={(e) => { e.preventDefault(); void openEmail(mailLink, p.subject as string | undefined) }} style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--brand-primary)' }}>
-                    פתיחת המייל ↗
-                  </a>
-                )}
-              </div>
-            )}
-          </div>
-
-          <div style={{ flex: '1 1 280px', minWidth: 0 }}>
-            {docUrl ? (
-              <div style={{ height: '300px', border: '1px solid #E2E4E9', borderRadius: '12px', background: '#F9FAFB', overflow: 'hidden' }}>
-                <DocumentBody url={docUrl} previewSrc={docUrl} />
-              </div>
-            ) : (
-              <div style={{ height: '300px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid #E2E4E9', borderRadius: '12px', background: '#F9FAFB', color: '#9CA3AF', fontSize: '13px', textAlign: 'center', padding: '12px' }}>
-                {storagePath ? 'טוען את המסמך…' : 'אין תצוגת מסמך — אפשר לפתוח ב-Drive'}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Decision */}
-        <div style={{ padding: '18px 22px 22px' }}>
-          {!confirming ? (
-            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-              <button
-                onClick={() => { setBusy(true); onDecide('approve') }}
-                disabled={busy}
-                style={{
-                  flex: '1 1 200px', height: '46px', borderRadius: '12px', border: 'none', fontWeight: 700,
-                  fontSize: '15px', fontFamily: 'inherit', cursor: busy ? 'wait' : 'pointer',
-                  background: 'var(--brand-primary)', color: 'white', opacity: busy ? 0.6 : 1,
-                }}
-              >אישור החשבונית</button>
-              <button
-                onClick={() => setConfirming(true)}
-                disabled={busy}
-                style={{
-                  flex: '1 1 200px', height: '46px', borderRadius: '12px', fontWeight: 700,
-                  fontSize: '15px', fontFamily: 'inherit', cursor: 'pointer',
-                  background: 'white', color: '#B91C1C', border: '1.5px solid #FCA5A5',
-                }}
-              >דחייה ומחיקה</button>
-            </div>
-          ) : (
-            <div style={{ border: '1.5px solid #FCA5A5', background: '#FEF2F2', borderRadius: '14px', padding: '14px 16px' }}>
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', marginBottom: '10px' }}>
-                <AlertOctagon className="w-5 h-5" style={{ color: '#B91C1C', flexShrink: 0, marginTop: '1px' }} />
-                <div>
-                  <p style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: '#B91C1C' }}>למחוק את החשבונית?</p>
-                  <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#7F1D1D', lineHeight: 1.6 }}>
-                    השורה תימחק מהמערכת, היתרה של {String(p.supplierName ?? 'הספק')} תרד ב-{ils(p.totalAmount)},
-                    והקובץ יעבור ל<b>אשפת ה-Drive</b> (משם אפשר לשחזר). גם התראות אחרות מאותו מייל ייסגרו.
-                  </p>
+        <div style={{ padding: '10px 22px 22px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          {candidates.length === 0 && (
+            <p style={{ fontSize: '13px', color: 'var(--ds-muted)', margin: 0 }}>אין פרטי חזרות בהתראה — אפשר לשייך מתוך מסך החזרות.</p>
+          )}
+          {candidates.map(c => (
+            <div key={c.id} style={{ border: '1px solid var(--ds-border)', borderRadius: '14px', padding: '12px 14px', display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+                <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--ds-text)' }}>{c.reason || 'חזרה'}</div>
+                <div style={{ fontSize: '12.5px', color: 'var(--ds-text-2)', marginTop: '2px' }}>
+                  {dmy(c.date)} · {ils(c.amount)}{c.createdBy ? ` · ${c.createdBy}` : ''}
                 </div>
               </div>
-              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                <button
-                  onClick={() => { setBusy(true); onDecide('reject') }}
-                  disabled={busy}
-                  style={{
-                    flex: '1 1 180px', height: '44px', borderRadius: '12px', border: 'none', fontWeight: 700,
-                    fontSize: '14.5px', fontFamily: 'inherit', cursor: busy ? 'wait' : 'pointer',
-                    background: '#B91C1C', color: 'white', opacity: busy ? 0.6 : 1,
-                  }}
-                >כן, למחוק</button>
-                <button
-                  onClick={() => setConfirming(false)}
-                  disabled={busy}
-                  style={{
-                    flex: '1 1 120px', height: '44px', borderRadius: '12px', fontWeight: 700,
-                    fontSize: '14.5px', fontFamily: 'inherit', cursor: 'pointer',
-                    background: 'white', color: '#6B7280', border: '1.5px solid #E2E4E9',
-                  }}
-                >ביטול</button>
-              </div>
+              <button
+                disabled={busy !== null}
+                onClick={async () => {
+                  setBusy(c.id)
+                  const ok = await onPick(c.id)
+                  if (!ok) setBusy(null)
+                }}
+                style={{
+                  flex: '0 0 auto', height: '40px', padding: '0 16px', borderRadius: '12px', border: 'none', fontWeight: 700,
+                  fontSize: '14px', fontFamily: 'inherit', cursor: busy ? 'wait' : 'pointer',
+                  background: 'var(--brand-primary)', color: 'white', opacity: busy && busy !== c.id ? 0.5 : 1,
+                }}
+              >{busy === c.id ? 'משייך…' : 'שיוך לחזרה זו'}</button>
             </div>
-          )}
+          ))}
         </div>
       </div>
     </div>

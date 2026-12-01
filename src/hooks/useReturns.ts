@@ -1,10 +1,18 @@
 import { useState, useEffect, useCallback } from 'react'
+import { reportRead } from '../lib/readHealth'
+import { readAll } from '../lib/readAll'
 import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
 import { isoToDisplay } from '../lib/dates'
 import { subscribe } from '../lib/dataBus'
+import { returnState, RETURN_AWAITING_STATUS, RETURN_REJECTED_STATUS, type ReturnState } from '../lib/matching'
 
-export type ReturnStatus = 'אושר' | 'בטיפול' | 'נדחה'
+/**
+ * The STORED status column — free text on old rows (`אושר`/`בטיפול`/`נדחה`/
+ * `הסתיים`), the three words of `RETURN_STATE_LABEL` from 28.11.2026 on. Never
+ * read it to decide anything: `state` below is the one answer.
+ */
+export type ReturnStatus = string
 
 export interface ReturnEntry {
   id:                       string
@@ -17,6 +25,8 @@ export interface ReturnEntry {
   detail:                   string        // DB: detail
   originalInvoiceId:        string | null // DB: invoice_id
   status:                   ReturnStatus
+  /** ממתינה לזיכוי / זוכתה / נדחתה — `returnState` (lib/matching.ts), the ONE derivation. */
+  state:                    ReturnState
   employeeId:               string | null  // DB: employee_id (FK → employees)
   createdBy:                string         // display only — derived from employees join or legacy created_by text
   driveFileLink?:           string         // DB: drive_file_link
@@ -28,6 +38,12 @@ export interface ReturnEntry {
   source?:                  string | null  // DB: source (manual | email) — may be absent
   gmailMessageId?:          string | null  // DB: gmail_message_id
   messageLink?:             string | null  // DB: message_link
+  // ── Matching (31.10.2026) — the credit note recorded as a negative invoice ──
+  creditInvoiceId?:         string | null  // DB: credit_invoice_id
+  /** 'auto' = the credit note found this open return; 'manual' = she attached it. */
+  matchedBy?:               string | null  // DB: matched_by
+  /** The return was CREATED by a credit note that found no open return. */
+  openedByCredit?:          boolean        // DB: opened_by_credit
 }
 
 
@@ -43,7 +59,7 @@ export function useReturns() {
         { data: suppRows },
         { data: empRows },
       ] = await Promise.all([
-        supabase.from('returns').select('*'),
+        readAll(() => supabase.from('returns_v').select('*').order('id')),
         supabase.from('suppliers_v').select('id, name'),
         supabase.from('employees').select('id, name'),
       ])
@@ -68,7 +84,8 @@ export function useReturns() {
           reason:                    r.reason       ?? '',
           detail:                    r.detail       ?? '',
           originalInvoiceId:         r.invoice_id   ?? null,
-          status:                    r.status       as ReturnStatus ?? 'בטיפול',
+          status:                    (r.status as ReturnStatus | null) ?? RETURN_AWAITING_STATUS,
+          state:                     returnState(r),
           employeeId:                r.employee_id  ?? null,
           createdBy:                 empMap[r.employee_id] ?? r.created_by ?? '',
           driveFileLink:             r.drive_file_link ?? '',
@@ -78,14 +95,19 @@ export function useReturns() {
           source:                    r.source          ?? null,
           gmailMessageId:            r.gmail_message_id ?? null,
           messageLink:               r.message_link     ?? null,
+          creditInvoiceId:           r.credit_invoice_id ?? null,
+          matchedBy:                 r.matched_by       ?? null,
+          openedByCredit:            !!r.opened_by_credit,
         })) as ReturnEntry[])
         setError(null)
+        reportRead('returns', null)
       } else {
-        setData([])
+        // Keep the last good rows: an empty list would read as "none".
+        reportRead('returns', err?.message ?? 'read failed')
         setError(err?.message ?? 'שגיאה בטעינת ההחזרות')
       }
     } catch (e) {
-      setData([])
+      reportRead('returns', e instanceof Error ? e.message : String(e))
       setError(e instanceof Error ? e.message : 'שגיאה בטעינת ההחזרות')
     } finally {
       setLoading(false)
@@ -97,9 +119,9 @@ export function useReturns() {
 
   useEffect(() => subscribe(['returns'], load), [load])
 
-  const create = async (body: Omit<ReturnEntry, 'id'>) => {
+  const create = async (body: Omit<ReturnEntry, 'id' | 'state'>) => {
     // Strip display-only fields before sending to API
-    const { supplier: _s, date: _d, createdBy: _cb, ...rest } = body as ReturnEntry
+    const { supplier: _s, date: _d, createdBy: _cb, state: _st, ...rest } = body as ReturnEntry
     console.log('[useReturns] create payload:', rest)
     try {
       const res = await api.post('/returns', rest)
@@ -115,7 +137,7 @@ export function useReturns() {
 
   const update = async (id: string, body: Partial<ReturnEntry>) => {
     // Strip display-only fields before sending to API
-    const { supplier: _s, date: _d, id: _id, createdBy: _cb, ...rest } = body as ReturnEntry
+    const { supplier: _s, date: _d, id: _id, createdBy: _cb, state: _st, ...rest } = body as ReturnEntry
     console.log('[useReturns] update payload:', { id, ...rest })
     try {
       const res = await api.put(`/returns/${id}`, rest)
@@ -143,5 +165,15 @@ export function useReturns() {
     }
   }
 
-  return { data, loading, error, create, update, updateStatus }
+  /** Mark a waiting return rejected by the supplier, or undo it ("ביטול דחייה"). */
+  const setRejected = (id: string, rejected: boolean) =>
+    updateStatus(id, rejected ? RETURN_REJECTED_STATUS : RETURN_AWAITING_STATUS)
+
+  /** Attach a credit note (a negative invoice) to an open return by hand. */
+  const attachCredit = async (id: string, invoiceId: string) => {
+    await api.put(`/returns/${encodeURIComponent(id)}/credit`, { invoiceId })
+    await load()
+  }
+
+  return { data, loading, error, create, update, updateStatus, setRejected, attachCredit }
 }

@@ -1,13 +1,26 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
-import { resolveInvoiceFolder, driveMoveFile, driveGetFolderLink, driveTrashFile,
-         driveEnsureFolder, driveFindFolder, driveListChildren, isDriveFolder } from "../_shared/drive-filing.ts";
+import { resolveInvoiceFolder, driveMoveFile, driveGetFolderLink, driveTrashFile } from "../_shared/drive-filing.ts";
+import { jobOk, jobFailed, isGoogleAuthError } from "../_shared/job-health.ts";
 import { getGoogleAccessToken, googleConfigured } from "../_shared/google-auth.ts";
 import { round2 } from "../_shared/vat.ts";
 // The supplier ledger engine — byte-locked twin of src/lib/ledgerEngine.ts (see
 // scripts/check-twins.mjs). Reconciling a statement here MUST use the same engine
 // the screen and invoices-ingest use, or this function becomes a FOURTH copy of the
 // balance rule — the exact failure spec/06-RULES.md §9 exists to prevent.
-import { buildLedger, statementDiff, statementVerdict, type ResetLike } from "../_shared/ledgerEngine.ts";
+import { buildLedger, statementDiff, type ResetLike } from "../_shared/ledgerEngine.ts";
+// The line-item text format, byte-locked twin of src/lib/lineItemsFormat.ts — used to
+// put the stored prices back when an employee saves an item list she was shown
+// without them (20261106000000_employee_line_items_mask).
+import { linesToText, restoreStoredPrices, stripPrices } from "../_shared/lineItemsFormat.ts";
+// The matching rules — Deno twin of src/lib/matching.ts (scripts/check-twins.mjs).
+// POST /matching/run must decide exactly as the screens that explain its results,
+// or Settings → התאמות would list a reason the job does not act on.
+import {
+  autoMatchPayments, matchDeliveries, returnForCredit, ambiguousCreditAlert, AMBIGUOUS_CREDIT_ALERT, RETURN_CREDITED_STATUS,
+  RETURN_AWAITING_STATUS, RETURN_REJECTED_STATUS, returnState,
+  MATCHING_START_KEY, PAY_AUTO_KEY, MATCHING_LAST_RUN_KEY,
+  type DnLink, type InvoicePaymentLink, type PaymentReject,
+} from "../_shared/matching.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -15,6 +28,41 @@ const CORS = {
     "authorization, x-client-info, apikey, content-type, x-hadas-key",
   "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
 };
+
+/**
+ * A write whose failure must not pass in silence (29.11.2026). supabase-js
+ * RETURNS a DB error, it does not throw — and a dozen follow-up writes in this
+ * file (re-links, resets, alert closes, cleanups) were simply awaited and
+ * forgotten, so a failed one left the data half-changed while the request
+ * reported success. This writes the failure to system_logs — the owner's
+ * "לוגי מערכת", not just the function console — and returns false so the
+ * caller can add it to the reply's `warnings`.
+ */
+async function checkWrite(
+  supabase: SupabaseClient,
+  res: { error: { message: string; code?: string } | null },
+  what: string,
+  context: Record<string, unknown> = {},
+): Promise<boolean> {
+  if (!res.error) return true;
+  console.error(`[hadas-api] ${what} failed: ${res.error.message}`);
+  try {
+    await supabase.from("system_logs").insert({
+      source: "hadas-api", level: "error", message: `${what} failed: ${res.error.message}`,
+      context: { ...context, action: what, ok: false, code: res.error.code ?? null },
+    });
+  } catch { /* the console line above is the last resort */ }
+  return false;
+}
+
+/** The same, for a failure that is an exception (Drive, Gmail, Storage). */
+async function logFailure(supabase: SupabaseClient, what: string, err: unknown, context: Record<string, unknown> = {}): Promise<void> {
+  const message = err instanceof Error ? err.message : String(err);
+  await checkWrite(supabase, { error: { message } }, what, context);
+  // A Drive/Gmail action from a screen that failed because Google refused the
+  // token: the same single google_auth_failed alert the scheduled jobs raise.
+  if (isGoogleAuthError(message)) await jobFailed(supabase, "hadas-api", message, { raiseFailing: false });
+}
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -126,14 +174,16 @@ async function updateSupplier(req: Request, supabase: SupabaseClient, id: string
 
   // PART 3C: completing details (needs_details=false) resolves the supplier_incomplete
   // alert(s) for this supplier — same "resolved → hidden" super-rule as other alerts.
+  const warnings: string[] = [];
   if (body.needs_details === false || body.needsDetails === false) {
-    await supabase.from("alerts")
+    const ok = await checkWrite(supabase, await supabase.from("alerts")
       .update({ status: "resolved", resolved_at: new Date().toISOString() })
       .eq("type", "supplier_incomplete")
       .eq("payload->>supplierId", id)
-      .neq("status", "resolved");
+      .neq("status", "resolved"), "resolve supplier_incomplete alert", { supplierId: id });
+    if (!ok) warnings.push("הפרטים נשמרו, אבל ההתראה 'ספק חדש — השלימי פרטים' לא נסגרה. אפשר לסמן אותה כטופלה ידנית.");
   }
-  return json({ success: true });
+  return json({ success: true, warnings });
 }
 
 // undefined = "not sent, leave the column alone"; [] = "cleared".
@@ -161,9 +211,12 @@ async function deleteSupplier(supabase: SupabaseClient, id: string): Promise<Res
   ];
   const blocking: string[] = [];
   for (const dep of DEPENDENTS) {
-    const { count } = await supabase.from(dep.table)
+    const { count, error: cntErr } = await supabase.from(dep.table)
       .select("*", { count: "exact", head: true })
       .eq("supplier_id", id);
+    // An unreadable count is not zero: a null used to pass the guard, and only
+    // the foreign key stood between the delete and the records.
+    if (cntErr) return json({ error: `לא ניתן לבדוק אם לספק יש ${dep.label} — הספק לא נמחק. (${cntErr.message})` }, 500);
     if (count && count > 0) blocking.push(dep.label);
   }
   if (blocking.length > 0) {
@@ -193,7 +246,7 @@ async function mergeSuppliers(req: Request, supabase: SupabaseClient): Promise<R
   if (!fromId || !intoId || fromId === intoId)
     return json({ error: "fromId and intoId (distinct) are required" }, 400);
 
-  const { data: from } = await supabase.from("suppliers").select("id, name, hp").eq("id", fromId).maybeSingle();
+  const { data: from } = await supabase.from("suppliers").select("id, name, hp, opening_balance, payment_arrangement").eq("id", fromId).maybeSingle();
   const { data: into } = await supabase.from("suppliers").select("id, name, hp").eq("id", intoId).maybeSingle();
   if (!from || !into) return json({ error: "Supplier not found", code: "NOT_FOUND" }, 404);
 
@@ -209,18 +262,62 @@ async function mergeSuppliers(req: Request, supabase: SupabaseClient): Promise<R
   const hpCarryOver = !intoHp && !!fromHp;                          // kept card inherits removed card's ח.פ
   const hpConflict  = !!fromHp && !!intoHp && fromHp !== intoHp;    // different ח.פ → likely NOT the same vendor
 
+  // What the merge would refuse, or would change in the kept card's balance —
+  // shown BEFORE she confirms (second review, 01.12, ח4).
+  const { count: resetCount } = await supabase.from("ledger_resets").select("id", { count: "exact", head: true }).eq("supplier_id", fromId);
+  const blockers: string[] = [];
+  if (Number(from.opening_balance ?? 0) !== 0) blockers.push(`יתרת פתיחה ${from.opening_balance}`);
+  if (from.payment_arrangement) blockers.push("בהסדר תשלום");
+  if ((resetCount ?? 0) > 0) blockers.push("איפוס כרטסת");
+  // Same invoice numbers on both cards (the owner's rule: same amount → duplicate;
+  // a different amount → an alert, both keep counting).
+  const fromInv = await fetchAll(supabase, "invoices", "id, invoice_number, total_amount, is_duplicate, duplicate_ok", ["id"], q => q.eq("supplier_id", fromId));
+  const intoInv = await fetchAll(supabase, "invoices", "id, invoice_number, total_amount, is_duplicate", ["id"], q => q.eq("supplier_id", intoId));
+  const intoNums = new Map<string, unknown[]>();
+  for (const k of intoInv) {
+    if (k.is_duplicate || Number(k.total_amount ?? 0) < 0) continue;
+    const n = String(k.invoice_number ?? "").trim(); if (!n) continue;
+    intoNums.set(n, [...(intoNums.get(n) ?? []), k.total_amount]);
+  }
+  let sameNumberSameAmount = 0, sameNumberOtherAmount = 0;
+  for (const f of fromInv) {
+    // Same filter as merge_suppliers() itself (third review, ק-ד): a moved row
+    // already marked duplicate_ok is not counted.
+    if (f.is_duplicate || f.duplicate_ok || Number(f.total_amount ?? 0) < 0) continue;
+    const amts = intoNums.get(String(f.invoice_number ?? "").trim()); if (!amts) continue;
+    if (f.total_amount != null && amts.some(a => Number(a) === Number(f.total_amount))) sameNumberSameAmount++;
+    else sameNumberOtherAmount++;
+  }
+
   if (dryRun) {
     return json({
       preview: true,
       from: { id: from.id, name: from.name, hp: from.hp },
       into: { id: into.id, name: into.name, hp: into.hp },
       counts, hpCarryOver, hpConflict,
+      blockers, sameNumberSameAmount, sameNumberOtherAmount,
+      warnings: blockers.length
+        ? [`אי אפשר למזג: לכרטיס "${from.name}" יש ${blockers.join(", ")}. יש לטפל בזה בכרטיס עצמו לפני המיזוג.`]
+        : (sameNumberSameAmount + sameNumberOtherAmount > 0
+          ? [`במיזוג: ${sameNumberSameAmount} חשבוניות עם מספר וסכום זהים יסומנו ככפולות, ${sameNumberOtherAmount} עם מספר זהה וסכום שונה יקבלו התראה.`]
+          : undefined),
     });
   }
 
   const { data, error } = await supabase.rpc("merge_suppliers", { p_from: fromId, p_into: intoId });
-  if (error) return json({ error: error.message }, 500);
-  return json({ success: true, into: { id: into.id, name: into.name }, moved: data });
+  if (error) {
+    // The function's own refusals carry their reason in words (MERGE_BLOCKED).
+    const m = /MERGE_BLOCKED:\s*(.*)$/s.exec(error.message ?? "");
+    if (m) return json({ error: m[1].trim(), code: "MERGE_BLOCKED" }, 409);
+    return json({ error: error.message }, 500);
+  }
+  // Clashing numbers are flagged, not refused (20261201000000) — say so on screen.
+  const dups = Number((data as Record<string, unknown> | null)?.duplicates_flagged ?? 0);
+  const diff = Number((data as Record<string, unknown> | null)?.same_number_other_amount ?? 0);
+  const warnings: string[] = [];
+  if (dups > 0) warnings.push(`במיזוג ${dups === 1 ? "חשבונית אחת" : `${dups} חשבוניות`} עם מספר וסכום שכבר קיימים בכרטיס סומנו ככפולות. ההשוואה בהתראות.`);
+  if (diff > 0) warnings.push(`במיזוג ${diff === 1 ? "חשבונית אחת" : `${diff} חשבוניות`} עם מספר שכבר קיים בכרטיס אבל בסכום שונה — שתיהן נספרות, ונפתחה התראה להשוואה.`);
+  return json({ success: true, into: { id: into.id, name: into.name }, moved: data, warnings: warnings.length ? warnings : undefined });
 }
 
 // ─── Invoices ─────────────────────────────────────────────────────────────────
@@ -245,7 +342,7 @@ function invoiceToRow(body: Record<string, unknown>): Record<string, unknown> {
     "message_link", "received_at", "execution_log_url", "ai_confidence",
     "is_duplicate", "has_error", "status", "category",
     "invoice_type", "external_link", "error_reason", "html_content",
-    "ai_missing_fields", "transferred_at", "notes", "partial_return",
+    "ai_missing_fields", "notes", "partial_return",
   ];
   for (const col of SNAKE) {
     if (body[col] !== undefined) row[col] = body[col];
@@ -273,6 +370,9 @@ function invoiceToRow(body: Record<string, unknown>): Record<string, unknown> {
     decodeQuality:     "ai_confidence",
     status:            "status",
     isDuplicate:       "is_duplicate",
+    // "Both are fine" in the duplicates dialog — exempts the row from the
+    // one-number-per-supplier index (migration 20261129000000).
+    duplicateOk:       "duplicate_ok",
     hasError:          "has_error",
     isPartialReturn:   "partial_return",
   };
@@ -280,10 +380,8 @@ function invoiceToRow(body: Record<string, unknown>): Record<string, unknown> {
     if (body[fe] !== undefined) row[db] = body[fe];
   }
 
-  // sentToAccountant boolean → transferred_at timestamp
-  if (body.sentToAccountant !== undefined) {
-    row.transferred_at = body.sentToAccountant ? new Date().toISOString() : null;
-  }
+  // `transferred_at` ("הועבר לרו״ח") is no longer written: the owner dropped the
+  // mark on 28.11.2026. The column stays for the history it holds; nothing reads it.
 
   return row;
 }
@@ -313,6 +411,8 @@ async function updateInvoice(req: Request, supabase: SupabaseClient, id: string)
   // החזר חלקי moves the file the same way: the month folder's "החזר חלקי"
   // subfolder (resolveInvoiceFolder), and back out when the mark is removed.
   let drive = "unchanged";
+  // Where the file was, so a refused update can put it back (see below).
+  let movedBack: { fileId: string; date: string; partial: boolean } | null = null;
   if (row.invoice_date !== undefined || row.partial_return !== undefined) {
     const { data: cur } = await supabase
       .from("invoices")
@@ -338,6 +438,7 @@ async function updateInvoice(req: Request, supabase: SupabaseClient, id: string)
         const token   = await getGoogleAccessToken();
         const target  = await resolveInvoiceFolder(token, newDate, newPartial);
         await driveMoveFile(token, fileId, target.fileFolderId);
+        if (oldDate) movedBack = { fileId, date: oldDate, partial: oldPartial };
         const newLink = await driveGetFolderLink(token, target.monthFolderId);
         if (newLink) {
           // Mirror ingest: month_folder_link and drive_folder_link both point at
@@ -358,14 +459,37 @@ async function updateInvoice(req: Request, supabase: SupabaseClient, id: string)
       } catch (e) {
         // Do NOT abort — a Drive failure must not strand the date edit.
         console.error("[updateInvoice] Drive re-file failed — skipping:", e instanceof Error ? e.message : e);
+        await logFailure(supabase, "move invoice file in Drive after date change", e, { invoiceId: id });
         drive = "move_failed";
       }
     }
   }
 
   const { error } = await supabase.from("invoices").update(row).eq("id", id);
-  if (error) return json({ error: error.message }, 500);
-  return json({ success: true, drive });
+  if (error) {
+    // The file moved first; a refused update must not leave it in the new
+    // month's folder (review 01.12, finding 10). Put it back, best-effort.
+    if (movedBack) {
+      try {
+        const token = await getGoogleAccessToken();
+        const back = await resolveInvoiceFolder(token, movedBack.date, movedBack.partial);
+        await driveMoveFile(token, movedBack.fileId, back.fileFolderId);
+      } catch (e) {
+        await logFailure(supabase, "move invoice file back after a refused update", e, { invoiceId: id });
+      }
+    }
+    // The supplier + number index (20261129000000): say what it means.
+    if (error.code === "23505") {
+      return json({ error: "לספק הזה כבר יש חשבונית עם המספר הזה. אם זו אותה חשבונית — זו כפילות; אם לא, יש לבדוק את המספר." }, 409);
+    }
+    return json({ error: error.message }, 500);
+  }
+  return json({
+    success: true, drive,
+    warnings: drive === "move_failed"
+      ? ["החשבונית עודכנה, אבל הקובץ שלה בדרייב לא הועבר לתיקיית החודש החדש. אפשר להעביר אותו ידנית בדרייב."]
+      : [],
+  });
 }
 
 /**
@@ -402,14 +526,18 @@ async function updateInvoiceStatus(req: Request, supabase: SupabaseClient, id: s
 // Drive trashing is BEST-EFFORT: when Drive isn't configured (no GMAIL_* secrets,
 // e.g. dev) or the trash call fails, we log and skip rather than abort — the
 // invoice row and its alerts must still be removed. Alerts/Storage are best-effort too.
-async function deleteInvoice(supabase: SupabaseClient, id: string): Promise<Response> {
+async function deleteInvoice(supabase: SupabaseClient, id: string, by: string): Promise<Response> {
+  // The WHOLE row, not just the columns this function needs: it is written to
+  // deletion_log as the record of what was removed (see below).
   const { data: inv, error: fetchErr } = await supabase.from("invoices")
-    .select("id, drive_file_link, gmail_message_id, storage_url, invoice_number, supplier_id")
+    .select("*")
     .eq("id", id)
     .maybeSingle();
   if (fetchErr) return json({ error: fetchErr.message }, 500);
   if (!inv)     return json({ error: "Invoice not found" }, 404);
 
+  // Whatever went only half-right, said in the reply (shown by ServerWarnings).
+  const warnings: string[] = [];
   // 1. Drive — trash the file. Skipped when there is no Drive copy (manual invoices)
   //    OR when Drive credentials aren't configured / the call fails (graceful skip).
   let drive = "skipped";
@@ -423,6 +551,8 @@ async function deleteInvoice(supabase: SupabaseClient, id: string): Promise<Resp
     } catch (e) {
       // Do NOT abort — a Drive hiccup must not strand the invoice/alerts.
       console.error("[deleteInvoice] Drive trash failed — skipping:", e instanceof Error ? e.message : e);
+      await logFailure(supabase, "trash deleted invoice's Drive file", e, { invoiceId: id, fileId });
+      warnings.push("החשבונית נמחקה, אבל הקובץ שלה בדרייב לא הועבר לאשפה. אפשר למחוק אותו ידנית.");
       drive = "skip_failed";
     }
   } else if (fileId && !driveConfigured) {
@@ -438,25 +568,28 @@ async function deleteInvoice(supabase: SupabaseClient, id: string): Promise<Resp
       `payload->>duplicateInvoiceId.eq.${id}`,
     ];
     if (inv.gmail_message_id) ors.push(`payload->>gmailMessageId.eq.${inv.gmail_message_id}`);
-    const { data: deleted } = await supabase.from("alerts")
+    const { data: deleted, error: alErr } = await supabase.from("alerts")
       .delete()
       .or(ors.join(","))
       .select("id");
+    if (alErr) throw new Error(alErr.message);
     alerts = deleted?.length ?? 0;
   } catch (e) {
     console.error("[deleteInvoice] alerts cleanup failed:", e instanceof Error ? e.message : e);
+    await logFailure(supabase, "delete the deleted invoice's alerts", e, { invoiceId: id });
+    warnings.push("ההתראות של החשבונית שנמחקה לא נמחקו — אפשר לסמן אותן כטופלו.");
   }
 
   // 3. Storage preview copy (best-effort)
   if (inv.storage_url) {
     const { error: stErr } = await supabase.storage.from("documents").remove([inv.storage_url]);
-    if (stErr) console.error("[deleteInvoice] storage cleanup failed:", stErr.message);
+    if (stErr) await checkWrite(supabase, { error: stErr }, "remove deleted invoice's Storage copy", { invoiceId: id, path: inv.storage_url });
   }
 
   // 3b. Delivery notes attached to this invoice. `delivery_note_invoices` cascades on
   //     the delete below, but a cascade only removes the LINK — it cannot know what
-  //     state the note should land in, and a note left at `awaiting_approval` pointing
-  //     at an invoice that no longer exists is a pair nobody can ever resolve.
+  //     state the note should land in, and a note left "closed" pointing at an
+  //     invoice that no longer exists is a pair nobody can ever resolve.
   //     Rejecting a ₪20K invoice is exactly this path, so it is not a rare case.
   //     Captured BEFORE the delete, because afterwards the link rows are gone.
   const { data: linkedNotes } = await supabase.from("delivery_note_invoices")
@@ -468,15 +601,54 @@ async function deleteInvoice(supabase: SupabaseClient, id: string): Promise<Resp
   const { error } = await supabase.from("invoices").delete().eq("id", id);
   if (error) return json({ error: error.message }, 500);
 
-  // 4b. Send those notes back to waiting for an invoice. The goods did arrive — only
-  //     the bill was withdrawn — so they return to the pipeline rather than vanishing.
+  // 4a. The record that it happened (migration 20261129010000). After the delete,
+  //     so a refused delete leaves no false entry; checked, but not fatal — the
+  //     invoice IS gone, and failing the request now would invite a retry that
+  //     finds nothing to delete.
+  {
+    const amount = inv.total_amount != null ? `₪${Number(inv.total_amount).toLocaleString("he-IL")}` : "ללא סכום";
+    const { error: logErr } = await supabase.from("deletion_log").insert({
+      deleted_by: by,
+      table_name: "invoices",
+      record_id:  String(id),
+      summary:    `חשבונית ${inv.invoice_number || "ללא מספר"} · ${inv.supplier_name || inv.supplier_id || "ספק לא ידוע"} · ${amount} · ${inv.invoice_date || "ללא תאריך"}`,
+      snapshot:   inv,
+    });
+    if (logErr) {
+      await checkWrite(supabase, { error: logErr }, "record the deletion in deletion_log", { invoiceId: id });
+      warnings.push("החשבונית נמחקה, אבל המחיקה לא נרשמה ביומן המחיקות.");
+    }
+  }
+
+  // 4b. Re-derive each of those notes from what it STILL holds. A note that also
+  //     carries another invoice is still paired (and closed); one
+  //     left with none goes back to waiting for an invoice; one still waiting for
+  //     goods stays waiting — withdrawing a bill does not make goods arrive.
+  //     The empty shell an invoice opened (no goods, no number, no other invoice,
+  //     no order behind it) is removed, as dismantlePipeline does: left alone it is
+  //     a delivery that never happened.
   let notesReleased = 0;
+  let shellsRemoved = 0;
   if (orphanedNoteIds.length > 0) {
-    const { data: released } = await supabase.from("delivery_notes")
-      .update({ stage: "awaiting_invoice", status: "unlinked", invoice_id: null })
-      .in("id", orphanedNoteIds)
-      .select("id");
-    notesReleased = released?.length ?? 0;
+    const { data: notes } = await supabase.from("delivery_notes")
+      .select("id, stage, note_number, intake_source").in("id", orphanedNoteIds);
+    for (const n of notes ?? []) {
+      const noteId = String(n.id);
+      if (n.intake_source === "invoice" && !n.note_number && n.stage === "awaiting_goods") {
+        const [links, { data: orders }] = await Promise.all([
+          linkedInvoiceIds(supabase, noteId),
+          supabase.from("orders").select("id").eq("delivery_note_id", noteId).limit(1),
+        ]);
+        if (links.length === 0 && !(orders && orders.length > 0)) {
+          const { error: shellErr } = await supabase.from("delivery_notes").delete().eq("id", noteId);
+          if (!shellErr) { shellsRemoved++; continue; }
+          await checkWrite(supabase, { error: shellErr }, "remove the empty delivery shell of a deleted invoice", { invoiceId: id, noteId });
+        }
+      }
+      const res = await recomputeNoteStage(supabase, noteId);
+      if (res.error) await logFailure(supabase, "re-derive a delivery note after its invoice was deleted", res.error, { invoiceId: id, noteId });
+      else if (res.stage) notesReleased++;
+    }
   }
 
   // 5. Duplicate cleanup: after deleting one of a duplicate pair, if exactly ONE
@@ -491,12 +663,13 @@ async function deleteInvoice(supabase: SupabaseClient, id: string): Promise<Resp
     if (inv.supplier_id) q = q.eq("supplier_id", inv.supplier_id);
     const { data: siblings } = await q;
     if (siblings && siblings.length === 1) {
-      await supabase.from("invoices").update({ is_duplicate: false }).eq("id", siblings[0].id);
+      await checkWrite(supabase, await supabase.from("invoices").update({ is_duplicate: false }).eq("id", siblings[0].id),
+        "clear the duplicate flag of the deleted invoice's twin", { invoiceId: id, siblingId: siblings[0].id });
       unflagged = 1;
     }
   }
 
-  return json({ success: true, drive, alerts, unflagged, notesReleased });
+  return json({ success: true, drive, alerts, unflagged, notesReleased, shellsRemoved, warnings });
 }
 
 // ─── Payments ─────────────────────────────────────────────────────────────────
@@ -516,7 +689,9 @@ function paymentToRow(body: Record<string, unknown>, supplierId: string | null):
   if (body.ref        !== undefined) row.reference    = body.ref;
   if (body.valueDate  !== undefined) row.value_date   = body.valueDate || null;
   if (body.notes      !== undefined) row.notes        = body.notes;
-  if (body.status     !== undefined) row.status       = body.status;
+  // A payment has no status but "בוטל" (owner, 28.11.2026): paid = the order was
+  // given, even before the value date. Anything but "cancelled" is stored "paid".
+  if (body.status     !== undefined) row.status       = body.status === "cancelled" ? "cancelled" : "paid";
   return row;
 }
 
@@ -542,10 +717,17 @@ function paymentToRow(body: Record<string, unknown>, supplierId: string | null):
 async function findTwinPayment(
   supabase: SupabaseClient, supplierId: string, amount: number, valueDate: string,
 ): Promise<Record<string, unknown> | null> {
-  const { data } = await supabase.from("payments")
+  // Narrowed by the date in the query (the two `.or`s are ANDed): reading every
+  // payment of the supplier was a list PostgREST cuts at 1000, and a twin past
+  // the cut went unseen. A failed read is not "no twin" — it throws.
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(valueDate)) return null;   // nothing to compare a non-date to
+  const { data, error } = await supabase.from("payments")
     .select("id, amount, payment_date, value_date, payment_type, reference, status")
     .eq("supplier_id", supplierId)
-    .neq("status", "cancelled");
+    // `.neq` alone drops rows whose status is NULL (SQL three-valued logic).
+    .or("status.is.null,status.neq.cancelled")
+    .or(`value_date.eq.${valueDate},payment_date.eq.${valueDate}`);
+  if (error) throw new Error(`duplicate-payment check failed: ${error.message}`);
   const target = Math.abs(amount);
   return (data ?? []).find(p => {
     const theirs = String(p.value_date ?? p.payment_date ?? "");
@@ -615,6 +797,19 @@ async function updatePayment(req: Request, supabase: SupabaseClient, id: string)
   const row = paymentToRow(body, supplierId);
   if (Object.keys(row).length === 0) return json({ error: "No fields to update" }, 400);
 
+  // `cancelled_at` follows `status` — the same pair cancelPayment writes. Without
+  // this, an edit back to an active status left the cancel stamp behind, and an
+  // edit TO cancelled had none. An edit that keeps it cancelled keeps the original.
+  if (row.status !== undefined) {
+    if (row.status === "cancelled") {
+      const { data: cur } = await supabase.from("payments")
+        .select("status, cancelled_at").eq("id", id).maybeSingle();
+      if (!(cur?.status === "cancelled" && cur?.cancelled_at)) row.cancelled_at = new Date().toISOString();
+    } else {
+      row.cancelled_at = null;
+    }
+  }
+
   const { error } = await supabase.from("payments").update(row).eq("id", id);
   if (error) return json({ error: error.message }, 500);
   return json({ success: true });
@@ -660,8 +855,22 @@ async function deletePayment(supabase: SupabaseClient, id: string): Promise<Resp
 // updateDeliveryNote whitelist: status, invoice_id, amount, date, supplier_name
 // Excluded (no DB column): notes, isoDate
 
-async function createDeliveryNote(req: Request, supabase: SupabaseClient): Promise<Response> {
+async function createDeliveryNote(req: Request, supabase: SupabaseClient, role = "manager"): Promise<Response> {
   const body = await req.json();
+  // An employee does not enter amounts (second review, 01.12, ק11): a figure she
+  // types is ignored, and prices are taken out of her item list. Otherwise this
+  // route was a slow way to probe an invoice's total through the suggestions.
+  if (role !== "manager") {
+    delete body.amount; delete body.amount_before_vat; delete body.vat_amount;
+    if (typeof body.line_items === "string") body.line_items = stripPrices(body.line_items);
+    // Nor does she say where a note came from (third review, ק-א). "email" is
+    // the supplier's own document — set only by ingest; from her it would get
+    // around the email-note guards (supplier change, /pair). Her doors are the
+    // hand, the camera and the handwritten sheet.
+    const src = String(body.intake_source ?? body.intakeSource ?? "manual");
+    body.intake_source = ["manual", "photo", "sheet"].includes(src) ? src : "manual";
+    delete body.intakeSource;
+  }
   const { supplier_name, note_number, date, amount, amount_before_vat, vat_amount, line_items, source_email, received_at } = body;
   // The photographed page, when the sheet path filed one. Without this the
   // reading survives and the document it came from does not.
@@ -691,7 +900,7 @@ async function createDeliveryNote(req: Request, supabase: SupabaseClient): Promi
   //                      the employee saw and leave the stage alone.
   //   awaiting_goods   — his INVOICE arrived first and opened a chain. The goods
   //                      just closed that gap, so with an invoice already attached
-  //                      the pair is now ready for a person: awaiting_approval.
+  //                      the pair is complete: in_ledger (a link is final).
   //
   // Nothing is adopted automatically. Two deliveries from one supplier in a week
   // are ordinary, and a silent merge loses a shipment while a duplicate only shows
@@ -710,7 +919,7 @@ async function createDeliveryNote(req: Request, supabase: SupabaseClient): Promi
       .limit(10);
     if (waiting && waiting.length > 0) {
       // Nothing has happened yet, so the call is safe to repeat with an answer.
-      return json({ success: false, needsChoice: true, candidates: waiting }, 200);
+      return json({ success: false, needsChoice: true, candidates: await withCandidateExtras(supabase, waiting) }, 200);
     }
   }
 
@@ -773,19 +982,23 @@ async function createDeliveryNote(req: Request, supabase: SupabaseClient): Promi
     // photograph never displaces a file that is already on the row.
     if (storageUrl && !target.storage_url) patch.storage_url = storageUrl;
     // Goods have now been seen, so a row that was waiting for them moves on — but
-    // to WHERE depends on what it already holds. An invoice-first chain has its
-    // invoice and is now ready for a person; an order's shell holds nothing yet
-    // and is still waiting for one. Reading the link table rather than assuming:
-    // sending an order to `awaiting_approval` would ask someone to approve a
-    // delivery against an invoice that does not exist.
-    if (target.stage === "awaiting_goods") {
-      const attached = await linkedInvoiceIds(supabase, String(adoptId));
-      patch.stage = attached.length > 0 ? "awaiting_approval" : "awaiting_invoice";
+    // to WHERE depends on what it already holds: an invoice-first chain is
+    // complete (a link is final), an order's shell still waits for its invoice.
+    // recomputeNoteStage reads the links and writes the legacy mirror with the stage.
+    if (Object.keys(patch).length > 0) {
+      const { error: updErr } = await supabase.from("delivery_notes")
+        .update(patch).eq("id", String(adoptId));
+      if (updErr) return json({ error: updErr.message }, 500);
     }
-
-    const { error: updErr } = await supabase.from("delivery_notes")
-      .update(patch).eq("id", String(adoptId));
-    if (updErr) return json({ error: updErr.message }, 500);
+    if (target.stage === "awaiting_goods") {
+      const res = await recomputeNoteStage(supabase, String(adoptId), { goodsArrived: true });
+      if (res.error) return json({ error: res.error }, 500);
+      // The goods were recorded INTO an order's row: that order has arrived (and
+      // the customer orders it carries). Before, it stayed "בדרך" with a 👍 beside
+      // goods already in the system.
+      const arriveErr = await arriveOrdersOnNote(supabase, String(adoptId));
+      if (arriveErr) return json({ error: arriveErr }, 500);
+    }
     return json({ id: adoptId, adopted: true }, 200);
   }
 
@@ -824,13 +1037,18 @@ async function getDeliveryNotes(req: Request, supabase: SupabaseClient, url: URL
   const supplierId = url.searchParams.get("supplier_id");
   const status = url.searchParams.get("status");
 
-  let query = supabase.from("delivery_notes").select("*").order("date", { ascending: false });
-  if (supplierId) query = query.eq("supplier_id", supplierId);
-  if (status)     query = query.eq("status", status);
-
-  const { data, error } = await query;
-  if (error) return json({ error: error.message }, 500);
-  return json(data);
+  // Paged: with no filter this is the whole table, and PostgREST stops at 1000.
+  const out: DbRow[] = [];
+  for (let from = 0; ; from += 1000) {
+    let query = supabase.from("delivery_notes").select("*").order("date", { ascending: false }).order("id");
+    if (supplierId) query = query.eq("supplier_id", supplierId);
+    if (status)     query = query.eq("status", status);
+    const { data, error } = await query.range(from, from + 999);
+    if (error) return json({ error: error.message }, 500);
+    out.push(...((data ?? []) as DbRow[]));
+    if (!data || data.length < 1000) break;
+  }
+  return json(out);
 }
 
 async function updateDeliveryNote(req: Request, supabase: SupabaseClient, id: string): Promise<Response> {
@@ -876,10 +1094,25 @@ async function updateDeliveryNote(req: Request, supabase: SupabaseClient, id: st
   return json({ success: true });
 }
 
-async function deleteDeliveryNote(supabase: SupabaseClient, id: string): Promise<Response> {
+async function deleteDeliveryNote(supabase: SupabaseClient, id: string, by = "unknown"): Promise<Response> {
+  const { data: row } = await supabase.from("delivery_notes").select("*").eq("id", id).maybeSingle();
   const { error } = await supabase.from("delivery_notes").delete().eq("id", id);
   if (error) return json({ error: error.message }, 500);
+  if (row) await logDeletion(supabase, by, "delivery_notes", row,
+    `תעודה ${row.note_number || "ללא מספר"} · ${row.supplier_name || row.supplier_id || "ספק לא ידוע"} · ${row.date || "ללא תאריך"}`);
   return json({ success: true });
+}
+
+/**
+ * One row in deletion_log (20261129010000) — the record of what was removed,
+ * whole. Checked and logged, never fatal: the row IS gone, and failing the
+ * request now would invite a retry that finds nothing to delete.
+ */
+async function logDeletion(supabase: SupabaseClient, by: string, table: string, row: DbRow, summary: string): Promise<void> {
+  const { error } = await supabase.from("deletion_log").insert({
+    deleted_by: by, table_name: table, record_id: String(row.id), summary, snapshot: row,
+  });
+  if (error) await checkWrite(supabase, { error }, "record the deletion in deletion_log", { table, id: row.id });
 }
 
 // PIECE 2 — auto-match an ARRIVED (email) delivery note to a manual goods receipt.
@@ -922,13 +1155,102 @@ async function matchDeliveryNote(supabase: SupabaseClient, arrivedId: string): P
 // The legacy `status` column and the single `invoice_id` are still WRITTEN here, as
 // a mirror, because screens and scripts still read them. They are no longer the
 // truth: stage and the link table are. Dropping the mirror is a later, separate step.
-type PipelineStage = "awaiting_goods" | "awaiting_invoice" | "awaiting_approval" | "in_ledger";
+// No "awaiting_approval" (owner, 28.11): a linked note is final.
+type PipelineStage = "awaiting_goods" | "awaiting_invoice" | "in_ledger";
 
 /** Which invoices is this delivery note attached to? */
 async function linkedInvoiceIds(supabase: SupabaseClient, noteId: string): Promise<string[]> {
-  const { data } = await supabase.from("delivery_note_invoices")
+  // THROWS on a read error. An empty list means "this note holds no invoice", and
+  // callers act on that: re-derive the stage to awaiting_invoice, clear the
+  // invoice_id mirror, delete a "shell". A failed read must never look like that.
+  const { data, error } = await supabase.from("delivery_note_invoices")
     .select("invoice_id").eq("delivery_note_id", noteId);
+  if (error) throw new Error(`delivery_note_invoices read failed: ${error.message}`);
   return ((data ?? []) as Array<{ invoice_id: string }>).map(r => String(r.invoice_id));
+}
+
+/** The legacy `status` mirror for a stage. Read by DeliveryNotes.tsx `normalizeStatus`. */
+function legacyStatusFor(stage: PipelineStage, linkCount: number): string {
+  switch (stage) {
+    case "in_ledger":         return "archived";
+    case "awaiting_invoice":  return "unlinked";
+    case "awaiting_goods":    return linkCount > 0 ? "linked" : "pending";
+  }
+}
+
+/**
+ * Derive a note's stage from what it ACTUALLY holds, and write it with both mirrors.
+ *
+ * One rule, used by every handler that changes a note's links, its receipt mark or
+ * its goods, so no handler can decide the stage by its own private logic:
+ *
+ *   still waiting for goods (and the caller does not say they arrived)
+ *                                        → awaiting_goods. Nothing here makes goods
+ *                                          appear; only a person saying so does.
+ *   has invoices                         → in_ledger  (a link is final — owner, 28.11;
+ *                                          there is no approval step any more)
+ *   no invoices, settled by a receipt    → in_ledger
+ *   no invoices                          → awaiting_invoice
+ *
+ * `goodsArrived` is passed by the routes that ARE the witness (an order marked
+ * arrived, a counter adopting a row); everywhere else an awaiting_goods row stays.
+ */
+async function recomputeNoteStage(
+  supabase: SupabaseClient, noteId: string, opts: { goodsArrived?: boolean } = {},
+): Promise<{ stage: PipelineStage | null; remaining: number; error?: string }> {
+  const { data: note, error: readErr } = await supabase.from("delivery_notes")
+    .select("id, stage, invoice_id, receipt_settled_at").eq("id", noteId).maybeSingle();
+  if (readErr) return { stage: null, remaining: 0, error: readErr.message };
+  if (!note)   return { stage: null, remaining: 0 };
+
+  let links: string[];
+  try { links = await linkedInvoiceIds(supabase, noteId); }
+  catch (e) { return { stage: null, remaining: 0, error: e instanceof Error ? e.message : String(e) }; }
+  let stage: PipelineStage;
+  if (note.stage === "awaiting_goods" && !opts.goodsArrived) {
+    stage = "awaiting_goods";
+  } else if (links.length > 0) {
+    stage = "in_ledger";
+  } else {
+    stage = note.receipt_settled_at ? "in_ledger" : "awaiting_invoice";
+  }
+
+  // The single-link mirror keeps its current value while that link survives.
+  const current = note.invoice_id ? String(note.invoice_id) : null;
+  const mirror  = current && links.includes(current) ? current : (links[0] ?? null);
+  const { error } = await supabase.from("delivery_notes")
+    .update({ stage, status: legacyStatusFor(stage, links.length), invoice_id: mirror })
+    .eq("id", noteId);
+  if (error) return { stage: null, remaining: links.length, error: error.message };
+  return { stage, remaining: links.length };
+}
+
+/**
+ * Move every invoice link from one note to another (deduped by the composite key),
+ * then drop the source's links. Used when one row replaces another, so the bills
+ * it carried are not lost with it.
+ */
+async function moveNoteLinks(
+  supabase: SupabaseClient, fromId: string, toId: string,
+): Promise<string | null> {
+  const { data: links, error: readErr } = await supabase.from("delivery_note_invoices")
+    .select("invoice_id, created_by, matched_by").eq("delivery_note_id", fromId);
+  if (readErr) return readErr.message;
+  // How the link was made travels with it.
+  type MovedLink = { invoice_id: string; created_by: string | null; matched_by: string | null };
+  const rows = ((links ?? []) as MovedLink[])
+    .map(l => ({
+      delivery_note_id: toId, invoice_id: String(l.invoice_id), created_by: l.created_by ?? null,
+      matched_by: l.matched_by ?? null,
+    }));
+  if (rows.length > 0) {
+    const { error: insErr } = await supabase.from("delivery_note_invoices")
+      .upsert(rows, { onConflict: "delivery_note_id,invoice_id", ignoreDuplicates: true });
+    if (insErr) return insErr.message;
+  }
+  const { error: delErr } = await supabase.from("delivery_note_invoices")
+    .delete().eq("delivery_note_id", fromId);
+  return delErr ? delErr.message : null;
 }
 
 /** `2026-09-14` → `14/09/2026`. Israeli order, for a message a person reads. */
@@ -949,8 +1271,8 @@ function isoToHe(iso: string): string {
  * would reject a perfectly good invoice that arrived between the order and the
  * delivery — the common case, not an edge one.
  *
- * The EARLIEST order, because a partial arrival splits one order into two rows
- * that both point here; the chain began at the first of them.
+ * The EARLIEST order, because several orders (a restock and the customer orders
+ * riding on it) can point here; the chain began at the first of them.
  *
  * `null` when no order opened this chain — then there is nothing to enforce and
  * the rule does not apply.
@@ -971,11 +1293,8 @@ async function linkDeliveryNote(
   const { invoice_id } = await req.json();
   if (!invoice_id) return json({ error: "invoice_id is required" }, 400);
 
-  // The invoice decides the resulting stage. Attaching a note to an invoice that is
-  // ALREADY in the ledger (the consolidated case, where a late note joins an invoice
-  // the owner approved last week) must not reopen an approval nobody is waiting on.
   const { data: inv } = await supabase.from("invoices")
-    .select("id, ledger_approved_at, invoice_date, invoice_number").eq("id", invoice_id).maybeSingle();
+    .select("id, invoice_date, invoice_number").eq("id", invoice_id).maybeSingle();
   if (!inv) return json({ error: "Invoice not found" }, 404);
 
   // ── An invoice cannot predate the order it is supposed to be for ─────────
@@ -996,18 +1315,23 @@ async function linkDeliveryNote(
     }, 409);
   }
 
+  // A link is final (owner, 28.11) — no approval step; a mistake is undone with
+  // "ביטול קישור". Who linked comes from the JWT, never from the body.
   const { error: linkErr } = await supabase.from("delivery_note_invoices")
     .upsert(
-      { delivery_note_id: id, invoice_id, created_by: actor ?? null },
+      {
+        delivery_note_id: id, invoice_id, created_by: actor ?? null,
+        matched_by: "manual",
+      },
       { onConflict: "delivery_note_id,invoice_id" },
     );
   if (linkErr) return json({ error: linkErr.message }, 500);
 
-  const stage: PipelineStage = inv.ledger_approved_at ? "in_ledger" : "awaiting_approval";
-  const { error } = await supabase.from("delivery_notes")
-    .update({ invoice_id, status: "linked", stage })
-    .eq("id", id);
-  if (error) return json({ error: error.message }, 500);
+  // The stage is DERIVED: an invoice attached to a row still waiting for goods
+  // leaves it waiting — goodsArrivedWithInvoice is the witness for that step,
+  // not the link.
+  const { stage, error } = await recomputeNoteStage(supabase, id);
+  if (error) return json({ error }, 500);
   return json({ success: true, stage });
 }
 
@@ -1020,12 +1344,10 @@ async function linkDeliveryNote(
  * supplier's invoice in the box; asking someone to type a grid describing a
  * document that is already attached is asking her to copy it out by hand.
  *
- * A PERSON says it, and that is the whole design. `ledgerApproveInvoice`
- * deliberately refuses to move a row that is still waiting for goods, because
- * approving an invoice does not make goods appear and "בכרטסת" on a delivery
- * nobody witnessed is the system asserting something it cannot know. That stays
- * exactly as it is. This route is the witness — one click that says the goods
- * came with the invoice — and only then does the row become approvable.
+ * A PERSON says it, and that is the whole design: a link alone never moves a row
+ * that is still waiting for goods, because "בכרטסת" on a delivery nobody
+ * witnessed is the system asserting something it cannot know. This route is the
+ * witness — one click that says the goods came with the invoice.
  *
  * Employees may call it: it is a statement about goods, made by whoever took
  * them in, and it carries no figure.
@@ -1048,10 +1370,10 @@ async function goodsArrivedWithInvoice(
   if (attached.length === 0)
     return json({ error: "אין חשבונית מוצמדת לשורה הזו" }, 409);
 
-  const { error } = await supabase.from("delivery_notes")
-    .update({ stage: "awaiting_approval", status: "linked" }).eq("id", noteId);
-  if (error) return json({ error: error.message }, 500);
-  return json({ success: true, stage: "awaiting_approval" });
+  // Goods are now witnessed; the next stage is DERIVED, not assumed.
+  const { stage, error } = await recomputeNoteStage(supabase, noteId, { goodsArrived: true });
+  if (error) return json({ error }, 500);
+  return json({ success: true, stage });
 }
 
 // Unlink one invoice, or all of them. With many-to-many, "unlink" is ambiguous:
@@ -1072,129 +1394,9 @@ async function unlinkDeliveryNote(
   const { error: delErr } = await del;
   if (delErr) return json({ error: delErr.message }, 500);
 
-  const remaining = await linkedInvoiceIds(supabase, id);
-  const stage: PipelineStage = remaining.length > 0 ? "awaiting_approval" : "awaiting_invoice";
-  const { error } = await supabase.from("delivery_notes")
-    .update({
-      invoice_id: remaining[0] ?? null,          // mirror follows the surviving link
-      status: remaining.length > 0 ? "linked" : "unlinked",
-      stage,
-    })
-    .eq("id", id);
-  if (error) return json({ error: error.message }, 500);
-  return json({ success: true, stage, remaining: remaining.length });
-}
-
-// ─── The gate into the ledger (§6.e, §6.7) ────────────────────────────────────
-//
-// Approval is stamped on the INVOICE, not on the note, because the money is the
-// invoice's and it must enter the balance exactly ONCE however many deliveries it
-// covers (§6.c). Approving therefore moves every note attached to it in one go —
-// which is precisely what makes a consolidated invoice one decision instead of five.
-//
-// NOTE this is not `invoices.awaiting_approval`. That is the ₪20K threshold gate and
-// it is a different question, decided on a different screen. They coexist.
-async function ledgerApproveInvoice(
-  supabase: SupabaseClient, id: string, actor?: string,
-): Promise<Response> {
-  const { data: inv, error: fetchErr } = await supabase.from("invoices")
-    .select("id, ledger_approved_at").eq("id", id).maybeSingle();
-  if (fetchErr) return json({ error: fetchErr.message }, 500);
-  if (!inv)     return json({ error: "Invoice not found" }, 404);
-
-  // Idempotent: approving twice must not re-stamp the date or re-report the move.
-  if (inv.ledger_approved_at) return json({ success: true, alreadyApproved: true, notesMoved: 0 });
-
-  const { error } = await supabase.from("invoices")
-    .update({ ledger_approved_at: new Date().toISOString(), ledger_approved_by: actor ?? null })
-    .eq("id", id);
-  if (error) return json({ error: error.message }, 500);
-
-  const { data: links } = await supabase.from("delivery_note_invoices")
-    .select("delivery_note_id").eq("invoice_id", id);
-  const noteIds = ((links ?? []) as Array<{ delivery_note_id: string }>)
-    .map(r => String(r.delivery_note_id));
-
-  // ⚠️ Rows still WAITING FOR GOODS are left where they are.
-  //
-  // This used to move every linked row to `in_ledger`, which said the chain was
-  // complete — of a row whose goods have not arrived. Approving an invoice does
-  // not make goods turn up, and "בכרטסת" on a delivery that never happened is the
-  // system asserting something nobody witnessed.
-  //
-  // The invoice is approved either way; only the rows that were actually waiting
-  // on this decision move.
-  // ── A row moves only when ALL of its invoices are approved ────────────────
-  //
-  // One delivery can carry several invoices — a supplier who bills it in parts —
-  // and the owner's rule is that they live on ONE row. So approving one of them
-  // does not finish the row: "בכרטסת" on a delivery that still has an unapproved
-  // bill against it says the money is settled when part of it is not.
-  //
-  // The other direction is unchanged and is the consolidated case: one invoice
-  // across several deliveries closes all of them at once, and the amount enters
-  // the balance once, from the invoice.
-  let moved = 0;
-  if (noteIds.length > 0) {
-    const { data: allLinks } = await supabase.from("delivery_note_invoices")
-      .select("delivery_note_id, invoice_id").in("delivery_note_id", noteIds);
-
-    const invoiceIds = [...new Set((allLinks ?? []).map(l => String(l.invoice_id)))];
-    const { data: invs } = await supabase.from("invoices")
-      .select("id, ledger_approved_at").in("id", invoiceIds);
-    const approved = new Set((invs ?? [])
-      .filter(i => i.ledger_approved_at).map(i => String(i.id)));
-    approved.add(id);   // this one, just stamped above
-
-    const ready = noteIds.filter(noteId =>
-      (allLinks ?? [])
-        .filter(l => String(l.delivery_note_id) === noteId)
-        .every(l => approved.has(String(l.invoice_id))));
-
-    if (ready.length > 0) {
-      const { data: advanced } = await supabase.from("delivery_notes")
-        .update({ stage: "in_ledger", status: "archived" })
-        .in("id", ready)
-        .neq("stage", "awaiting_goods")
-        .select("id");
-      moved = advanced?.length ?? 0;
-    }
-  }
-  return json({ success: true, notesMoved: moved });
-}
-
-// The reverse (§6.14: "ביטול הצמדה אחרי אישור"). Reversible on purpose — an approval
-// given by mistake is a mistake about a pair, not about a document, and nothing is
-// destroyed by taking it back.
-async function ledgerUnapproveInvoice(supabase: SupabaseClient, id: string): Promise<Response> {
-  const { data: inv, error: fetchErr } = await supabase.from("invoices")
-    .select("id, ledger_approved_at").eq("id", id).maybeSingle();
-  if (fetchErr) return json({ error: fetchErr.message }, 500);
-  if (!inv)     return json({ error: "Invoice not found" }, 404);
-  if (!inv.ledger_approved_at) return json({ success: true, alreadyPending: true, notesMoved: 0 });
-
-  const { error } = await supabase.from("invoices")
-    .update({ ledger_approved_at: null, ledger_approved_by: null })
-    .eq("id", id);
-  if (error) return json({ error: error.message }, 500);
-
-  const { data: links } = await supabase.from("delivery_note_invoices")
-    .select("delivery_note_id").eq("invoice_id", id);
-  const noteIds = ((links ?? []) as Array<{ delivery_note_id: string }>)
-    .map(r => String(r.delivery_note_id));
-  let moved = 0;
-  if (noteIds.length > 0) {
-    // Same exclusion as the approve side. Un-approving an invoice does not make
-    // goods appear, so a chain whose goods never arrived must not be relabelled
-    // "waiting for approval" — that would claim stock nobody has seen.
-    const { data: reverted } = await supabase.from("delivery_notes")
-      .update({ stage: "awaiting_approval", status: "linked" })
-      .in("id", noteIds)
-      .neq("stage", "awaiting_goods")
-      .select("id");
-    moved = reverted?.length ?? 0;
-  }
-  return json({ success: true, notesMoved: moved });
+  const { stage, remaining, error } = await recomputeNoteStage(supabase, id);
+  if (error) return json({ error }, 500);
+  return json({ success: true, stage, remaining });
 }
 
 // ─── Suggested matches (§6.f) ─────────────────────────────────────────────────
@@ -1277,7 +1479,9 @@ async function deliveryNoteCandidates(
     .filter((c: ScoredCandidate) =>
       !orderDate || !c.invoice.invoice_date || String(c.invoice.invoice_date) >= orderDate)
     .sort((a: ScoredCandidate, b: ScoredCandidate) => {
-      if (a.amountMatch !== b.amountMatch) return a.amountMatch ? -1 : 1;
+      // An employee's list is ordered by date only — the ORDER would otherwise
+      // say what `amount_match` no longer does (see below).
+      if (isManager && a.amountMatch !== b.amountMatch) return a.amountMatch ? -1 : 1;
       return (a.dayGap ?? 9999) - (b.dayGap ?? 9999);
     })
     .slice(0, 10);
@@ -1287,13 +1491,14 @@ async function deliveryNoteCandidates(
       invoice_id:     c.invoice.id,
       invoice_number: c.invoice.invoice_number,
       invoice_date:   c.invoice.invoice_date,
-      // Masked exactly as invoices_v masks it. `amount_match` survives either way —
-      // it is a yes/no about two numbers the caller never sees, which is all an
-      // employee needs to judge a suggestion.
+      // Masked exactly as invoices_v masks it — and `amount_match` too (review
+      // 01.12, small 7): a yes/no about a number she cannot see is still an
+      // answer, and an employee who types the note's amount herself could ask it
+      // again and again until it said yes. Employees see no amounts, in any form.
       total_amount:   isManager ? c.invoice.total_amount : null,
       already_in_ledger: !!c.invoice.ledger_approved_at,
       day_gap:        c.dayGap,
-      amount_match:   c.amountMatch,
+      amount_match:   isManager ? c.amountMatch : false,
     })),
     windowDays: MATCH_WINDOW_DAYS,
   });
@@ -1332,6 +1537,9 @@ async function createOrder(req: Request, supabase: SupabaseClient, actor?: strin
     status:         "order_waiting",
     customer_name:  body.customer_name  ?? body.customerName  ?? null,
     customer_phone: body.customer_phone ?? body.customerPhone ?? null,
+    // A customer order starts its promise line at the beginning, as the
+    // 20260906 migration backfilled every existing one; a restock has none.
+    customer_status: (body.customer_name ?? body.customerName) ? "customer_waiting" : null,
     created_by:     actor ?? null,
   }).select("id").single();
 
@@ -1377,7 +1585,11 @@ async function createOrder(req: Request, supabase: SupabaseClient, actor?: strin
       details: pipeErr?.message ?? null,
     }, 201);
   }
-  await supabase.from("orders").update({ delivery_note_id: pipe.id }).eq("id", data.id);
+  const warnings: string[] = [];
+  if (!await checkWrite(supabase, await supabase.from("orders").update({ delivery_note_id: pipe.id }).eq("id", data.id),
+    "link a new order to its goods-tracking row", { orderId: data.id, noteId: pipe.id })) {
+    warnings.push("ההזמנה נשמרה, אבל לא קושרה לשורת מעקב הסחורה שלה.")
+  }
 
   // ── Customer orders carried by this one ───────────────────────────────────
   //
@@ -1401,14 +1613,18 @@ async function createOrder(req: Request, supabase: SupabaseClient, actor?: strin
   if (joined.length > 0) {
     // Scoped to the same supplier on purpose: the ids come from the browser, and
     // an order at another supplier could never have been carried by this one.
-    await supabase.from("orders")
-      .update({ customer_status: "customer_ordered" })
+    // `carried_by` says WHICH order carries it, so the customer's item stops
+    // showing as an order of its own and arrives with this one (carryArrival).
+    if (!await checkWrite(supabase, await supabase.from("orders")
+      .update({ customer_status: "customer_ordered", carried_by: data.id })
       .in("id", joined)
       .eq("supplier_id", supplierId)
-      .not("customer_name", "is", null);
+      .not("customer_name", "is", null), "join customer orders to a new order", { orderId: data.id, joined })) {
+      warnings.push("הזמנות הלקוחות שצורפו לא עודכנו — הן עדיין מסומנות 'ממתינה'.")
+    }
   }
 
-  return json({ id: data.id, joined: joined.length }, 201);
+  return json({ id: data.id, joined: joined.length, warnings }, 201);
 }
 
 /**
@@ -1559,6 +1775,14 @@ async function setDeliveryNotes(
 }
 
 /**
+ * noteSources keys whose rows an employee cannot read (see setNoteHandled).
+ * Not 'manual' (supplier_notes) since 25.11: employees READ supplier notes
+ * (20261125060000_employee_reads_notes), so "טופל" on one she reads is hers to
+ * mark too (review 01.12, small 8 — the old list predated that decision).
+ */
+const EMPLOYEE_HANDLED_CLOSED = new Set(["payments", "statements"]);
+
+/**
  * "טופל" — a person is done with a note.
  *
  * Keyed by (source, record) rather than stored on each note's own table: the
@@ -1571,7 +1795,7 @@ async function setDeliveryNotes(
  * working one list.
  */
 async function setNoteHandled(
-  req: Request, supabase: SupabaseClient, actor?: string,
+  req: Request, supabase: SupabaseClient, actor?: string, role?: string,
 ): Promise<Response> {
   const body = await req.json().catch(() => ({}));
   const sourceKey  = String(body?.sourceKey ?? "").trim();
@@ -1579,6 +1803,13 @@ async function setNoteHandled(
   const supplierId = String(body?.supplierId ?? "").trim();
   const handled    = body?.handled !== false;
   if (!sourceKey || !recordId) return json({ error: "sourceKey and recordId are required" }, 400);
+  // An employee marks only notes she can READ. Every thread line qualifies (the
+  // owner, 25.11: threads on all record types are hers, payments and statements
+  // included). The panel's own notes (`manual`, supplier_notes) and the note
+  // columns on payments and statements do not — those tables are manager-only
+  // under RLS, so a mark there would be a judgement on a note she never saw.
+  if (role === "employee" && EMPLOYEE_HANDLED_CLOSED.has(sourceKey))
+    return json({ error: "Forbidden — manager role required", role: "employee" }, 403);
 
   if (!handled) {
     const { error } = await supabase.from("note_handled").delete()
@@ -1587,11 +1818,22 @@ async function setNoteHandled(
     return json({ success: true, handled: false });
   }
 
-  if (!supplierId) return json({ error: "supplierId is required" }, 400);
+  // A thread line (record_notes) carries its own supplier, set by the server from
+  // the record it hangs on — that, not the body, says whose note it is. A thread
+  // on a record with no supplier has nothing to file the mark under.
+  let markSupplier = supplierId;
+  if (sourceKey === "thread") {
+    const { data: rn, error: rnErr } = await supabase.from("record_notes")
+      .select("supplier_id").eq("id", recordId).maybeSingle();
+    if (rnErr) return json({ error: rnErr.message }, 500);
+    if (!rn) return json({ error: "Note not found" }, 404);
+    markSupplier = rn.supplier_id ? String(rn.supplier_id) : "";
+  }
+  if (!markSupplier) return json({ error: "supplierId is required" }, 400);
   const { error } = await supabase.from("note_handled").upsert({
     source_key:  sourceKey,
     record_id:   recordId,
-    supplier_id: supplierId,
+    supplier_id: markSupplier,
     handled_at:  new Date().toISOString(),
     handled_by:  actor ?? null,
   }, { onConflict: "source_key,record_id" });
@@ -1613,15 +1855,57 @@ async function setNoteHandled(
  */
 async function setLineItems(
   req: Request, supabase: SupabaseClient, table: "invoices" | "delivery_notes", id: string,
+  role?: string,
 ): Promise<Response> {
   const body = await req.json().catch(() => ({}));
   const lineItems = typeof body?.lineItems === "string" ? body.lineItems
     : typeof body?.line_items === "string" ? body.line_items : null;
   if (lineItems === null) return json({ error: "lineItems is required" }, 400);
 
-  const { error } = await supabase.from(table).update({ line_items: lineItems }).eq("id", id);
+  // ── An employee's list comes back WITHOUT prices ─────────────────────────
+  //
+  // 20261106000000 strips the unit price out of every line an employee reads
+  // (the owner's rule: an employee never sees or types a price). So the text she
+  // saves after fixing a quantity has no prices in it, and writing it as-is would
+  // erase every price the owner's document carried. The stored prices are put
+  // back here, and any price in her text is ignored — she cannot set one either.
+  let toStore = lineItems;
+  if (role !== "manager") {
+    const { data: row, error: readErr } = await supabase.from(table)
+      .select("line_items").eq("id", id).maybeSingle();
+    if (readErr) return json({ error: readErr.message }, 500);
+    if (!row) return json({ error: "Not found" }, 404);
+    toStore = restoreStoredPrices(lineItems, storedLineText(row.line_items));
+  }
+
+  const { error } = await supabase.from(table).update({ line_items: toStore }).eq("id", id);
   if (error) return json({ error: error.message }, 500);
   return json({ success: true });
+}
+
+/**
+ * The stored item list as text, whatever shape it was stored in: invoices hold
+ * TEXT; delivery_notes hold jsonb — a string, an array of strings, or (rarely, from
+ * old ingest) an array of objects.
+ */
+function storedLineText(v: unknown): string {
+  if (v == null) return "";
+  if (typeof v === "string") return v;
+  if (Array.isArray(v)) {
+    return v.map(e => {
+      if (typeof e === "string") return e;
+      if (e && typeof e === "object") {
+        const o = e as Record<string, unknown>;
+        const pick = (...k: string[]) => { for (const x of k) if (o[x] != null && String(o[x]).trim()) return String(o[x]).trim(); return ""; };
+        return linesToText([{
+          item: pick("item", "name", "description"), sku: pick("sku", "model"),
+          quantity: pick("quantity", "qty"), price: pick("price", "unit_price"),
+        }]);
+      }
+      return "";
+    }).filter(Boolean).join("\n");
+  }
+  return "";
 }
 
 async function setInvoiceNotes(
@@ -1653,7 +1937,7 @@ async function setInvoiceNotes(
  * ordinary, and a silent merge loses a shipment while a duplicate only shows one.
  */
 async function resolveDeliveryPair(
-  req: Request, supabase: SupabaseClient, manualId: string,
+  req: Request, supabase: SupabaseClient, manualId: string, by = "unknown",
 ): Promise<Response> {
   const body = await req.json().catch(() => ({}));
   const arrivedId = String(body?.arrived_id ?? body?.arrivedId ?? "");
@@ -1661,16 +1945,52 @@ async function resolveDeliveryPair(
   if (!arrivedId) return json({ error: "arrived_id is required" }, 400);
 
   const { data: rows } = await supabase.from("delivery_notes")
-    .select("id, note_number, line_items, drive_file_link, storage_url, employee_id, amount, date, invoice_id, stage")
+    .select("*")
     .in("id", [manualId, arrivedId]);
   const manual  = rows?.find(r => String(r.id) === manualId);
   const arrived = rows?.find(r => String(r.id) === arrivedId);
   if (!manual || !arrived) return json({ error: "Delivery not found" }, 404);
 
+  // ── The pair must BE the pair the screen offered (review 01.12, finding 13) ──
+  // This route is open to employees, and "absorb" deletes a row and moves its
+  // receipt settlement, payments and links. With two unrelated ids it deleted any
+  // delivery note and carried a receipt closure to the wrong one — things only
+  // the manager may do directly. The same rule as lib/deliveryPairs.ts
+  // pendingPairFor: the first typed by hand, the second the supplier's own
+  // (email), one supplier, neither answered for, neither in the ledger yet,
+  // within 14 days.
+  {
+    const HAND = new Set(["manual", "photo", "sheet"]);
+    const open = (n: DbRow) => !n.stage || n.stage === "awaiting_invoice";
+    const days = (a: unknown, b: unknown) => {
+      const d = Math.abs(new Date(String(a ?? "")).getTime() - new Date(String(b ?? "")).getTime());
+      return Number.isFinite(d) ? d / 86_400_000 : Infinity;
+    };
+    const why =
+      !HAND.has(String(manual.intake_source ?? "")) ? "the first note was not typed by hand"
+      : String(arrived.intake_source ?? "") !== "email" ? "the second note is not the supplier's emailed document"
+      : String(manual.supplier_id ?? "") !== String(arrived.supplier_id ?? "") || !manual.supplier_id ? "the notes belong to different suppliers"
+      // Already answered — including "both are separate deliveries" (`keep` points
+      // the two at each other). The screen stops asking; so does the server
+      // (second review, ק10).
+      : (action === "absorb" && (manual.paired_note_id || arrived.paired_note_id))
+        || (manual.paired_note_id && String(manual.paired_note_id) !== arrivedId)
+        || (arrived.paired_note_id && String(arrived.paired_note_id) !== manualId) ? "one of the notes was already answered for"
+      : !open(manual) || !open(arrived) ? "one of the notes is already in the ledger"
+      : days(manual.date, arrived.date) > 14 ? "the notes are more than 14 days apart"
+      : null;
+    if (why) return json({ error: `אלה לא זוג שהמערכת הציעה (${why}).` }, 409);
+  }
+
   if (action === "keep") {
     // Both directions, so whichever row the screen opens next already knows.
-    await supabase.from("delivery_notes").update({ paired_note_id: arrivedId }).eq("id", manualId);
-    await supabase.from("delivery_notes").update({ paired_note_id: manualId }).eq("id", arrivedId);
+    // Both sides are checked: a half-written pair kept asking the same question.
+    const a = await supabase.from("delivery_notes").update({ paired_note_id: arrivedId }).eq("id", manualId);
+    const b = await supabase.from("delivery_notes").update({ paired_note_id: manualId }).eq("id", arrivedId);
+    if (a.error || b.error) {
+      await checkWrite(supabase, { error: a.error ?? b.error }, "record 'both are separate deliveries'", { manualId, arrivedId });
+      return json({ error: "התשובה לא נשמרה — נסי שוב." }, 500);
+    }
     return json({ success: true, action: "keep" });
   }
 
@@ -1681,27 +2001,67 @@ async function resolveDeliveryPair(
   // itemisation is the better record of what he says he sent.
   if (manual.line_items && !arrived.line_items) patch.line_items = manual.line_items;
   if (manual.amount != null && arrived.amount == null) patch.amount = manual.amount;
-  if (Object.keys(patch).length > 0) {
+  // A receipt settlement recorded on the manual row belongs to the delivery, and
+  // the payments that carry it are re-pointed below.
+  if (manual.receipt_settled_at && !arrived.receipt_settled_at) patch.receipt_settled_at = manual.receipt_settled_at;
+  // The pair is being resolved — the survivor no longer has a twin to point at.
+  patch.paired_note_id = null;
+  {
     const { error } = await supabase.from("delivery_notes").update(patch).eq("id", arrivedId);
     if (error) return json({ error: error.message }, 500);
   }
 
   // Anything hanging off the manual row moves before it goes, or it goes with it.
-  await supabase.from("orders")
-    .update({ delivery_note_id: arrivedId }).eq("delivery_note_id", manualId);
-  await supabase.from("delivery_note_invoices").delete().eq("delivery_note_id", manualId);
+  // The invoice links MOVE (deduped) — deleting them dropped a bill attached to the
+  // hand-typed row on the floor, and the survivor never learned it was paired.
+  // Every move is checked BEFORE the delete: `receipt_delivery_note_id` has no FK,
+  // so a failed move followed by the delete would leave payments pointing at a row
+  // that no longer exists. A failure here stops with both rows still standing —
+  // the repeat call finishes the job (each step is idempotent).
+  {
+    const { error } = await supabase.from("orders")
+      .update({ delivery_note_id: arrivedId }).eq("delivery_note_id", manualId);
+    if (error) return json({ error: error.message }, 500);
+  }
+  const moveErr = await moveNoteLinks(supabase, manualId, arrivedId);
+  if (moveErr) return json({ error: moveErr }, 500);
+  {
+    const { error } = await supabase.from("payments")
+      .update({ receipt_delivery_note_id: arrivedId }).eq("receipt_delivery_note_id", manualId);
+    if (error) return json({ error: error.message }, 500);
+  }
+  {
+    const { error } = await supabase.from("delivery_notes")
+      .update({ paired_note_id: null }).eq("paired_note_id", manualId);
+    if (error) return json({ error: error.message }, 500);
+  }
 
   const { error: delErr } = await supabase.from("delivery_notes").delete().eq("id", manualId);
   if (delErr) return json({ error: delErr.message }, 500);
-  return json({ success: true, action: "absorb", keptId: arrivedId });
+  await logDeletion(supabase, by, "delivery_notes", manual,
+    `תעודה ${manual.note_number || "ללא מספר"} (הוקלדה ביד) · אוחדה עם ${arrived.note_number || arrivedId}`);
+
+  // Both rows recorded goods in hand, so the survivor is past awaiting_goods.
+  const res = await recomputeNoteStage(supabase, arrivedId, { goodsArrived: true });
+  if (res.error) return json({ error: res.error }, 500);
+  return json({ success: true, action: "absorb", keptId: arrivedId, stage: res.stage });
 }
 
 async function reassignDeliverySupplier(
-  req: Request, supabase: SupabaseClient, id: string,
+  req: Request, supabase: SupabaseClient, id: string, role = "manager",
 ): Promise<Response> {
   const body = await req.json().catch(() => ({}));
   const supplierId = body?.supplier_id ?? body?.supplierId;
   if (!supplierId) return json({ error: "supplier_id is required" }, 400);
+  // An employee re-files only a note typed in BY HAND (second review, ק10). The
+  // supplier's own emailed document says who sent it; moving it was how two
+  // unrelated notes could be made to look like a pair for /pair to absorb.
+  if (role !== "manager") {
+    const { data: cur } = await supabase.from("delivery_notes").select("intake_source").eq("id", id).maybeSingle();
+    if (cur && String(cur.intake_source ?? "") === "email") {
+      return json({ error: "שינוי הספק של תעודה שהגיעה מהספק במייל — רק למנהלת." }, 403);
+    }
+  }
 
   const { data: sup } = await supabase
     .from("suppliers").select("id, name").eq("id", String(supplierId)).maybeSingle();
@@ -1721,9 +2081,20 @@ async function listParkedDocuments(supabase: SupabaseClient): Promise<Response> 
     .limit(200);
   if (error) return json({ error: error.message }, 500);
 
+  // Parked = given up on. A row with fewer attempts than ingest's cap
+  // (MAX_INGEST_ATTEMPTS = 2 in invoices-ingest) is still in the queue and will be
+  // retried on the next tick — unless it has aged past the 14-day lookback, after
+  // which no routine tick will ever see it again (the `sweep` hole), so it is
+  // parked in practice and is listed.
+  const PARKED_AFTER_ATTEMPTS = 2;
+  const agedOut = Date.now() - 14 * 86_400_000;
+  const parkedRows = (data ?? []).filter(r =>
+    Number(r.attempts ?? 0) >= PARKED_AFTER_ATTEMPTS ||
+    (r.last_attempt_at && new Date(String(r.last_attempt_at)).getTime() < agedOut));
+
   return json({
-    count: data?.length ?? 0,
-    parked: (data ?? []).map(r => ({
+    count: parkedRows.length,
+    parked: parkedRows.map(r => ({
       gmailMessageId: r.gmail_message_id,
       attempts:       r.attempts,
       lastAttemptAt:  r.last_attempt_at,
@@ -1756,8 +2127,9 @@ async function requeueParked(req: Request, supabase: SupabaseClient): Promise<Re
   const url = Deno.env.get("SUPABASE_URL");
   if (!key || !url) return json({ error: "Ingest credentials are not configured" }, 500);
 
-  const before = await supabase.from("ingest_failures").select("gmail_message_id");
-  const beforeCount = before.data?.length ?? 0;
+  // Counted by the database, not by the length of a capped list (1000 rows).
+  const before = await supabase.from("ingest_failures").select("gmail_message_id", { count: "exact", head: true });
+  const beforeCount = before.count ?? 0;
 
   const res = await fetch(`${url}/functions/v1/invoices-ingest`, {
     method:  "POST",
@@ -1767,11 +2139,11 @@ async function requeueParked(req: Request, supabase: SupabaseClient): Promise<Re
   const out = await res.json().catch(() => ({}));
   if (!res.ok) return json({ error: "Ingest run failed", details: out }, 502);
 
-  const after = await supabase.from("ingest_failures").select("gmail_message_id");
+  const after = await supabase.from("ingest_failures").select("gmail_message_id", { count: "exact", head: true });
   return json({
     success: true, mode,
     parkedBefore: beforeCount,
-    parkedAfter:  after.data?.length ?? 0,
+    parkedAfter:  after.count ?? 0,
     result: out,
   });
 }
@@ -1818,7 +2190,13 @@ async function openPipelineForInvoice(
 
   const { error: linkErr } = await supabase.from("delivery_note_invoices")
     .insert({ delivery_note_id: note.id, invoice_id: invoiceId, created_by: actor ?? null });
-  if (linkErr) return json({ error: linkErr.message }, 500);
+  if (linkErr) {
+    // Without its link the row is an awaiting_goods shell nothing points at, and
+    // the next press would open another beside it. Take it back out.
+    const { error: undoErr } = await supabase.from("delivery_notes").delete().eq("id", note.id);
+    if (undoErr) await checkWrite(supabase, { error: undoErr }, "clean up an orphan delivery shell", { noteId: note.id });
+    return json({ error: linkErr.message }, 500);
+  }
 
   return json({ success: true, deliveryNoteId: note.id }, 201);
 }
@@ -1843,25 +2221,44 @@ async function dismantlePipeline(
   if (noteErr) return json({ error: noteErr.message }, 500);
   if (!note)   return json({ error: "Pipeline not found" }, 404);
 
-  const { data: links } = await supabase.from("delivery_note_invoices")
+  const { data: links, error: linksErr } = await supabase.from("delivery_note_invoices")
     .select("invoice_id").eq("delivery_note_id", noteId);
+  if (linksErr) return json({ error: linksErr.message }, 500);
   const invoiceIds = (links ?? []).map(l => String(l.invoice_id));
 
-  await supabase.from("delivery_note_invoices").delete().eq("delivery_note_id", noteId);
-  await supabase.from("orders")
-    .update({ delivery_note_id: null, status: "order_waiting", arrived_at: null })
-    .eq("delivery_note_id", noteId);
+  const { error: unlinkErr } = await supabase.from("delivery_note_invoices")
+    .delete().eq("delivery_note_id", noteId);
+  if (unlinkErr) return json({ error: unlinkErr.message }, 500);
 
   // A row opened BY an invoice holds no goods of its own, so once the invoice is
   // detached nothing is left to keep. One that recorded a real delivery stays and
-  // simply goes back to waiting.
-  const wasShell = note.intake_source === "invoice" && !note.note_number;
+  // its stage is re-derived from what it still holds (a row still waiting for
+  // goods stays waiting — undoing a match does not make goods arrive).
+  // Only while it is still waiting for goods — the same rule deleteInvoice uses.
+  // Once goodsArrivedWithInvoice moved it on, the row IS the record that the goods
+  // came, and deleting it would erase that.
+  const wasShell = note.intake_source === "invoice" && !note.note_number
+    && note.stage === "awaiting_goods";
+  const keepsWaiting = !wasShell && note.stage === "awaiting_goods";
+
+  // Orders go back to waiting — except
+  //  · orders whose row is still waiting for their goods. That row IS their
+  //    pipeline (createOrder opens it); detaching them leaves a "waiting for goods"
+  //    line no order owns, and the order with no line at all.
+  if (!keepsWaiting) {
+    // Checked: a failed reset left the order "arrived" on a note about to vanish.
+    if (!await checkWrite(supabase, await supabase.from("orders")
+      .update({ delivery_note_id: null, status: "order_waiting", arrived_at: null })
+      .eq("delivery_note_id", noteId), "reset the order of an undone arrival", { noteId })) {
+      return json({ error: "ההזמנה לא הוחזרה ל'ממתינה' — לא בוצע שינוי בתעודה. נסי שוב." }, 500);
+    }
+  }
+
   if (wasShell) {
-    await supabase.from("delivery_notes").delete().eq("id", noteId);
+    await checkWrite(supabase, await supabase.from("delivery_notes").delete().eq("id", noteId), "remove the empty shell of an undone arrival", { noteId });
   } else {
-    await supabase.from("delivery_notes")
-      .update({ invoice_id: null, status: "pending_match", stage: "awaiting_invoice" })
-      .eq("id", noteId);
+    const res = await recomputeNoteStage(supabase, noteId);
+    if (res.error) return json({ error: res.error }, 500);
   }
 
   return json({
@@ -1870,17 +2267,96 @@ async function dismantlePipeline(
   });
 }
 
+// ─── Arrival, in one place (step ג) ─────────────────────────────────────────
+//
+// Three doors lead to "the goods of this order are here": 👍 on the order
+// (markOrderArrived), the counter recording goods INTO the row the order opened
+// (createDeliveryNote adopting an awaiting_goods row), and — through both — the
+// customer orders riding on it (orders.carried_by). Before, the second door moved
+// the delivery row and left the order "בדרך" with a 👍 beside goods already in the
+// system, and the riders never arrived at all.
+
+/** Customer stages that precede arrival — the only ones the system moves forward. */
+const CUSTOMER_PRE_ARRIVAL = new Set<string | null>(["customer_waiting", "customer_ordered", null]);
+
+/** A carrying order arrived: the customer orders riding on it arrived too. */
+async function carryArrival(
+  supabase: SupabaseClient, orderId: string, arrivedAt: string,
+): Promise<string | null> {
+  const { data: riders, error } = await supabase.from("orders")
+    .select("id, customer_status").eq("carried_by", orderId).is("cancelled_at", null);
+  if (error) return error.message;
+  const ids = ((riders ?? []) as Array<{ id: string; customer_status: string | null }>)
+    .filter(r => CUSTOMER_PRE_ARRIVAL.has(r.customer_status ?? null))
+    .map(r => String(r.id));
+  if (ids.length === 0) return null;
+  const { error: updErr } = await supabase.from("orders")
+    .update({ status: "order_arrived", arrived_at: arrivedAt, customer_status: "customer_arrived" })
+    .in("id", ids);
+  return updErr ? updErr.message : null;
+}
+
+/**
+ * Goods were recorded into this delivery row: every live order still WAITING on
+ * it has arrived (status, date, the customer's forward step) and carries its
+ * riders.
+ */
+async function arriveOrdersOnNote(supabase: SupabaseClient, noteId: string): Promise<string | null> {
+  const { data: orders, error } = await supabase.from("orders")
+    .select("id, customer_name, customer_status")
+    .eq("delivery_note_id", noteId).eq("status", "order_waiting").is("cancelled_at", null);
+  if (error) return error.message;
+  const now = new Date().toISOString();
+  for (const o of (orders ?? []) as Array<{ id: string; customer_name: string | null; customer_status: string | null }>) {
+    const { error: updErr } = await supabase.from("orders").update({
+      status: "order_arrived", arrived_at: now,
+      ...(o.customer_name && CUSTOMER_PRE_ARRIVAL.has(o.customer_status ?? null)
+        ? { customer_status: "customer_arrived" } : {}),
+    }).eq("id", o.id);
+    if (updErr) return updErr.message;
+    const carryErr = await carryArrival(supabase, String(o.id), now);
+    if (carryErr) return carryErr;
+  }
+  return null;
+}
+
+/**
+ * The arrival question's candidates say what each one IS: its `stage`, and — for
+ * the row an ORDER opened — what was ordered (text only, never a figure). So the
+ * question reads "is it this order?" rather than "is it a delivery note waiting
+ * for an invoice?". Mirrors `candidateExtra` in src/lib/demoWrites.ts.
+ */
+async function withCandidateExtras<T extends { id: string; stage?: string | null; intake_source?: string | null }>(
+  supabase: SupabaseClient, rows: T[],
+): Promise<Array<T & { stage: string | null; order_description: string | null }>> {
+  const ids = rows.map(r => String(r.id));
+  const owners = new Map<string, string>();
+  if (ids.length > 0) {
+    const { data } = await supabase.from("orders")
+      .select("delivery_note_id, description, date")
+      .in("delivery_note_id", ids).is("cancelled_at", null)
+      .order("date", { ascending: true });
+    for (const o of (data ?? []) as Array<{ delivery_note_id: string; description: string | null }>) {
+      const k = String(o.delivery_note_id);
+      if (!owners.has(k)) owners.set(k, String(o.description ?? ""));
+    }
+  }
+  return rows.map(r => {
+    const owner = owners.get(String(r.id));
+    const isOrderRow = r.intake_source === "order" || r.stage === "awaiting_goods";
+    return { ...r, stage: r.stage ?? null, order_description: owner !== undefined && isOrderRow ? owner : null };
+  });
+}
+
 async function markOrderArrived(
-  req: Request, supabase: SupabaseClient, id: string, actor?: string,
+  req: Request, supabase: SupabaseClient, id: string, _actor?: string,
 ): Promise<Response> {
-  let partial = false;
-  let description: string | undefined;
+  // No partial arrival (owner, 28.11): an order arrived or it did not, and what
+  // was missing is written on the order's note. A `partial` in the body is ignored.
   let adoptId: string | null = null;
   let forceNew = false;
   try {
     const body = await req.json();
-    partial = !!body?.partial;
-    description = typeof body?.description === "string" ? body.description : undefined;
     // Set by the screen AFTER it asked: adopt this specific waiting delivery, or
     // go ahead and open a new one because none of them is this shipment.
     adoptId  = typeof body?.delivery_note_id === "string" ? body.delivery_note_id : null;
@@ -1888,12 +2364,15 @@ async function markOrderArrived(
   } catch { /* no body = a full arrival */ }
 
   const { data: order, error: fetchErr } = await supabase.from("orders")
-    .select("id, supplier_id, supplier_name, description, status, delivery_note_id, customer_name, customer_status").eq("id", id).maybeSingle();
+    .select("id, supplier_id, supplier_name, description, status, delivery_note_id, customer_name, customer_status, cancelled_at").eq("id", id).maybeSingle();
   if (fetchErr) return json({ error: fetchErr.message }, 500);
   if (!order)   return json({ error: "Order not found" }, 404);
+  // A cancelled order's goods are not expected, and cancelOrder may already have
+  // removed its row. Undo the cancellation first — that is a separate, deliberate act.
+  if (order.cancelled_at)
+    return json({ error: "ההזמנה בוטלה — יש לבטל את הביטול לפני סימון הגעה", code: "ORDER_CANCELLED" }, 409);
   if (order.status !== "order_waiting") {
-    // Idempotent, and it protects the split: pressing "הגיע" twice on an order
-    // that already produced one must not produce a second.
+    // Idempotent: pressing "הגיע" twice changes nothing.
     return json({ success: true, alreadyArrived: true });
   }
 
@@ -1922,7 +2401,7 @@ async function markOrderArrived(
   let noteId: string | null = null;
 
   const { data: waiting } = await supabase.from("delivery_notes")
-    .select("id, note_number, date, supplier_name, intake_source")
+    .select("id, note_number, date, supplier_name, intake_source, stage")
     .eq("supplier_id", order.supplier_id)
     .eq("stage", "awaiting_invoice")
     .gte("date", since)
@@ -1931,8 +2410,11 @@ async function markOrderArrived(
 
   const claimed = new Set<string>();
   if (waiting && waiting.length > 0) {
-    const { data: others } = await supabase.from("orders")
-      .select("delivery_note_id").not("delivery_note_id", "is", null);
+    // Only the ≤10 candidates are asked about — reading every order's link was a
+    // list PostgREST cuts at 1000, and a claimed note past the cut was offered again.
+    const { data: others, error: othersErr } = await supabase.from("orders")
+      .select("delivery_note_id").in("delivery_note_id", waiting.map(n => String(n.id)));
+    if (othersErr) return json({ error: `לא ניתן לבדוק אילו תעודות כבר שייכות להזמנה: ${othersErr.message}` }, 500);
     for (const o of others ?? []) claimed.add(String(o.delivery_note_id));
   }
   // The order's own row is not a candidate to merge with itself.
@@ -1950,12 +2432,29 @@ async function markOrderArrived(
     if (!candidates.some(c => String(c.id) === adoptId))
       return json({ error: "That delivery is not available to attach" }, 409);
     noteId = adoptId;
-    // The order's own placeholder held nothing; keeping it would leave a delivery
-    // that never happened beside the one that did.
+    // The order's own placeholder held no goods; keeping it would leave a delivery
+    // that never happened beside the one that did. But it may hold an INVOICE
+    // (attached while the goods were awaited) — that moves to the adopted row
+    // rather than being dropped, and so do any other orders riding on it.
+    // A row that is not such a placeholder is a real record and is left alone.
     if (ownRow && ownRow !== adoptId) {
-      await supabase.from("delivery_note_invoices").delete().eq("delivery_note_id", ownRow);
-      await supabase.from("delivery_notes").delete().eq("id", ownRow).eq("intake_source", "order");
+      const { data: own } = await supabase.from("delivery_notes")
+        .select("id, stage, intake_source, note_number").eq("id", ownRow).maybeSingle();
+      if (own && own.intake_source === "order" && own.stage === "awaiting_goods" && !own.note_number) {
+        const moveErr = await moveNoteLinks(supabase, ownRow, adoptId);
+        if (moveErr) return json({ error: moveErr }, 500);
+        // Checked, and in order: the shell is removed only once its orders point
+        // at the adopted row — otherwise they would point at a deleted note.
+        if (!await checkWrite(supabase, await supabase.from("orders")
+          .update({ delivery_note_id: adoptId }).eq("delivery_note_id", ownRow), "re-point orders to the adopted delivery", { ownRow, adoptId })) {
+          return json({ error: "ההזמנה לא הועברה לשורה הקיימת — לא בוצע שינוי. נסי שוב." }, 500);
+        }
+        await checkWrite(supabase, await supabase.from("delivery_notes").delete().eq("id", ownRow), "remove the order's empty own row after adopting", { ownRow, adoptId });
+      }
     }
+    // The adopted row is past the goods step; its stage now follows its links.
+    const res = await recomputeNoteStage(supabase, adoptId, { goodsArrived: true });
+    if (res.error) return json({ error: res.error }, 500);
   } else if (ownRow && (candidates.length === 0 || forceNew)) {
     // Nothing else to merge with: this row IS the delivery, and the goods just
     // turned up in it.
@@ -1966,14 +2465,20 @@ async function markOrderArrived(
     // left the order's own row behind, empty and orphaned, so answering the
     // duplicate question opened the duplicate it was asked to prevent: the popup
     // appeared and a new line appeared right behind it.
-    await supabase.from("delivery_notes")
-      .update({ stage: "awaiting_invoice" satisfies PipelineStage, date: today })
-      .eq("id", ownRow);
+    //
+    // The stage is derived, not set: an invoice attached while the goods were
+    // awaited makes the row final at once (a link is final — owner, 28.11), and a
+    // row already moved on must not be dragged back.
+    const { error: dateErr } = await supabase.from("delivery_notes")
+      .update({ date: today }).eq("id", ownRow);
+    if (dateErr) return json({ error: dateErr.message }, 500);
+    const res = await recomputeNoteStage(supabase, ownRow, { goodsArrived: true });
+    if (res.error) return json({ error: res.error }, 500);
     noteId = ownRow;
   } else if (candidates.length > 0 && !forceNew) {
     // Hand the choice back rather than deciding it. The order is left untouched,
     // so nothing has happened yet and the call is safe to repeat.
-    return json({ success: false, needsChoice: true, candidates }, 200);
+    return json({ success: false, needsChoice: true, candidates: await withCandidateExtras(supabase, candidates) }, 200);
   }
 
   if (!noteId) {
@@ -1995,23 +2500,6 @@ async function markOrderArrived(
   }
   const note = { id: noteId };
 
-  if (partial) {
-    const { data: split, error: splitErr } = await supabase.from("orders").insert({
-      supplier_id:      order.supplier_id,
-      supplier_name:    order.supplier_name,
-      description:      description ?? `הגיע: ${order.description ?? ""}`.trim(),
-      date:             today,
-      status:           "order_partial",
-      arrived_at:       nowIso,
-      delivery_note_id: note.id,
-      created_by:       actor ?? null,
-    }).select("id").single();
-    if (splitErr) return json({ error: splitErr.message }, 500);
-    // The original is deliberately NOT touched: it stays `order_waiting` until the
-    // rest of the goods turn up.
-    return json({ success: true, partial: true, newOrderId: split?.id, deliveryNoteId: note.id });
-  }
-
   const { error } = await supabase.from("orders")
     .update({
       status: "order_arrived", arrived_at: nowIso, delivery_note_id: note.id,
@@ -2024,14 +2512,10 @@ async function markOrderArrived(
     })
     .eq("id", id);
   if (error) return json({ error: error.message }, 500);
+  // The customer orders riding on this one arrived with it (orders.carried_by).
+  const carryErr = await carryArrival(supabase, id, nowIso);
+  if (carryErr) return json({ error: carryErr }, 500);
   return json({ success: true, deliveryNoteId: note.id });
-}
-
-/** §7.j — what arrived differs from what was ordered. DOCUMENTATION ONLY. */
-async function markOrderDiffers(supabase: SupabaseClient, id: string): Promise<Response> {
-  const { error } = await supabase.from("orders").update({ arrived_differs: true }).eq("id", id);
-  if (error) return json({ error: error.message }, 500);
-  return json({ success: true });
 }
 
 /**
@@ -2057,16 +2541,18 @@ async function cancelOrder(
 ): Promise<Response> {
   const body = await req.json().catch(() => ({}));
   const reason = String(body?.reason ?? "").trim();
-  if (!reason) return json({ error: "חובה לרשום סיבה לביטול" }, 400);
 
   const { data: order } = await supabase.from("orders")
-    .select("id, delivery_note_id, cancelled_at").eq("id", id).maybeSingle();
+    .select("id, delivery_note_id, cancelled_at, customer_name").eq("id", id).maybeSingle();
   if (!order) return json({ error: "Order not found" }, 404);
+  // The reason is required on a CUSTOMER order only. A supplier order is
+  // cancelled with a plain "בטוח?" and no reason (owner, 28.11).
+  if (!reason && order.customer_name) return json({ error: "חובה לרשום סיבה לביטול" }, 400);
   if (order.cancelled_at) return json({ success: true, alreadyCancelled: true });
 
   const { error } = await supabase.from("orders").update({
     cancelled_at:  new Date().toISOString(),
-    cancel_reason: reason,
+    cancel_reason: reason || null,
     cancelled_by:  actor ?? null,
   }).eq("id", id);
   if (error) return json({ error: error.message }, 500);
@@ -2088,9 +2574,10 @@ async function cancelOrder(
       && !(note.amount && Number(note.amount) !== 0)
       && links.length === 0;
     if (isEmptyShell) {
-      await supabase.from("orders").update({ delivery_note_id: null }).eq("id", id);
-      await supabase.from("delivery_notes").delete().eq("id", noteId);
-      shellRemoved = true;
+      // The shell goes only once the order no longer points at it.
+      if (await checkWrite(supabase, await supabase.from("orders").update({ delivery_note_id: null }).eq("id", id), "detach an order from its empty shell", { orderId: id, noteId })) {
+        shellRemoved = await checkWrite(supabase, await supabase.from("delivery_notes").delete().eq("id", noteId), "remove an empty delivery shell", { orderId: id, noteId });
+      }
     }
   }
   return json({ success: true, shellRemoved });
@@ -2113,6 +2600,48 @@ async function uncancelOrder(supabase: SupabaseClient, id: string): Promise<Resp
   return json({ success: true });
 }
 
+/**
+ * PUT /orders/:id/unarrive — "ביטול הגעה" (owner, 28.11). A 👍 pressed by
+ * mistake: manager AND employee, no confirmation, and the order can be marked
+ * arrived again. Back to `order_waiting`; the customer orders riding on it go
+ * back with it; a customer the system moved to `customer_arrived` steps back to
+ * `customer_ordered` (only that automatic step — what a person set is kept).
+ * The order's own row returns to "waiting for goods" only while it is still the
+ * bare row the order opened (no document, no number, no invoice). Carries no
+ * figure, so it is open to employees. Mirrors `unarriveOrd` in demoWrites.
+ */
+async function unarriveOrder(supabase: SupabaseClient, id: string): Promise<Response> {
+  const { data: order, error: readErr } = await supabase.from("orders")
+    .select("id, status, delivery_note_id").eq("id", id).maybeSingle();
+  if (readErr) return json({ error: readErr.message }, 500);
+  if (!order) return json({ error: "Order not found" }, 404);
+  if (order.status !== "order_arrived") return json({ success: true, alreadyWaiting: true });
+
+  const { data: riders } = await supabase.from("orders")
+    .select("id").eq("carried_by", id).eq("status", "order_arrived");
+  const ids = [id, ...((riders ?? []) as Array<{ id: string }>).map(r => String(r.id))];
+  const { error: backErr } = await supabase.from("orders")
+    .update({ status: "order_waiting", arrived_at: null }).in("id", ids);
+  if (backErr) return json({ error: backErr.message }, 500);
+  const { error: custErr } = await supabase.from("orders")
+    .update({ customer_status: "customer_ordered" })
+    .in("id", ids).eq("customer_status", "customer_arrived");
+  if (custErr) return json({ error: custErr.message }, 500);
+
+  const noteId = order.delivery_note_id ? String(order.delivery_note_id) : null;
+  if (noteId) {
+    const { data: note } = await supabase.from("delivery_notes")
+      .select("id, intake_source, note_number, storage_url").eq("id", noteId).maybeSingle();
+    const links = await linkedInvoiceIds(supabase, noteId);
+    if (note && note.intake_source === "order" && !note.note_number && !note.storage_url && links.length === 0) {
+      const { error } = await supabase.from("delivery_notes")
+        .update({ stage: "awaiting_goods" satisfies PipelineStage, status: "pending" }).eq("id", noteId);
+      if (error) return json({ error: error.message }, 500);
+    }
+  }
+  return json({ success: true });
+}
+
 // ─── Returns ──────────────────────────────────────────────────────────────────
 // Whitelist: supplier_id, date (from dateIso), amount, reason, invoice_id,
 //            status, created_by, email_sender
@@ -2127,7 +2656,9 @@ function returnToRow(body: Record<string, unknown>): Record<string, unknown> {
   if (body.reason            !== undefined) row.reason      = body.reason;
   if (body.detail            !== undefined) row.detail      = body.detail;
   if (body.originalInvoiceId !== undefined) row.invoice_id  = body.originalInvoiceId;
-  if (body.status            !== undefined) row.status      = body.status;
+  // `status` is NOT taken from the body (28.11.2026): a return's state is
+  // derived (`returnState`, _shared/matching.ts). Create writes `ממתינה לזיכוי`,
+  // a credit writes `זוכתה`, and only PUT /returns/:id/status writes `נדחתה`.
   if (body.employeeId        !== undefined) row.employee_id = body.employeeId || null;
   // Sending address of the supplier credit note that closed this return
   // (migration 20260802010000). Ingest writes it directly with the service role;
@@ -2141,14 +2672,17 @@ function returnToRow(body: Record<string, unknown>): Record<string, unknown> {
   return row;
 }
 
-async function createReturn(req: Request, supabase: SupabaseClient): Promise<Response> {
+async function createReturn(req: Request, supabase: SupabaseClient, role = "manager"): Promise<Response> {
   const body = await req.json();
+  // Not from an employee (second review, ק11): the amount is the credit note's
+  // to set — a figure she typed steered which return a credit would close.
+  if (role !== "manager") delete body.amount;
   // Returns are tracking-only: amount is NOT required (defaults to 0; the matching
   // credit note sets it later). Only supplier + reason are mandatory (spec/01-PRD.md §6).
   if (!body.supplierId || !body.reason)
     return json({ error: "supplierId and reason are required" }, 400);
 
-  const row = returnToRow(body);
+  const row = { ...returnToRow(body), status: RETURN_AWAITING_STATUS };
   const { data, error } = await supabase.from("returns").insert(row).select("id").single();
   if (error || !data) return json({ error: error?.message }, 500);
 
@@ -2172,7 +2706,13 @@ async function updateReturn(req: Request, supabase: SupabaseClient, id: string):
 
 async function updateReturnStatus(req: Request, supabase: SupabaseClient, id: string): Promise<Response> {
   const { status } = await req.json();
-  if (!status) return json({ error: "status is required" }, 400);
+  // Only rejection is set by hand (and undone); זוכתה comes from a credit link.
+  if (status !== RETURN_REJECTED_STATUS && status !== RETURN_AWAITING_STATUS)
+    return json({ error: `status must be ${RETURN_REJECTED_STATUS} or ${RETURN_AWAITING_STATUS}` }, 400);
+  const { data: ret } = await supabase.from("returns")
+    .select("id, status, credit_invoice_id, supplier_credit_note_number").eq("id", id).maybeSingle();
+  if (!ret) return json({ error: "Return not found" }, 404);
+  if (returnState(ret) === "credited") return json({ error: "לחזרה יש זיכוי — אי אפשר לסמן אותה כנדחתה" }, 409);
 
   const { error } = await supabase.from("returns").update({ status }).eq("id", id);
   if (error) return json({ error: error.message }, 500);
@@ -2210,18 +2750,36 @@ async function createStatement(req: Request, supabase: SupabaseClient): Promise<
     .select("id").single();
 
   if (error || !data) return json({ error: error?.message }, 500);
-  // PRD §7: every incoming statement is AUTO-MATCHED against our ledger on arrival —
-  // computes our_balance (opening+Σinvoices−Σnon-cancelled payments), sets matched/
-  // mismatch + diff, and raises the statement_mismatch alert. Never trust a supplied
+  // Records OUR balance on arrival (opening+Σinvoices−Σnon-cancelled payments) and
+  // the difference, as a filing record. No verdict and no alert: the check is the
+  // owner's, by hand (28.11.2026, spec/01-PRD.md §7). Never trust a supplied
   // our_balance (that's how a debit/placeholder figure used to leak through).
   await reconcileStatement(supabase, data.id as string);
   return json({ id: data.id }, 201);
 }
 
+const STATEMENT_STATUSES: unknown[] = ["pending", "matched", "mismatch", "investigating", "needs_review"];
+
 async function resolveStatement(req: Request, supabase: SupabaseClient, id: string): Promise<Response> {
   const body = await req.json();
   const updates: Record<string, unknown> = {};
-  if (body.status        !== undefined) updates.status         = body.status;
+  if (body.status        !== undefined) {
+    // The vocabulary the screen knows (useStatements.ts VendorStatementStatus) and
+    // ingest writes. Anything else is a typo that would drop the row out of every
+    // filter on the page.
+    if (!STATEMENT_STATUSES.includes(body.status))
+      return json({ error: `status must be one of: ${STATEMENT_STATUSES.join(", ")}` }, 400);
+    updates.status = body.status;
+    // `resolved_at` marks when the gap was closed: stamped on the move TO matched
+    // (kept if it was already matched), cleared when the row is re-opened.
+    if (body.status === "matched") {
+      const { data: cur } = await supabase.from("vendor_statements")
+        .select("status, resolved_at").eq("id", id).maybeSingle();
+      if (!(cur?.status === "matched" && cur?.resolved_at)) updates.resolved_at = new Date().toISOString();
+    } else {
+      updates.resolved_at = null;
+    }
+  }
   if (body.ourBalance    !== undefined) updates.our_balance    = body.ourBalance;
   if (body.vendorBalance !== undefined) updates.vendor_balance = body.vendorBalance;
   if (body.diff          !== undefined) updates.diff           = body.diff;
@@ -2287,6 +2845,25 @@ interface StatementLedgerResult {
  * Returns null when a read failed — the caller then leaves the statement's status
  * alone rather than filing a verdict it could not compute.
  */
+/**
+ * Every row of one supplier from `table`, paged by id. PostgREST answers at most
+ * 1000 rows: a supplier past that had its statement compared against a balance
+ * built from part of its history — a false mismatch, or a false "תואם", with no
+ * tolerance band to hide it (29.11.2026).
+ */
+async function pagedForSupplier(
+  supabase: SupabaseClient, table: string, columns: string, supplierId: string,
+): Promise<{ data: Record<string, unknown>[] | null; error: { message: string } | null }> {
+  const out: Record<string, unknown>[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from(table).select(columns)
+      .eq("supplier_id", supplierId).order("id").range(from, from + 999);
+    if (error) return { data: null, error };
+    out.push(...((data ?? []) as unknown as Record<string, unknown>[]));
+    if (!data || data.length < 1000) return { data: out, error: null };
+  }
+}
+
 async function computeStatementLedger(
   supabase:   SupabaseClient,
   supplierId: string,
@@ -2305,12 +2882,8 @@ async function computeStatementLedger(
       .select("name, opening_balance, payment_arrangement")
       .eq("id", supplierId)
       .maybeSingle(),
-    supabase.from("invoices")
-      .select("id, supplier_id, total_amount, invoice_date, invoice_number, is_duplicate, has_error")
-      .eq("supplier_id", supplierId),
-    supabase.from("payments")
-      .select("id, supplier_id, amount, payment_date, payment_type, status, receipt_settled_at")
-      .eq("supplier_id", supplierId),
+    pagedForSupplier(supabase, "invoices", "id, supplier_id, total_amount, invoice_date, invoice_number, is_duplicate, has_error", supplierId),
+    pagedForSupplier(supabase, "payments", "id, supplier_id, amount, payment_date, payment_type, status, receipt_settled_at", supplierId),
     // A statement is compared against OUR balance, so it has to be the same
     // balance the screens show. Reading the ledger here without the resets would
     // reconcile against a figure nobody sees any more and raise a mismatch alert
@@ -2366,72 +2939,34 @@ async function computeStatementLedger(
   };
 }
 
-// Auto-match a vendor statement against our ledger. MATCH → status 'matched'.
-// MISMATCH → status 'mismatch' + a statement_mismatch alert (dedup per the alert
-// super-rules). A subsequent match resolves the prior alert.
+// Record our ledger figure beside a vendor statement. It used to draw a verdict
+// (status 'matched' / 'mismatch') and raise a `statement_mismatch` alert; the owner
+// removed the automatic comparison on 28.11.2026 — a statement is checked by hand
+// ("בדקתי · תואם / לא תואם", statement_checks), and its stored status is left alone.
 async function reconcileStatement(supabase: SupabaseClient, id: string): Promise<Response> {
   const { data: st } = await supabase.from("vendor_statements")
-    .select("id, supplier_id, vendor_balance, month, status").eq("id", id).maybeSingle();
+    .select("id, supplier_id, vendor_balance, status").eq("id", id).maybeSingle();
   if (!st) return json({ error: "Statement not found" }, 404);
 
-  // No supplier → nothing to compare against. Same call as invoices-ingest
-  // (`if (supplierId && vendorBalance !== null)`): leave the row at needs_review
-  // rather than filing a verdict against an empty ledger. The old code queried
-  // `supplier_id = null`, got a 0 balance back and confidently wrote 'mismatch'.
+  // No supplier → no ledger of ours to record.
   if (!st.supplier_id) {
-    return json({ success: true, status: st.status ?? "needs_review", ourBalance: null, vendorBalance: Number(st.vendor_balance ?? 0), diff: null });
+    return json({ success: true, status: st.status ?? "needs_review", ourBalance: null,
+      vendorBalance: st.vendor_balance == null ? null : Number(st.vendor_balance), diff: null });
   }
 
   const ledger = await computeStatementLedger(supabase, st.supplier_id as string);
   if (!ledger) return json({ error: "Ledger read failed" }, 500);
 
-  const ourBalance    = ledger.ourBalance;
-  const vendorBalance = Number(st.vendor_balance ?? 0);
-  // One rule for the whole system — `statementVerdict` in the ledger engine, which
-  // rounds to the agora first and allows no tolerance band. It replaced the old
-  // inline `< 0.01` here, which silently passed a real one-agora gap as matched.
-  const diff          = statementDiff(ourBalance, vendorBalance);   // our − vendor
-  const matched       = statementVerdict(ourBalance, vendorBalance) === "matched";
-
-  // A supplier marked בהסדר תשלום is the ONE case with no honest verdict: the flag
-  // means "מוחרג ממעקב יתרה". Record the TRUE ledger figures, draw no verdict, raise
-  // no alert. Settled, not pending: spec/01-PRD.md §7. Same in ingest and on screen.
-  if (ledger.paymentArrangement) {
-    await supabase.from("vendor_statements").update({ our_balance: ourBalance, diff }).eq("id", id);
-    console.warn(
-      `[reconcileStatement] supplier ${st.supplier_id} is on a payment arrangement — ` +
-      `recorded balances, no automatic verdict (our ${ourBalance}, vendor ${vendorBalance}, diff ${diff})`,
-    );
-    return json({ success: true, status: st.status ?? null, ourBalance, vendorBalance, diff, paymentArrangement: true });
-  }
-
-  const status = matched ? "matched" : "mismatch";
-
-  await supabase.from("vendor_statements").update({ our_balance: ourBalance, diff, status }).eq("id", id);
-
-  const openAlert = () => supabase.from("alerts").select("id")
-    .eq("type", "statement_mismatch").eq("payload->>statementId", id).neq("status", "resolved").limit(1);
-
-  if (!matched) {
-    // The name came back with the ledger read above — no second round-trip.
-    const name = ledger.supplierName || "ספק";
-    const { data: existing } = await openAlert();
-    if (!existing?.length) {
-      await supabase.from("alerts").insert({
-        type:    "statement_mismatch",
-        title:   "אי-התאמה בכרטסת",
-        message: `אי-התאמה בכרטסת מול ${name} (${st.month ?? ""}): יתרת הספק ${vendorBalance}, היתרה שלנו ${ourBalance}, הפרש ${diff}`,
-        status:  "unread",
-        payload: { statementId: id, supplierId: st.supplier_id, typedSupplierName: name, vendorBalance, ourBalance, diff, month: st.month },
-      });
-    }
-  } else {
-    await supabase.from("alerts")
-      .update({ status: "resolved", resolved_at: new Date().toISOString() })
-      .eq("type", "statement_mismatch").eq("payload->>statementId", id).neq("status", "resolved");
-  }
-
-  return json({ success: true, status, ourBalance, vendorBalance, diff });
+  const ourBalance = ledger.ourBalance;
+  // The supplier's figure was never read (NULL, never a fabricated 0): there is no
+  // difference to record.
+  const vendorBalance = st.vendor_balance == null ? null : Number(st.vendor_balance);
+  const diff = vendorBalance == null ? null : statementDiff(ourBalance, vendorBalance);   // our − vendor
+  // Checked: the reply carries the new figures, and the list reads the row — a
+  // failed write showed one number here and the old one there.
+  const { error: stErr } = await supabase.from("vendor_statements").update({ our_balance: ourBalance, diff: diff ?? 0 }).eq("id", id);
+  if (stErr) return json({ error: `היתרה חושבה אך לא נשמרה בכרטסת: ${stErr.message}` }, 500);
+  return json({ success: true, status: st.status ?? null, ourBalance, vendorBalance, diff });
 }
 
 // ─── Document re-classification (document_misclassified alert) ─────────────────
@@ -2551,7 +3086,7 @@ async function resolveOrCreateSupplier(
       // Gap #5: matched a name-only supplier but the doc carries a ח.פ it lacks →
       // back-fill so every future doc dedupes by ח.פ (never overwrite a different hp).
       if (normHp && !normalizeHp(match.hp)) {
-        await supabase.from("suppliers").update({ hp: normHp }).eq("id", match.id);
+        await checkWrite(supabase, await supabase.from("suppliers").update({ hp: normHp }).eq("id", match.id), "back-fill a supplier's ח.פ", { supplierId: match.id });
       }
       return match.id;
     }
@@ -2585,13 +3120,13 @@ async function raiseSupplierIncompleteAlert(
     .neq("status", "resolved")
     .limit(1);
   if (existing && existing.length) return;
-  await supabase.from("alerts").insert({
+  await checkWrite(supabase, await supabase.from("alerts").insert({
     type:    "supplier_incomplete",
     title:   "ספק – חסר פרטים",
     message: "ספק חדש נוצר — יש להשלים פרטים",
     status:  "unread",
     payload: { supplierId, typedSupplierName: supplierName },
-  });
+  }), "raise supplier_incomplete for a new supplier", { supplierId });
 }
 
 async function reclassifyDocument(req: Request, supabase: SupabaseClient): Promise<Response> {
@@ -2617,65 +3152,101 @@ async function reclassifyDocument(req: Request, supabase: SupabaseClient): Promi
     return json({ error: "a statement can only be changed to an invoice, credit note or delivery note" }, 400);
   }
 
+  // Idempotent per alert: the alert is resolved at the end of a successful run, so
+  // a second press (double click, retry after a slow answer) finds it resolved and
+  // files nothing — otherwise every press created another copy of the document.
+  //
+  // The check is a CLAIM, not a read: one conditional update moves the alert to
+  // resolved only if it is still in the status we saw, so of two concurrent
+  // requests exactly one gets the row back and files the document. If filing then
+  // fails, the claim is released so she can try again.
+  let claimedFrom: string | null = null;
+  if (alertId) {
+    const { data: alert, error: readErr } = await supabase.from("alerts")
+      .select("id, status").eq("id", alertId).maybeSingle();
+    if (readErr) return json({ error: readErr.message }, 500);
+    if (alert?.status === "resolved")
+      return json({ success: true, alreadyResolved: true, docType, table: null, id: null }, 200);
+    if (alert) {
+      const { data: claimed, error: claimErr } = await supabase.from("alerts")
+        .update({ status: "resolved", resolved_at: new Date().toISOString() })
+        .eq("id", alertId).eq("status", alert.status).select("id");
+      if (claimErr) return json({ error: claimErr.message }, 500);
+      if (!claimed || claimed.length === 0)
+        return json({ success: true, alreadyResolved: true, docType, table: null, id: null }, 200);
+      claimedFrom = String(alert.status);
+    }
+  }
+  const releaseClaim = async () => {
+    if (!alertId || claimedFrom === null) return;
+    const { error } = await supabase.from("alerts")
+      .update({ status: claimedFrom, resolved_at: null }).eq("id", alertId);
+    if (error) await checkWrite(supabase, { error }, "release a reclassify claim on an alert", { alertId });
+  };
+
   let table: string | null = null;
   let recordId: string | null = null;
 
-  if (docType === "חשבונית" || docType === "זיכוי") {
-    const supplierId = knownSupplier ?? await resolveOrCreateSupplier(supabase, supplierName);
-    const { data, error } = await supabase.from("invoices").insert({
-      supplier_id:     supplierId,
-      supplier_name:   supplierName ?? "",
-      invoice_type:    docType,
-      status:          "ממתין",
-      drive_file_link: driveFileLink ?? null,
-      storage_url:     storageUrl ?? null,
-      message_link:    messageLink ?? null,
-      gmail_message_id: gmailMessageId ?? null,
-    }).select("id").single();
-    if (error || !data) return json({ error: `Failed to create invoice: ${error?.message}` }, 500);
-    table = "invoices"; recordId = data.id;
-  } else if (docType === "תעודת משלוח") {
-    const supplierId = knownSupplier ?? await resolveOrCreateSupplier(supabase, supplierName);
-    const { data, error } = await supabase.from("delivery_notes").insert({
-      supplier_id:     supplierId,
-      supplier_name:   supplierName ?? "",
-      note_number:     "",
-      date:            new Date().toISOString().slice(0, 10),
-      amount:          0,
-      status:          "unlinked",
-      drive_file_link: driveFileLink ?? null,
-      storage_url:     storageUrl ?? null,
-    }).select("id").single();
-    if (error || !data) return json({ error: `Failed to create delivery note: ${error?.message}` }, 500);
-    table = "delivery_notes"; recordId = data.id;
-  } else if (docType === "כרטסת") {
-    // A statement never creates a supplier card (PRD §7.4) — look up only, and
-    // leave it an orphan for "שינוי ספק" when nothing matches. The balance is NULL,
-    // not 0: nobody has read it yet, and a 0 showed the whole ledger as the gap.
-    const { data: supRows } = await supabase.from("suppliers").select("id, name, hp, alt_names");
-    const supplierId = supplierName
-      ? (findBestSupplierRow(supplierName, (supRows ?? []) as SupplierMatchRow[])?.id ?? null)
-      : null;
-    const { data, error } = await supabase.from("vendor_statements").insert({
-      supplier_id:     supplierId,
-      month:           body.month ?? currentMonth(),
-      vendor_balance:  null,
-      our_balance:     0,
-      diff:            0,
-      status:          "needs_review",
-      uploaded_at:     new Date().toISOString(),
-      drive_file_link: driveFileLink ?? null,
-      storage_url:     storageUrl ?? null,
-    }).select("id").single();
-    if (error || !data) return json({ error: `Failed to create statement: ${error?.message}` }, 500);
-    table = "vendor_statements"; recordId = data.id;
+  // A throw anywhere below (supplier lookup, upload) must not leave the alert
+  // claimed with no record filed — the document would vanish from the queue.
+  try {
+    if (docType === "חשבונית" || docType === "זיכוי") {
+      const supplierId = knownSupplier ?? await resolveOrCreateSupplier(supabase, supplierName);
+      const { data, error } = await supabase.from("invoices").insert({
+        supplier_id:     supplierId,
+        supplier_name:   supplierName ?? "",
+        invoice_type:    docType,
+        status:          "ממתין",
+        drive_file_link: driveFileLink ?? null,
+        storage_url:     storageUrl ?? null,
+        message_link:    messageLink ?? null,
+        gmail_message_id: gmailMessageId ?? null,
+      }).select("id").single();
+      if (error || !data) { await releaseClaim(); return json({ error: `Failed to create invoice: ${error?.message}` }, 500); }
+      table = "invoices"; recordId = data.id;
+    } else if (docType === "תעודת משלוח") {
+      const supplierId = knownSupplier ?? await resolveOrCreateSupplier(supabase, supplierName);
+      const { data, error } = await supabase.from("delivery_notes").insert({
+        supplier_id:     supplierId,
+        supplier_name:   supplierName ?? "",
+        note_number:     "",
+        date:            new Date().toISOString().slice(0, 10),
+        amount:          0,
+        status:          "unlinked",
+        drive_file_link: driveFileLink ?? null,
+        storage_url:     storageUrl ?? null,
+      }).select("id").single();
+      if (error || !data) { await releaseClaim(); return json({ error: `Failed to create delivery note: ${error?.message}` }, 500); }
+      table = "delivery_notes"; recordId = data.id;
+    } else if (docType === "כרטסת") {
+      // A statement never creates a supplier card (PRD §7.4) — look up only, and
+      // leave it an orphan for "שינוי ספק" when nothing matches. The balance is NULL,
+      // not 0: nobody has read it yet, and a 0 showed the whole ledger as the gap.
+      const { data: supRows } = await supabase.from("suppliers").select("id, name, hp, alt_names");
+      const supplierId = supplierName
+        ? (findBestSupplierRow(supplierName, (supRows ?? []) as SupplierMatchRow[])?.id ?? null)
+        : null;
+      const { data, error } = await supabase.from("vendor_statements").insert({
+        supplier_id:     supplierId,
+        month:           body.month ?? currentMonth(),
+        vendor_balance:  null,
+        our_balance:     0,
+        diff:            0,
+        status:          "needs_review",
+        uploaded_at:     new Date().toISOString(),
+        drive_file_link: driveFileLink ?? null,
+        storage_url:     storageUrl ?? null,
+      }).select("id").single();
+      if (error || !data) { await releaseClaim(); return json({ error: `Failed to create statement: ${error?.message}` }, 500); }
+      table = "vendor_statements"; recordId = data.id;
+    }
+  } catch (e) {
+    await releaseClaim();
+    throw e;
   }
   // docType 'אחר' (or anything else) → no record created; the alert is still resolved.
 
-  // Resolve the originating alert so it leaves the active queue.
-  if (alertId) {
-    await supabase.from("alerts").update({ status: "resolved", resolved: true }).eq("id", alertId);
-  }
+  // The originating alert was resolved by the claim above (it leaves the queue).
 
   // The statement row goes only now, AFTER the new record exists — and its
   // Storage file stays, because the new record points at the same path (this
@@ -2685,8 +3256,9 @@ async function reclassifyDocument(req: Request, supabase: SupabaseClient): Promi
   if (statementId) {
     const { error: delErr } = await supabase.from("vendor_statements").delete().eq("id", statementId);
     if (delErr) return json({ error: `Created ${table} ${recordId}, but the statement was not removed: ${delErr.message}` }, 500);
-    await supabase.from("alerts").update({ status: "resolved", resolved: true })
-      .eq("payload->>statementId", statementId);
+    const closed = await checkWrite(supabase, await supabase.from("alerts").update({ status: "resolved", resolved_at: new Date().toISOString() })
+      .eq("payload->>statementId", statementId), "close the alerts of a reclassified statement", { statementId });
+    if (!closed) return json({ success: true, docType, table, id: recordId, warnings: ["המסמך סווג מחדש, אבל ההתראות של הכרטסת הישנה לא נסגרו — אפשר לסמן אותן כטופלו."] }, 201);
   }
 
   return json({ success: true, docType, table, id: recordId }, 201);
@@ -2708,7 +3280,10 @@ async function gmailLabelId(token: string, name: string): Promise<string | null>
 }
 
 async function gmailMarkProcessed(token: string, messageId: string, labelId: string): Promise<void> {
-  await fetch(
+  // Read the answer: a label that did not land left the email in the payments
+  // query, re-read every five minutes (the source_message_id dedup saved the
+  // data, not the loop).
+  const resp = await fetch(
     `https://gmail.googleapis.com/gmail/v1/users/me/messages/${messageId}/modify`,
     {
       method: "POST",
@@ -2716,6 +3291,7 @@ async function gmailMarkProcessed(token: string, messageId: string, labelId: str
       body: JSON.stringify({ addLabelIds: [labelId], removeLabelIds: ["UNREAD"] }),
     },
   );
+  if (!resp.ok) throw new Error(`gmail modify(${messageId}) failed: ${resp.status} ${await resp.text()}`);
 }
 
 // ─── Payments from alert ───────────────────────────────────────────────────────
@@ -2745,7 +3321,7 @@ async function createPaymentFromAlert(req: Request, supabase: SupabaseClient): P
     value_date:        payload.valueDate ?? null,
     reference:         payload.reference ?? "",
     notes:             payload.notes ?? "",
-    status:            "pending",
+    status:            "paid",
     source:            "email",
     email_received_at: payload.emailReceivedAt ?? null,
     source_message_id: payload.gmailMessageId ?? null,
@@ -2767,24 +3343,35 @@ async function createPaymentFromAlert(req: Request, supabase: SupabaseClient): P
       if (labelId) await gmailMarkProcessed(token, gmailMessageId, labelId);
     } catch (e) {
       console.error("Gmail mark-processed failed:", e);
+      await logFailure(supabase, "label the payment email processed in Gmail", e, { gmailMessageId });
     }
   }
 
-  // Resolve the alert
-  await supabase.from("alerts")
-    .update({ status: "resolved", resolved: true })
-    .eq("id", alertId);
+  // Resolve the alert — checked: a failed close left the alert asking for a
+  // payment that is already in.
+  const closed = await checkWrite(supabase, await supabase.from("alerts")
+    .update({ status: "resolved", resolved_at: new Date().toISOString() })
+    .eq("id", alertId), "close the payment alert after recording the payment", { alertId, paymentId });
 
-  return json({ success: true, paymentId });
+  return json({ success: true, paymentId, warnings: closed ? [] : ["התשלום נרשם, אבל ההתראה לא נסגרה — אפשר לסמן אותה כטופלה."] });
 }
 
 // ─── Alerts ───────────────────────────────────────────────────────────────────
 
 async function createAlert(req: Request, supabase: SupabaseClient): Promise<Response> {
-  const { type, message, details } = await req.json();
+  // The live table (docs/02-DATA-MODEL.md `alerts`): `title` is NOT NULL, the
+  // structured data lives in `payload` — there is no `details` column any more.
+  // `details` is still ACCEPTED from callers, as an alias for payload.
+  const { type, title, message, payload, details } = await req.json();
   if (!type || !message) return json({ error: "type and message are required" }, 400);
   const { data, error } = await supabase.from("alerts")
-    .insert({ type, message, details: details ?? null })
+    .insert({
+      type,
+      title:   title || message,
+      message,
+      status:  "unread",
+      payload: payload ?? details ?? null,
+    })
     .select("id").single();
   if (error || !data) return json({ error: error?.message }, 500);
   return json({ id: data.id }, 201);
@@ -2947,9 +3534,34 @@ async function settleByReceipt(
 ): Promise<Response> {
   const body = await req.json().catch(() => ({}));
   const raw = Array.isArray(body.paymentIds) ? body.paymentIds : [];
-  const paymentIds = raw.map((v: unknown) => String(v)).filter(Boolean);
+  const paymentIds: string[] = [...new Set<string>(raw.map((v: unknown) => String(v)).filter(Boolean))];
   if (paymentIds.length === 0)
     return json({ error: "יש לבחור לפחות תשלום אחד" }, 400);
+
+  // Same condition the screen offers the button on: a delivery still waiting for a
+  // document, or one already closed this way (adding a payment to it). A row
+  // waiting for goods has nothing to settle, and one holding an invoice already
+  // has its ending — approval — and must not be offered a second one.
+  const { data: note, error: readErr } = await supabase.from("delivery_notes")
+    .select("id, stage, receipt_settled_at").eq("id", noteId).maybeSingle();
+  if (readErr) return json({ error: readErr.message }, 500);
+  if (!note)   return json({ error: "Delivery not found" }, 404);
+  if (note.stage !== "awaiting_invoice" && !note.receipt_settled_at)
+    return json({ error: "ניתן לסגור בקבלה רק משלוח שממתין לחשבונית", code: "NOT_AWAITING_INVOICE" }, 409);
+
+  const { data: pays, error: pReadErr } = await supabase.from("payments")
+    .select("id, status, receipt_delivery_note_id").in("id", paymentIds);
+  if (pReadErr) return json({ error: pReadErr.message }, 500);
+  if ((pays ?? []).length !== paymentIds.length)
+    return json({ error: "Payment not found" }, 404);
+  // A cancelled payment paid nothing, so it cannot close a delivery.
+  if ((pays ?? []).some(p => p.status === "cancelled"))
+    return json({ error: "לא ניתן לסגור משלוח בתשלום שבוטל", code: "PAYMENT_CANCELLED" }, 409);
+  // A payment already closing ANOTHER delivery is moving off it; that delivery is
+  // re-derived below so it does not stay "בכרטסת" with nothing behind it.
+  const previousNotes = [...new Set((pays ?? [])
+    .map(p => p.receipt_delivery_note_id ? String(p.receipt_delivery_note_id) : "")
+    .filter(n => n && n !== noteId))];
 
   const stamp = new Date().toISOString();
   const { error: payErr } = await supabase
@@ -2967,11 +3579,33 @@ async function settleByReceipt(
   // are still counted — a lie that reads as a reconciliation.
   const { error: noteErr } = await supabase
     .from("delivery_notes")
-    .update({ receipt_settled_at: stamp, stage: "in_ledger" })
+    .update({ receipt_settled_at: note.receipt_settled_at ?? stamp })
     .eq("id", noteId);
   if (noteErr) return json({ error: noteErr.message, paymentsSettled: paymentIds.length }, 500);
+  const res = await recomputeNoteStage(supabase, noteId);
+  if (res.error) return json({ error: res.error, paymentsSettled: paymentIds.length }, 500);
 
-  return json({ success: true, paymentsSettled: paymentIds.length });
+  for (const prev of previousNotes) await releaseReceiptIfEmpty(supabase, prev);
+
+  return json({ success: true, paymentsSettled: paymentIds.length, stage: res.stage });
+}
+
+/**
+ * A delivery closed by receipt stays closed only while a payment still carries
+ * that receipt. When the last one has moved away, the mark comes off and the
+ * stage is re-derived from what the row still holds.
+ */
+async function releaseReceiptIfEmpty(supabase: SupabaseClient, noteId: string): Promise<void> {
+  const { data: still, error: readErr } = await supabase.from("payments")
+    .select("id").eq("receipt_delivery_note_id", noteId).limit(1);
+  // A failed read is NOT "no payment carries it" — leave the mark as it is.
+  if (readErr) { await checkWrite(supabase, { error: readErr }, "check whether a receipt still closes a delivery", { noteId }); return; }
+  if (still && still.length > 0) return;
+  const { error } = await supabase.from("delivery_notes")
+    .update({ receipt_settled_at: null }).eq("id", noteId);
+  if (error) { await checkWrite(supabase, { error }, "release a receipt mark from a delivery", { noteId }); return; }
+  const res = await recomputeNoteStage(supabase, noteId);
+  if (res.error) await logFailure(supabase, "re-derive a delivery after its receipt was released", res.error, { noteId });
 }
 
 // Undo, for the same reason the reset has one: the mark is reversible by
@@ -2984,10 +3618,14 @@ async function unsettleByReceipt(supabase: SupabaseClient, noteId: string): Prom
   if (payErr) return json({ error: payErr.message }, 500);
   const { error: noteErr } = await supabase
     .from("delivery_notes")
-    .update({ receipt_settled_at: null, stage: "awaiting_invoice" })
+    .update({ receipt_settled_at: null })
     .eq("id", noteId);
   if (noteErr) return json({ error: noteErr.message }, 500);
-  return json({ success: true });
+  // Derived, not forced: a row that has since gained an invoice is not "waiting
+  // for an invoice" just because its receipt mark came off.
+  const res = await recomputeNoteStage(supabase, noteId);
+  if (res.error) return json({ error: res.error }, 500);
+  return json({ success: true, stage: res.stage });
 }
 
 // Editing changes the TEXT only. The tag records where the note was born and the
@@ -3079,13 +3717,28 @@ async function runBackupNow(actorEmail?: string): Promise<Response> {
   const url = Deno.env.get("SUPABASE_URL");
   if (!key || !url) return json({ error: "Backup credentials are not configured" }, 500);
 
-  const res = await fetch(`${url}/functions/v1/backup-run`, {
-    method:  "POST",
-    headers: { "Content-Type": "application/json", "x-hadas-key": key },
-    // force: a manual run is a deliberate act and must not be answered with
-    // "there is already one from today" — that is the cron's rule, not hers.
-    body:    JSON.stringify({ mode: "weekly", force: true, triggeredBy: "manual", actorEmail: actorEmail ?? null }),
-  });
+  // Not waited to the end (review 01.12, finding 16). A full backup can outlast
+  // this function's own time limit, and the button then showed a 502 for a
+  // backup that may well have succeeded. After 25 s the answer is "started" —
+  // backup_runs is the record, and the panel polls it.
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 25_000);
+  let res: Response;
+  try {
+    res = await fetch(`${url}/functions/v1/backup-run`, {
+      method:  "POST",
+      headers: { "Content-Type": "application/json", "x-hadas-key": key },
+      // force: a manual run is a deliberate act and must not be answered with
+      // "there is already one from today" — that is the cron's rule, not hers.
+      body:    JSON.stringify({ mode: "weekly", force: true, triggeredBy: "manual", actorEmail: actorEmail ?? null }),
+      signal:  ctl.signal,
+    });
+  } catch (e) {
+    if (ctl.signal.aborted) return json({ success: true, started: true, running: true }, 202);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
   const out = await res.json().catch(() => ({}));
   // 409 (already running) is relayed as itself: it is a real answer, not a fault.
   if (!res.ok) return json({ error: "Backup run failed", details: out }, res.status === 409 ? 409 : 502);
@@ -3129,6 +3782,524 @@ async function cleanupBackupYear(req: Request, actorEmail?: string): Promise<Res
   return json({ success: true, result: out });
 }
 
+// ─── Step ג: note threads, order edits, paid marks, checks, credits, matching ──
+//
+// Every route below mirrors a branch of `applyDemoWrite` (src/lib/demoWrites.ts),
+// which is the behaviour the owner approved in the demo: same path, same body,
+// same answer. Authorship (author, matched_by_email, approved_by, checked_by,
+// rejected_by) comes from the VERIFIED JWT — never from the body.
+//
+// Only two of them are open to employees (employeeMayAccess): POST /record-notes
+// and PUT /orders/:id. Neither reads or returns a figure.
+
+type DbRow = Record<string, unknown>;
+
+/** Same cap as RECORD_NOTE_MAX in demoWrites, and as the table's CHECK. */
+const RECORD_NOTE_MAX = 2000;
+
+/** record_type → the table the record lives in (and takes its supplier from). */
+const RECORD_TABLE: Record<string, string> = {
+  invoice: "invoices", delivery_note: "delivery_notes", payment: "payments",
+  return: "returns", order: "orders", statement: "vendor_statements",
+};
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * POST /record-notes — one line in a record's thread. Employee and manager, on
+ * every record type (owner, 25.11: payments and statements too).
+ *
+ * `supplier_id` is read off the record itself, so a line can never be filed under
+ * a supplier the record does not belong to (the body's `supplierId` is ignored).
+ * The author is the JWT's. Answers the stored row, as the demo does.
+ */
+async function createRecordNote(req: Request, supabase: SupabaseClient, auth: AuthResult): Promise<Response> {
+  const body = await req.json().catch(() => ({}));
+  const recordType = String(body?.recordType ?? "").trim();
+  const recordId   = String(body?.recordId ?? "").trim();
+  const text       = String(body?.body ?? "").trim().slice(0, RECORD_NOTE_MAX);
+  if (!text || !recordType || !recordId)
+    return json({ error: "body, recordType and recordId are required" }, 400);
+  const table = RECORD_TABLE[recordType];
+  if (!table) return json({ error: `unknown recordType: ${recordType}` }, 400);
+  // Every record type is open to an employee (owner, 25.11) — payments and
+  // statements included. What keeps the figure from her is that this route reads
+  // ONLY `supplier_id` off the record and answers ONLY the note row: no amount
+  // column is selected, so none can leak, whichever table `table` is.
+
+  // Only `supplier_id` is read — nothing from the base row reaches the answer.
+  const { data: rec, error: recErr } = await supabase.from(table)
+    .select("supplier_id").eq("id", recordId).maybeSingle();
+  if (recErr) return json({ error: recErr.message }, 500);
+  if (!rec) return json({ error: "Record not found" }, 404);
+
+  const { data, error } = await supabase.from("record_notes").insert({
+    supplier_id:  rec.supplier_id ? String(rec.supplier_id) : null,
+    record_type:  recordType,
+    record_id:    recordId,
+    body:         text,
+    author_email: auth.email ?? null,
+    // NOT user_metadata: any user can set her own metadata (auth.updateUser),
+    // so a name from there would let an employee post lines that read as the
+    // owner's. The verified email is the only server-controlled identity — no
+    // table maps an email to a display name (allowed_users is email+role,
+    // employees has no email) — so the name is its local part, the same
+    // `authorLabel` the notes panel uses.
+    author_name:  auth.email ? auth.email.split("@")[0] : null,
+  }).select("id, supplier_id, record_type, record_id, body, author_email, author_name, created_at").single();
+  if (error || !data) return json({ error: "Failed to save note", details: error?.message }, 500);
+  return json(data, 201);
+}
+
+/**
+ * PUT /orders/:id — the words on an order: description, customer name and phone,
+ * expected date. Never its stage, its supplier or its pipeline row (those have
+ * their own routes), and an order holds no money. Employee and manager — she is
+ * the one on the phone with the customer.
+ */
+async function updateOrder(req: Request, supabase: SupabaseClient, id: string): Promise<Response> {
+  const body = await req.json().catch(() => ({}));
+  const { data: order, error: readErr } = await supabase.from("orders")
+    .select("id, customer_name").eq("id", id).maybeSingle();
+  if (readErr) return json({ error: readErr.message }, 500);
+  if (!order) return json({ error: "Order not found" }, 404);
+
+  const patch: DbRow = {};
+  if (typeof body?.description === "string" && body.description.trim()) patch.description = body.description.trim();
+  // An empty name keeps the old one (as the demo does): a customer order without
+  // a name is a restock, and that is not a change made by clearing a field.
+  if (typeof body?.customerName === "string" && body.customerName.trim()) patch.customer_name = body.customerName.trim();
+  if (typeof body?.customerPhone === "string") patch.customer_phone = body.customerPhone.trim() || null;
+  if (typeof body?.expectedDate === "string") {
+    const d = body.expectedDate.trim();
+    if (d && !ISO_DAY.test(d)) return json({ error: "expectedDate must be YYYY-MM-DD" }, 400);
+    patch.expected_date = d || null;
+  }
+  if (Object.keys(patch).length === 0) return json({ error: "No fields to update" }, 400);
+
+  const { data, error } = await supabase.from("orders").update(patch).eq("id", id).select("*").maybeSingle();
+  if (error) return json({ error: error.message }, 500);
+  return json(data ?? { success: true });
+}
+
+/**
+ * POST /invoice-payments — "שולם": with the payment she picked, or a date only
+ * (`paymentId` null). One date-only mark per invoice; a payment once per invoice
+ * (a repeat replaces the row). Manager-only.
+ */
+async function linkInvoicePayment(req: Request, supabase: SupabaseClient, actor?: string): Promise<Response> {
+  const body = await req.json().catch(() => ({}));
+  const invoiceId = String(body?.invoiceId ?? "").trim();
+  const paymentId = body?.paymentId ? String(body.paymentId).trim() : null;
+  if (!invoiceId) return json({ error: "invoiceId is required" }, 400);
+
+  const { data: inv } = await supabase.from("invoices")
+    .select("id, supplier_id").eq("id", invoiceId).maybeSingle();
+  if (!inv) return json({ error: "Invoice not found" }, 404);
+  let payDate = "";
+  if (paymentId) {
+    const { data: pay } = await supabase.from("payments")
+      .select("id, supplier_id, payment_date").eq("id", paymentId).maybeSingle();
+    if (!pay) return json({ error: "Payment not found" }, 404);
+    // A payment to one supplier does not pay another's invoice.
+    if (inv.supplier_id && pay.supplier_id && String(inv.supplier_id) !== String(pay.supplier_id))
+      return json({ error: "התשלום והחשבונית שייכים לספקים שונים" }, 409);
+    payDate = pay.payment_date ? String(pay.payment_date) : "";
+  }
+  const paidDate = String(body?.paidDate || payDate || "").slice(0, 10);
+  if (!ISO_DAY.test(paidDate)) return json({ error: "paidDate is required (YYYY-MM-DD)" }, 400);
+
+  const row = {
+    invoice_id: invoiceId, payment_id: paymentId, paid_date: paidDate,
+    matched_by: "manual", matched_at: new Date().toISOString(),
+  };
+  let existing = supabase.from("invoice_payments").select("id").eq("invoice_id", invoiceId);
+  existing = paymentId ? existing.eq("payment_id", paymentId) : existing.is("payment_id", null);
+  const { data: found, error: findErr } = await existing.maybeSingle();
+  if (findErr) return json({ error: findErr.message }, 500);
+  const write = found
+    ? supabase.from("invoice_payments").update({ ...row, matched_by_email: actor ?? null }).eq("id", found.id)
+    : supabase.from("invoice_payments").insert({ ...row, matched_by_email: actor ?? null });
+  const { error } = await write;
+  if (error) return json({ error: error.message }, 500);
+  return json(row);
+}
+
+/**
+ * DELETE /invoice-payments/:invoiceId/:paymentId|none — undo one mark.
+ *
+ * Undoing a payment↔invoice PAIR — hers or the weekly job's — is a decision, so it
+ * is remembered in invoice_payment_rejects and the job never makes it again
+ * (17.11). A date-only mark (`none`) has no pair to remember.
+ */
+async function unlinkInvoicePayment(
+  supabase: SupabaseClient, invoiceId: string, payKey: string, actor?: string,
+): Promise<Response> {
+  const paymentId = payKey === "none" ? null : payKey;
+  let q = supabase.from("invoice_payments").select("id").eq("invoice_id", invoiceId);
+  q = paymentId ? q.eq("payment_id", paymentId) : q.is("payment_id", null);
+  const { data: found, error: findErr } = await q.maybeSingle();
+  if (findErr) return json({ error: findErr.message }, 500);
+  if (!found) return json({ success: true });
+
+  if (paymentId) {
+    const { error: rejErr } = await supabase.from("invoice_payment_rejects").upsert(
+      { invoice_id: invoiceId, payment_id: paymentId, rejected_at: new Date().toISOString(), rejected_by: actor ?? null },
+      { onConflict: "invoice_id,payment_id", ignoreDuplicates: true },
+    );
+    if (rejErr) return json({ error: rejErr.message }, 500);
+  }
+  const { error } = await supabase.from("invoice_payments").delete().eq("id", found.id);
+  if (error) return json({ error: error.message }, 500);
+  return json({ success: true });
+}
+
+/** PUT /statement-checks — her "תואם" / "לא תואם" on a supplier. History; the latest counts. Manager-only. */
+async function markStatementCheck(req: Request, supabase: SupabaseClient, actor?: string): Promise<Response> {
+  const body = await req.json().catch(() => ({}));
+  const supplierId = String(body?.supplierId ?? "").trim();
+  const status = body?.status === "mismatch" ? "mismatch" : body?.status === "match" ? "match" : null;
+  if (!supplierId || !status) return json({ error: "supplierId and status ('match' | 'mismatch') are required" }, 400);
+  const { data: sup } = await supabase.from("suppliers").select("id").eq("id", supplierId).maybeSingle();
+  if (!sup) return json({ error: "Supplier not found" }, 404);
+  const { data, error } = await supabase.from("statement_checks")
+    .insert({ supplier_id: supplierId, status, checked_by: actor ?? null })
+    .select("supplier_id, status, checked_at, checked_by").single();
+  if (error || !data) return json({ error: "Failed to save", details: error?.message }, 500);
+  return json(data);
+}
+
+/** The fields a credit note writes onto the return it closes — one place, two callers. */
+function creditFields(credit: DbRow): DbRow {
+  return {
+    credit_invoice_id:           String(credit.id),
+    supplier_credit_note_number: credit.invoice_number ?? null,
+    supplier_credit_note_date:   credit.invoice_date ?? null,
+    supplier_credit_note_amount: Math.abs(Number(credit.total_amount ?? 0)),
+    status:                      RETURN_CREDITED_STATUS,
+  };
+}
+
+/**
+ * PUT /returns/:id/credit — attach a credit note to a return by hand (the
+ * ambiguous case the job leaves to her — the `ambiguous_credit_note` alert's
+ * "pick" calls this). Manager-only. Answers the return row, and resolves any
+ * open ambiguity alert of this credit note: once she has decided, the question
+ * is answered wherever she answered it from.
+ */
+async function attachReturnCredit(req: Request, supabase: SupabaseClient, id: string): Promise<Response> {
+  const body = await req.json().catch(() => ({}));
+  const invoiceId = String(body?.invoiceId ?? "").trim();
+  if (!invoiceId) return json({ error: "invoiceId is required" }, 400);
+  const { data: ret } = await supabase.from("returns").select("id, supplier_id, credit_invoice_id").eq("id", id).maybeSingle();
+  if (!ret) return json({ error: "Return not found" }, 404);
+  // A return already answered by ANOTHER credit is not overwritten: that credit
+  // would be orphaned without anyone being told.
+  if (ret.credit_invoice_id && String(ret.credit_invoice_id) !== invoiceId)
+    return json({ error: "לחזרה כבר משויך זיכוי אחר", invoiceId: ret.credit_invoice_id }, 409);
+  const { data: credit } = await supabase.from("invoices")
+    .select("id, supplier_id, invoice_number, invoice_date, total_amount, invoice_type").eq("id", invoiceId).maybeSingle();
+  if (!credit) return json({ error: "Invoice not found" }, 404);
+  if (!(Number(credit.total_amount) < 0 || credit.invoice_type === "זיכוי"))
+    return json({ error: "החשבונית אינה חשבונית זיכוי" }, 409);
+  if (ret.supplier_id && credit.supplier_id && String(ret.supplier_id) !== String(credit.supplier_id))
+    return json({ error: "הזיכוי והחזרה שייכים לספקים שונים" }, 409);
+  const { data: other } = await supabase.from("returns")
+    .select("id").eq("credit_invoice_id", invoiceId).neq("id", id).limit(1);
+  if (other && other.length > 0) return json({ error: "הזיכוי כבר משויך לחזרה אחרת", returnId: other[0].id }, 409);
+
+  const { data, error } = await supabase.from("returns")
+    .update({ ...creditFields(credit), matched_by: "manual" }).eq("id", id).select("*").maybeSingle();
+  if (error) return json({ error: error.message }, 500);
+  const { error: alErr } = await supabase.from("alerts")
+    .update({ status: "resolved", resolved_at: new Date().toISOString() })
+    .eq("type", AMBIGUOUS_CREDIT_ALERT).filter("payload->>invoiceId", "eq", invoiceId).neq("status", "resolved");
+  if (alErr) await checkWrite(supabase, { error: alErr }, "close the ambiguous-credit alert", {});
+  return json(data);
+}
+
+/** Every row of a table, paged — PostgREST answers at most ~1000 rows a request. */
+async function fetchAll(
+  supabase: SupabaseClient, table: string, columns: string, orderBy: string[],
+  filter?: <Q extends { eq: (c: string, v: unknown) => Q }>(q: Q) => Q,
+): Promise<DbRow[]> {
+  const PAGE = 1000;
+  const out: DbRow[] = [];
+  for (let from = 0; ; from += PAGE) {
+    let q = supabase.from(table).select(columns);
+    if (filter) q = filter(q);
+    for (const c of orderBy) q = q.order(c, { ascending: true });
+    const { data, error } = await q.range(from, from + PAGE - 1);
+    if (error) throw new Error(`${table} read failed: ${error.message}`);
+    const rows = (data ?? []) as unknown as DbRow[];
+    out.push(...rows);
+    if (rows.length < PAGE) break;
+  }
+  return out;
+}
+
+/**
+ * GET /suppliers/balances — every supplier's balance, computed HERE (29.11.2026).
+ *
+ * The suppliers list used to compute them in the browser from a read of every
+ * invoice and every payment. Two costs: the whole of both tables crossed the
+ * network on every load and every refresh, and PostgREST answers at most 1000
+ * rows — past that, every balance on the list was built from an arbitrary
+ * subset, and nothing said so.
+ *
+ * Same rule, not a new one: buildLedger from _shared/ledgerEngine.ts — the
+ * byte-locked twin of the one the browser runs — with the same inputs and the
+ * same mapping useSuppliers used (payment_date → date, resets, opening balance,
+ * payment arrangement). A fifth copy of the balance rule is what
+ * spec/06-RULES.md §9 is about; this is the existing one, run in another place.
+ *
+ * Manager-only: NOT in employeeMayAccess. An employee's list keeps its own,
+ * masked, path.
+ */
+async function supplierBalances(supabase: SupabaseClient): Promise<Response> {
+  const [suppliers, invoices, payments, resets] = await Promise.all([
+    fetchAll(supabase, "suppliers", "id, opening_balance, payment_arrangement", ["id"]),
+    fetchAll(supabase, "invoices",
+      "id, supplier_id, total_amount, invoice_date, is_duplicate, has_error, awaiting_approval, ledger_approved_at", ["id"]),
+    fetchAll(supabase, "payments", "id, supplier_id, amount, payment_date, status, receipt_settled_at", ["id"]),
+    fetchAll(supabase, "ledger_resets", "id, supplier_id, reset_on, reason", ["id"]),
+  ]);
+  const invBy = new Map<string, DbRow[]>();
+  const invCount: Record<string, number> = {};
+  for (const r of invoices) {
+    const sid = r.supplier_id as string | null;
+    if (!sid) continue;
+    invCount[sid] = (invCount[sid] ?? 0) + 1;
+    (invBy.get(sid) ?? invBy.set(sid, []).get(sid)!).push(r);
+  }
+  const payBy = new Map<string, DbRow[]>();
+  for (const r of payments) {
+    const sid = r.supplier_id as string | null;
+    if (sid) (payBy.get(sid) ?? payBy.set(sid, []).get(sid)!).push({ ...r, date: r.payment_date });
+  }
+  const balances: Record<string, number> = {};
+  for (const s of suppliers) {
+    const id = String(s.id);
+    balances[id] = buildLedger(id,
+      (invBy.get(id) ?? []) as unknown as Parameters<typeof buildLedger>[1],
+      (payBy.get(id) ?? []) as unknown as Parameters<typeof buildLedger>[2],
+      Number(s.opening_balance ?? 0),
+      { paymentArrangement: !!s.payment_arrangement, resets: resets as unknown as ResetLike[] },
+    ).closingBalance;
+  }
+  return json({ balances, invoiceCounts: invCount, computedAt: new Date().toISOString() });
+}
+
+/**
+ * POST /matching/run — one run of the matching job. Manager-only; the weekly cron
+ * calls it with the machine key (supabase/SCHEDULE-MATCHING-RUN.sql).
+ *
+ * Exactly the demo's run, on the shared rules (`_shared/matching.ts`):
+ *   · payments ↔ invoices — only while app_settings `payment_auto_match` is not
+ *     'off'; only pairs unique on BOTH sides; never a pair she undid;
+ *   · delivery notes ↔ invoices — exactly one candidate on both sides; a link
+ *     is final (owner, 28.11);
+ *   · credit notes → returns — the one open return with the same supplier and
+ *     amount; a new closed return when there is none; with two or more, an
+ *     `ambiguous_credit_note` alert (once per credit, never twice) and nothing
+ *     written. A credit with an OPEN ambiguity alert is skipped — it waits for her.
+ * Then `matching_last_run`, one system_logs line, and `{ linked, at, payments,
+ * deliveries, credits }`. With no `matching_start_date` nothing is decided —
+ * `{ linked: 0, reason: 'no_start_date' }` — because a date nobody chose is not
+ * one to invent here.
+ */
+async function runMatching(supabase: SupabaseClient, auth: AuthResult): Promise<Response> {
+  const { data: settingRows, error: setErr } = await supabase.from("app_settings")
+    .select("key, value").in("key", [MATCHING_START_KEY, PAY_AUTO_KEY]);
+  if (setErr) return json({ error: setErr.message }, 500);
+  const setting = (k: string) =>
+    ((settingRows ?? []) as Array<{ key: string; value: string | null }>).find(r => r.key === k)?.value ?? null;
+  const start = String(setting(MATCHING_START_KEY) ?? "");
+  if (!ISO_DAY.test(start)) return json({ linked: 0, reason: "no_start_date" });
+
+  const now = new Date().toISOString();
+  const by = auth.viaKey ? "cron" : (auth.email ?? "manager");
+  const log = async (level: "info" | "error", message: string, context: DbRow) => {
+    const { error } = await supabase.from("system_logs").insert({ source: "matching", level, message, context });
+    if (error) console.error(`[matching] system_logs insert failed: ${error.message}`);
+  };
+
+  try {
+    const [invoices, payments, payLinks, rejects, notes, dnLinks, returns] = await Promise.all([
+      fetchAll(supabase, "invoices", "id, supplier_id, invoice_number, invoice_date, total_amount, is_duplicate, has_error", ["id"]),
+      fetchAll(supabase, "payments", "id, supplier_id, amount, payment_date, value_date, status, cancelled_at", ["id"]),
+      fetchAll(supabase, "invoice_payments", "invoice_id, payment_id, paid_date, matched_by, matched_at", ["id"]),
+      fetchAll(supabase, "invoice_payment_rejects", "invoice_id, payment_id", ["invoice_id", "payment_id"]),
+      fetchAll(supabase, "delivery_notes", "id, supplier_id, date, amount, invoice_id, receipt_settled_at, intake_source, is_duplicate", ["id"]),
+      fetchAll(supabase, "delivery_note_invoices", "delivery_note_id, invoice_id, created_at, matched_by", ["delivery_note_id", "invoice_id"]),
+      fetchAll(supabase, "returns", "id, supplier_id, amount, date, reason, created_by, credit_invoice_id, supplier_credit_note_number, status", ["id"]),
+    ]);
+
+    // ── Payments ↔ invoices ────────────────────────────────────────────────
+    let paid = 0;
+    if (setting(PAY_AUTO_KEY) !== "off") {
+      const add = autoMatchPayments({
+        payments, invoices, links: payLinks as unknown as InvoicePaymentLink[],
+        rejects: rejects as unknown as PaymentReject[], startDate: start, now,
+      }).add;
+      if (add.length > 0) {
+        const { data, error } = await supabase.from("invoice_payments").upsert(
+          add.map(l => ({
+            invoice_id: l.invoice_id, payment_id: l.payment_id, paid_date: l.paid_date,
+            matched_by: "auto", matched_at: now,
+          })),
+          { onConflict: "invoice_id,payment_id", ignoreDuplicates: true },
+        ).select("invoice_id");
+        if (error) throw new Error(`invoice_payments insert failed: ${error.message}`);
+        paid = (data ?? []).length;
+      }
+    }
+
+    // ── Delivery notes ↔ invoices ──────────────────────────────────────────
+    const dn = matchDeliveries({ notes, invoices, links: dnLinks as unknown as DnLink[], startDate: start, now });
+    let delivered = 0;
+    for (const l of dn.add) {
+      const { data, error } = await supabase.from("delivery_note_invoices").upsert({
+        delivery_note_id: l.delivery_note_id, invoice_id: l.invoice_id, created_by: "matching",
+        matched_by: "auto",
+      }, { onConflict: "delivery_note_id,invoice_id", ignoreDuplicates: true }).select("invoice_id");
+      if (error) throw new Error(`delivery_note_invoices insert failed: ${error.message}`);
+      if ((data ?? []).length === 0) continue;
+      // The note's stage and invoice_id mirror follow its links — the same rule
+      // as a person's link (recomputeNoteStage), not a private one.
+      const res = await recomputeNoteStage(supabase, l.delivery_note_id);
+      if (res.error) throw new Error(`stage of ${l.delivery_note_id}: ${res.error}`);
+      delivered++;
+    }
+
+    // ── Credit notes → returns ─────────────────────────────────────────────
+    let credits = 0;
+    const credited = new Set(returns.map(r => String(r.credit_invoice_id ?? "")).filter(Boolean));
+    const creditNotes = invoices.filter(i =>
+      Number(i.total_amount) < 0 && !i.is_duplicate && !i.has_error && !!i.supplier_id &&
+      String(i.invoice_date ?? "") >= start && !credited.has(String(i.id)));
+    // Every ambiguity alert already raised, by credit invoice id: an open one
+    // means "waiting for her" (skip the credit); any one means "never raise again".
+    const ambiguity = new Map<string, boolean>();   // invoiceId → alert still open
+    if (creditNotes.length > 0) {
+      // Paged: past 1000 such alerts a single read was cut, and the run raised
+      // duplicates of the ones it could not see.
+      const alertRows: DbRow[] = [];
+      for (let from = 0; ; from += 1000) {
+        const { data, error: alertErr } = await supabase.from("alerts")
+          .select("id, status, payload").eq("type", AMBIGUOUS_CREDIT_ALERT).order("id").range(from, from + 999);
+        if (alertErr) throw new Error(`alerts read failed: ${alertErr.message}`);
+        alertRows.push(...((data ?? []) as DbRow[]));
+        if (!data || data.length < 1000) break;
+      }
+      for (const a of (alertRows ?? []) as Array<{ status: string | null; payload: DbRow | null }>) {
+        const id = String(a.payload?.invoiceId ?? "");
+        if (id) ambiguity.set(id, (ambiguity.get(id) ?? false) || a.status !== "resolved");
+      }
+    }
+    let ambiguous = 0;
+    const supplierNames = new Map<string, string>();
+    for (const c of creditNotes) {
+      if (ambiguity.get(String(c.id))) continue;          // her decision is pending
+      // The same paper already applied BY ITS NUMBER (camera path, or a return
+      // closed by hand with the credit-note number) — adopt it, exactly as ingest
+      // does, instead of counting it twice or opening a second return (review
+      // 01.12, finding 5). Only a return still without a credit invoice; the
+      // `.is(null)` guard keeps a concurrent ingest's link.
+      const num = String(c.invoice_number ?? "").trim();
+      if (num) {
+        const byNum = returns.filter(r => String(r.supplier_id ?? "") === String(c.supplier_id)
+          && String(r.supplier_credit_note_number ?? "").trim() === num);
+        if (byNum.length > 0) {
+          const open = byNum.find(r => !r.credit_invoice_id);
+          if (open && byNum.length === 1) {
+            const { data: adopted, error } = await supabase.from("returns")
+              .update({ credit_invoice_id: String(c.id), matched_by: "auto", status: RETURN_CREDITED_STATUS })
+              .eq("id", String(open.id)).is("credit_invoice_id", null).select("id");
+            if (error && error.code !== "23505") throw new Error(`returns update failed: ${error.message}`);
+            if ((adopted ?? []).length > 0) { open.credit_invoice_id = String(c.id); credits++ }
+          }
+          // Two returns carry this credit's number: hers to sort out — and SAID
+          // (second review, ק14), once, like any other ambiguous credit.
+          if (byNum.length > 1 && !ambiguity.has(String(c.id))) {
+            const sid = String(c.supplier_id);
+            if (!supplierNames.has(sid)) {
+              const { data: sup } = await supabase.from("suppliers").select("name").eq("id", sid).maybeSingle();
+              supplierNames.set(sid, String(sup?.name ?? ""));
+            }
+            const alert = ambiguousCreditAlert(c, byNum, supplierNames.get(sid) ?? "");
+            const { error } = await supabase.from("alerts").insert({ ...alert, status: "unread" });
+            if (error) throw new Error(`alert insert failed: ${error.message}`);
+            ambiguity.set(String(c.id), true);
+            ambiguous++;
+          }
+          continue;   // already applied by number
+        }
+      }
+      const fields = creditFields(c);
+      const where = returnForCredit(c, returns);
+      if ("ambiguous" in where) {
+        if (ambiguity.has(String(c.id))) continue;        // raised once already — never twice
+        const sid = String(c.supplier_id);
+        if (!supplierNames.has(sid)) {
+          const { data: sup } = await supabase.from("suppliers").select("name").eq("id", sid).maybeSingle();
+          supplierNames.set(sid, String(sup?.name ?? ""));
+        }
+        const alert = ambiguousCreditAlert(c, where.ambiguous, supplierNames.get(sid) ?? "");
+        const { error } = await supabase.from("alerts").insert({ ...alert, status: "unread" });
+        if (error) throw new Error(`alert insert failed: ${error.message}`);
+        ambiguity.set(String(c.id), true);
+        ambiguous++;
+        continue;
+      }
+      if ("attachTo" in where) {
+        // `.is(null)`: a concurrent ingest may have linked this return a moment
+        // ago — never overwrite that link (as ingest guards it).
+        const { data: upd, error } = await supabase.from("returns")
+          .update({ ...fields, matched_by: "auto" }).eq("id", String(where.attachTo.id))
+          .is("credit_invoice_id", null).select("id");
+        if (error) {
+          if (error.code === "23505") continue;   // another run took it first
+          throw new Error(`returns update failed: ${error.message}`);
+        }
+        if ((upd ?? []).length === 0) continue;   // linked by someone else meanwhile
+        Object.assign(where.attachTo, fields);
+      } else {
+        const row = {
+          supplier_id: c.supplier_id, date: c.invoice_date, amount: Math.abs(Number(c.total_amount)),
+          reason: "נפתח מחשבונית זיכוי", opened_by_credit: true, created_by: "מהמייל", ...fields,
+        };
+        const { data, error } = await supabase.from("returns").insert(row).select("id").single();
+        if (error) {
+          if (error.code === "23505") continue;
+          throw new Error(`returns insert failed: ${error.message}`);
+        }
+        returns.unshift({ ...row, id: data?.id });
+      }
+      credits++;
+    }
+
+    const run = { at: now, payments: paid, deliveries: delivered, credits };
+    const { error: lastErr } = await supabase.from("app_settings").upsert(
+      { key: MATCHING_LAST_RUN_KEY, value: JSON.stringify(run), updated_at: now },
+      { onConflict: "key" },
+    );
+    if (lastErr) await checkWrite(supabase, { error: lastErr }, "record the matching run's date", {});
+    await log("info", "matching run", {
+      action: `ריצת התאמות — ${paid} תשלומים, ${delivered} תעודות, ${credits} זיכויים נסגרו`,
+      doc_type: "—", intake: "system", ok: true, by, ambiguousCredits: ambiguous,
+    });
+    await jobOk(supabase, "matching-run");
+    return json({ linked: paid + delivered + credits, ...run, ambiguousCredits: ambiguous });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    await log("error", "matching run failed", { action: "ריצת התאמות נכשלה", doc_type: "—", intake: "system", ok: false, by, error: msg });
+    // A weekly job: one failure is already a week without matching — alert at once.
+    await jobFailed(supabase, "matching-run", msg, { threshold: 1 });
+    return json({ error: "Matching run failed", details: msg }, 500);
+  }
+}
+
 // ─── Router ───────────────────────────────────────────────────────────────────
 
 // Result of authenticating a request. `role` is the SERVER-DERIVED role
@@ -3142,6 +4313,8 @@ interface AuthResult {
    *  to stamp authorship server-side so a client cannot claim to be someone else.
    *  Absent on x-hadas-key calls, which have no human behind them. */
   email?: string;
+  // No `name`: the only display name on a session is user_metadata, which the
+  // user sets herself — never an authorship source (see createRecordNote).
 }
 
 // Two valid auth paths:
@@ -3208,7 +4381,6 @@ const EMPLOYEE_PIPELINE_WRITES: RegExp[] = [
   // it says goods are expected, and carries no figure. Dismantling is NOT here —
   // taking a chain apart is the owner's call even during the learning period.
   /^\/invoices\/[^/]+\/open-pipeline$/,
-  /^\/orders\/[^/]+\/differs$/,
   /^\/delivery-notes\/[^/]+\/link$/,
   // Correcting a misread supplier is squarely the employee's job — she is the one
   // holding the goods and reading the header. It carries no figure, which is why
@@ -3222,6 +4394,7 @@ const EMPLOYEE_PIPELINE_WRITES: RegExp[] = [
   // and crossing the line out carries no figure — only the reason she was given.
   /^\/orders\/[^/]+\/cancel$/,
   /^\/orders\/[^/]+\/uncancel$/,
+  /^\/orders\/[^/]+\/unarrive$/,
   // The customer line is hers to move — she is the one who phones.
   /^\/orders\/[^/]+\/customer-status$/,
   // A remark on an invoice. She took the delivery and saw what was short; a note
@@ -3239,12 +4412,17 @@ const EMPLOYEE_PIPELINE_WRITES: RegExp[] = [
   // a judgement about goods she handled, which is hers to make.
   /^\/delivery-notes\/[^/]+\/pair$/,
   /^\/delivery-notes\/[^/]+\/unlink$/,
-  /^\/invoices\/[^/]+\/ledger-approve$/,
-  /^\/invoices\/[^/]+\/ledger-unapprove$/,
 ];
 
 function employeeMayAccess(method: string, path: string): boolean {
   if (method === "POST" && (path === "/returns" || path === "/delivery-notes" || path === "/orders")) return true;
+  // A line in a record's thread (05.11 §6) — the employee writes it, the owner
+  // answers under it. Any record type (owner, 25.11). The handler reads only the
+  // record's supplier_id and returns only the note itself. No figure.
+  if (method === "POST" && path === "/record-notes") return true;
+  // The words on a customer order — name, phone, description, expected date. She
+  // is the one on the phone. Orders hold no money; stage moves by its own routes.
+  if (method === "PUT" && /^\/orders\/[^/]+$/.test(path)) return true;
   if (method === "PUT" && path === "/note-handled") return true;
   // The suggestion list is a read, but it is served by this API rather than the anon
   // client because it joins invoices to the link table. Advisory only — it attaches
@@ -3264,9 +4442,15 @@ function employeeMayAccess(method: string, path: string): boolean {
 // (Settings screen); DB role enforcement is the deferred RLS audit.
 
 async function repointCategory(supabase: SupabaseClient, oldName: string, newName: string): Promise<void> {
-  await supabase.from("invoices").update({ category: newName }).eq("category", oldName);
-  await supabase.from("suppliers").update({ category: newName }).eq("category", oldName);
-  await supabase.from("supplier_categories").update({ category: newName }).eq("category", oldName);
+  // Each update is CHECKED and a failure THROWS (29.11.2026). Unchecked, a failed
+  // re-point was followed by deleting the old category (merge) or renaming it,
+  // leaving records tagged with a category that no longer exists — reported as
+  // success. Throwing stops the caller before its delete; the route's catch
+  // turns it into a 500 the screen shows.
+  for (const table of ["invoices", "suppliers", "supplier_categories"]) {
+    const { error } = await supabase.from(table).update({ category: newName }).eq("category", oldName);
+    if (error) throw new Error(`category re-point failed on ${table}: ${error.message}`);
+  }
 }
 
 async function categoryUsage(supabase: SupabaseClient, name: string): Promise<number> {
@@ -3336,7 +4520,8 @@ async function mergeCategory(req: Request, supabase: SupabaseClient): Promise<Re
   if (!from || !into) return json({ error: "Category not found" }, 404);
   // Re-point every record from `from` → `into` (no orphans), sum usage, remove `from`.
   await repointCategory(supabase, from.name, into.name);
-  await supabase.from("categories").update({ usage_count: (into.usage_count ?? 0) + (from.usage_count ?? 0) }).eq("id", intoId);
+  await checkWrite(supabase, await supabase.from("categories").update({ usage_count: (into.usage_count ?? 0) + (from.usage_count ?? 0) }).eq("id", intoId),
+    "add the merged category's usage count", { fromId, intoId });
   const { error } = await supabase.from("categories").delete().eq("id", fromId);
   if (error) return json({ error: error.message }, 500);
   return json({ success: true, into: into.name });
@@ -3379,6 +4564,7 @@ Deno.serve(async (req: Request) => {
       if (req.method === "POST") return await createSupplier(req, supabase);
     }
     if (path === "/suppliers/merge" && req.method === "POST") return await mergeSuppliers(req, supabase);
+    if (path === "/suppliers/balances" && req.method === "GET") return await supplierBalances(supabase);
     // Exclude "merge" so PUT/DELETE /suppliers/merge never treat it as an id (mirrors
     // the /categories/merge guard below).
     const supplierMatch = path.match(/^\/suppliers\/([^/]+)$/);
@@ -3400,20 +4586,12 @@ Deno.serve(async (req: Request) => {
     if (invoiceApproveMatch && req.method === "PUT")
       return await approveInvoice(supabase, invoiceApproveMatch[1]);
 
-    // The GOODS pipeline's gate — distinct from /approve above, which clears the ₪20K
-    // threshold flag. Named in full so the two can never be confused at a call site.
-    const ledgerApproveMatch = path.match(/^\/invoices\/([^/]+)\/ledger-approve$/);
-    if (ledgerApproveMatch && req.method === "PUT")
-      return await ledgerApproveInvoice(supabase, ledgerApproveMatch[1], auth.email);
-    const ledgerUnapproveMatch = path.match(/^\/invoices\/([^/]+)\/ledger-unapprove$/);
-    if (ledgerUnapproveMatch && req.method === "PUT")
-      return await ledgerUnapproveInvoice(supabase, ledgerUnapproveMatch[1]);
-
     const invoiceMatch = path.match(/^\/invoices\/([^/]+)$/);
     if (invoiceMatch) {
       const id = invoiceMatch[1];
       if (req.method === "PUT")    return await updateInvoice(req, supabase, id);
-      if (req.method === "DELETE") return await deleteInvoice(supabase, id);
+      if (req.method === "DELETE")
+        return await deleteInvoice(supabase, id, auth.viaKey ? "cron" : (auth.email ?? "unknown"));
     }
 
     // ── Payments ─────────────────────────────────────────────────────────────
@@ -3437,7 +4615,7 @@ Deno.serve(async (req: Request) => {
 
     // ── Delivery Notes ────────────────────────────────────────────────────────
     if (path === "/delivery-notes") {
-      if (req.method === "POST") return await createDeliveryNote(req, supabase);
+      if (req.method === "POST") return await createDeliveryNote(req, supabase, auth.viaKey ? "manager" : (auth.role ?? "employee"));
       if (req.method === "GET")  return await getDeliveryNotes(req, supabase, url);
     }
     const linkMatch   = path.match(/^\/delivery-notes\/([^/]+)\/link$/);
@@ -3461,7 +4639,7 @@ Deno.serve(async (req: Request) => {
     if (dnMatch) {
       const id = dnMatch[1];
       if (req.method === "PUT")    return await updateDeliveryNote(req, supabase, id);
-      if (req.method === "DELETE") return await deleteDeliveryNote(supabase, id);
+      if (req.method === "DELETE") return await deleteDeliveryNote(supabase, id, auth.viaKey ? "cron" : (auth.email ?? "unknown"));
     }
 
     // ── Orders ────────────────────────────────────────────────────────────────
@@ -3473,16 +4651,16 @@ Deno.serve(async (req: Request) => {
 
     const pair = path.match(/^\/delivery-notes\/([^/]+)\/pair$/);
     if (pair && req.method === "PUT")
-      return await resolveDeliveryPair(req, supabase, pair[1]);
+      return await resolveDeliveryPair(req, supabase, pair[1], auth.viaKey ? "cron" : (auth.email ?? "unknown"));
 
     if (path === "/note-handled" && req.method === "PUT")
-      return await setNoteHandled(req, supabase, auth.email);
+      return await setNoteHandled(req, supabase, auth.email, auth.role);
     const dnLines = path.match(/^\/delivery-notes\/([^/]+)\/line-items$/);
     if (dnLines && req.method === "PUT")
-      return await setLineItems(req, supabase, "delivery_notes", dnLines[1]);
+      return await setLineItems(req, supabase, "delivery_notes", dnLines[1], auth.role);
     const invLines = path.match(/^\/invoices\/([^/]+)\/line-items$/);
     if (invLines && req.method === "PUT")
-      return await setLineItems(req, supabase, "invoices", invLines[1]);
+      return await setLineItems(req, supabase, "invoices", invLines[1], auth.role);
     const dnNotes = path.match(/^\/delivery-notes\/([^/]+)\/notes$/);
     if (dnNotes && req.method === "PUT")
       return await setDeliveryNotes(req, supabase, dnNotes[1]);
@@ -3492,7 +4670,7 @@ Deno.serve(async (req: Request) => {
 
     const reassign = path.match(/^\/delivery-notes\/([^/]+)\/supplier$/);
     if (reassign && req.method === "PUT")
-      return await reassignDeliverySupplier(req, supabase, reassign[1]);
+      return await reassignDeliverySupplier(req, supabase, reassign[1], auth.viaKey ? "manager" : (auth.role ?? "employee"));
 
     if (path === "/backups/run" && req.method === "POST")
       return await runBackupNow(auth.email);
@@ -3523,13 +4701,13 @@ Deno.serve(async (req: Request) => {
     const orderUncancel = path.match(/^\/orders\/([^/]+)\/uncancel$/);
     if (orderUncancel && req.method === "PUT")
       return await uncancelOrder(supabase, orderUncancel[1]);
-    const orderDiffers = path.match(/^\/orders\/([^/]+)\/differs$/);
-    if (orderDiffers && req.method === "PUT")
-      return await markOrderDiffers(supabase, orderDiffers[1]);
+    const orderUnarrive = path.match(/^\/orders\/([^/]+)\/unarrive$/);
+    if (orderUnarrive && req.method === "PUT")
+      return await unarriveOrder(supabase, orderUnarrive[1]);
 
     // ── Returns ───────────────────────────────────────────────────────────────
     if (path === "/returns") {
-      if (req.method === "POST") return await createReturn(req, supabase);
+      if (req.method === "POST") return await createReturn(req, supabase, auth.viaKey ? "manager" : (auth.role ?? "employee"));
     }
     const returnStatusMatch = path.match(/^\/returns\/([^/]+)\/status$/);
     if (returnStatusMatch && req.method === "PUT")
@@ -3613,6 +4791,25 @@ Deno.serve(async (req: Request) => {
       if (req.method === "PUT")    return await renameCategory(req, supabase, categoryMatch[1]);
       if (req.method === "DELETE") return await deleteCategory(supabase, categoryMatch[1], url);
     }
+
+    // ── Step ג: threads, order edits, paid marks, checks, credits, matching ──
+    if (path === "/record-notes" && req.method === "POST")
+      return await createRecordNote(req, supabase, auth);
+    const orderEdit = path.match(/^\/orders\/([^/]+)$/);
+    if (orderEdit && req.method === "PUT")
+      return await updateOrder(req, supabase, decodeURIComponent(orderEdit[1]));
+    if (path === "/invoice-payments" && req.method === "POST")
+      return await linkInvoicePayment(req, supabase, auth.email);
+    const ipDel = path.match(/^\/invoice-payments\/([^/]+)\/([^/]+)$/);
+    if (ipDel && req.method === "DELETE")
+      return await unlinkInvoicePayment(supabase, decodeURIComponent(ipDel[1]), decodeURIComponent(ipDel[2]), auth.email);
+    if (path === "/statement-checks" && req.method === "PUT")
+      return await markStatementCheck(req, supabase, auth.email);
+    const retCredit = path.match(/^\/returns\/([^/]+)\/credit$/);
+    if (retCredit && req.method === "PUT")
+      return await attachReturnCredit(req, supabase, decodeURIComponent(retCredit[1]));
+    if (path === "/matching/run" && req.method === "POST")
+      return await runMatching(supabase, auth);
 
     // ── Documents ─────────────────────────────────────────────────────────────
     // Re-classify a misclassified document into the correct table (see document_misclassified).

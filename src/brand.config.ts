@@ -33,49 +33,49 @@ export interface Brand {
   tabTitle:     string   // browser tab title
   logoPath:     string   // default logo (public/ path or URL); DB app_logo_url overrides
   faviconPath:  string   // browser tab icon; applied at startup over index.html's <link>
+  supportEmail: string   // who a user without access should write to (WaitingScreen); '' = no address shown
   colors:       BrandColors
 }
 
 // ── DEFAULT CLIENT: Hadas ────────────────────────────────────────────────────
+// ── DEFAULTS: the PRODUCT, not a client (30.11.2026) ─────────────────────────
+// The code is copied per client, so no client's name, address or logo may live
+// in it. A client's identity is set at BUILD time through the VITE_BRAND_*
+// variables below (Vercel → Settings → Environment Variables for production,
+// `.env.demo` for the public demo). Unset, the app shows the product's neutral
+// identity rather than another client's.
 const defaults: Brand = {
-  appName:  'הדס',
-  // The system is named after its owner here, so both are "הדס" — but they are
-  // NOT the same thing. `appName` is the product; `greetingName` is the person
-  // sitting in front of it. A demo of this system for someone else keeps its own
-  // product name and greets a different person (see the standalone demo build).
-  greetingName: 'הדס',
-  tabTitle: 'מערכת הדס',
-  logoPath: '/logo.png',
-  // Same file index.html links, so the default build's tab icon never changes.
+  appName:  'InControl',
+  // `appName` is the product as the client calls it; `greetingName` is the
+  // person the dashboard greets. Empty = a greeting with no name.
+  greetingName: '',
+  tabTitle: 'InControl',
+  logoPath: '/incontrol-logo.svg',
   faviconPath: '/favicon.png',
+  supportEmail: '',
   colors: {
-    primary:       '#A91D3A', // burgundy
-    primaryDark:   '#8C1733',
+    primary:       '#8B1A36', // burgundy — the v2 action colour (29.11.2026)
+    primaryDark:   '#741630',
     secondary:     '#F5847C', // coral
     secondaryTint: '#F9BAB5',
     secondaryBg:   '#FDEEEC',
     accent:        '#F3B335', // mustard
-    activeBg:      '#FDF2F4',
-    background:    '#F8F8FA',
+    activeBg:      '#F8EDF0',
+    background:    '#F3F4F7',
     surface:       '#FFFFFF',
-    text:          '#1F2125',
-    textMuted:     '#6B6E73',
-    border:        '#ECECEF',
+    text:          '#1C1E24',
+    textMuted:     '#5A5E69',
+    border:        '#ECEDF1',
   },
 }
 
 // ── Per-BUILD overrides ──────────────────────────────────────────────────────
-// The palette and the defaults above stay the single source of truth. These five
-// strings are the only ones a build may override, so one repo can produce both
-// the client's system and a differently-named demo of it without a second copy
-// of this file drifting away from the first.
-//
-// Only the text identity is overridable on purpose — colors are not. A build that
-// wants a different palette is a different client, and that is what editing the
-// block above is for.
-//
-// Set in `.env.demo` for the standalone demo (docs/08-DEMO-DEPLOYMENT.md); unset
-// everywhere else, which is why the Vercel build is byte-for-byte unaffected.
+// Everything that identifies a client comes from these VITE_BRAND_* variables,
+// set per build (30.11.2026): the name, the greeting, the tab title, the logo,
+// the favicon, the support address — and, optionally, the action colour (the
+// three variables below; unset = the product palette, which is the approved v2
+// design). The neutral and status colours are the product's, not a client's,
+// and live in src/theme/palette.ts.
 const env = import.meta.env
 
 export const brand: Brand = {
@@ -85,6 +85,13 @@ export const brand: Brand = {
   tabTitle:     env.VITE_BRAND_TAB_TITLE || defaults.tabTitle,
   logoPath:     env.VITE_BRAND_LOGO     || defaults.logoPath,
   faviconPath:  env.VITE_BRAND_FAVICON  || defaults.faviconPath,
+  supportEmail: env.VITE_BRAND_SUPPORT_EMAIL || defaults.supportEmail,
+  colors: {
+    ...defaults.colors,
+    primary:     env.VITE_BRAND_PRIMARY      || defaults.colors.primary,
+    primaryDark: env.VITE_BRAND_PRIMARY_DARK || defaults.colors.primaryDark,
+    activeBg:    env.VITE_BRAND_ACTIVE_BG    || defaults.colors.activeBg,
+  },
 }
 
 export default brand

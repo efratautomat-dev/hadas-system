@@ -19,15 +19,16 @@ const ROLES: { value: DemoRole; title: string; hint: string }[] = [
 export default function DemoGate({ onUnlock }: Props) {
   const [password, setPassword] = useState('')
   const [role, setRole]         = useState<DemoRole>('manager')
-  const [error, setError]       = useState(false)
+  const [error, setError]       = useState<false | 'wrong' | 'storage'>(false)
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
-    if (unlock(password, role)) {
+    const res = unlock(password, role)
+    if (res === 'ok') {
       onUnlock()
       return
     }
-    setError(true)
+    setError(res)
   }
 
   return (
@@ -37,7 +38,7 @@ export default function DemoGate({ onUnlock }: Props) {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: '#F4F5F7',
+        backgroundColor: 'var(--ds-tag-bg)',
         direction: 'rtl',
         padding: '24px',
       }}
@@ -60,7 +61,7 @@ export default function DemoGate({ onUnlock }: Props) {
               width: '56px',
               height: '56px',
               borderRadius: '16px',
-              background: 'linear-gradient(135deg, var(--brand-primary-dark), #E8645A)',
+              background: 'linear-gradient(135deg, var(--brand-primary-dark), var(--ds-action))',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -70,29 +71,29 @@ export default function DemoGate({ onUnlock }: Props) {
           >
             <img src={brand.logoPath} alt={brand.appName} style={{ width: '40px', height: '40px', objectFit: 'contain' }} />
           </div>
-          <h1 style={{ fontSize: '24px', fontWeight: 900, color: '#1F2937', margin: 0 }}>{brand.appName}</h1>
-          <p style={{ fontSize: '13px', color: '#9CA3AF', marginTop: '4px', marginBottom: 0 }}>מערכת הדגמה</p>
+          <h1 style={{ fontSize: '24px', fontWeight: 900, color: 'var(--ds-text)', margin: 0 }}>{brand.appName}</h1>
+          <p style={{ fontSize: '13px', color: 'var(--ds-muted)', marginTop: '4px', marginBottom: 0 }}>מערכת הדגמה</p>
         </div>
 
         {/* Says plainly what this is, so nobody mistakes the numbers for real ones */}
         <div
           style={{
-            background: '#F4F5F7',
+            background: 'var(--ds-tag-bg)',
             borderRadius: '12px',
             padding: '12px 16px',
             fontSize: '13px',
-            color: '#6B7280',
+            color: 'var(--ds-text-2)',
             lineHeight: 1.6,
             marginBottom: '24px',
           }}
         >
-          כל הספקים, החשבוניות והסכומים כאן <strong style={{ color: '#4B5563' }}>בדיוניים</strong>.
+          כל הספקים, החשבוניות והסכומים כאן <strong style={{ color: 'var(--ds-text-2)' }}>בדיוניים</strong>.
           המערכת אינה מחוברת לבסיס נתונים ואינה שומרת דבר.
         </div>
 
         <label
           htmlFor="demo-password"
-          style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#4B5563', marginBottom: '8px' }}
+          style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--ds-text-2)', marginBottom: '8px' }}
         >
           סיסמת כניסה
         </label>
@@ -107,7 +108,7 @@ export default function DemoGate({ onUnlock }: Props) {
             boxSizing: 'border-box',
             padding: '12px 16px',
             borderRadius: '12px',
-            border: `1px solid ${error ? '#E8645A' : '#E2E4E9'}`,
+            border: `1px solid ${error ? 'var(--ds-action)' : 'var(--ds-border)'}`,
             fontSize: '15px',
             fontFamily: 'inherit',
             outline: 'none',
@@ -116,12 +117,14 @@ export default function DemoGate({ onUnlock }: Props) {
         />
 
         {error && (
-          <p style={{ color: '#E8645A', fontSize: '13px', margin: '0 0 20px' }}>
-            סיסמה שגויה. נסו שוב.
+          <p style={{ color: 'var(--ds-action)', fontSize: '13px', margin: '0 0 20px' }}>
+            {error === 'storage'
+              ? 'הדפדפן חוסם שמירת נתונים באתר (למשל בגלישה פרטית), ולכן לא ניתן להיכנס. נסו בחלון רגיל.'
+              : 'סיסמה שגויה. נסו שוב.'}
           </p>
         )}
 
-        <p style={{ fontSize: '13px', fontWeight: 600, color: '#4B5563', margin: '0 0 10px' }}>
+        <p style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ds-text-2)', margin: '0 0 10px' }}>
           כניסה בתור
         </p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '28px' }}>
@@ -136,17 +139,17 @@ export default function DemoGate({ onUnlock }: Props) {
                   textAlign: 'right',
                   padding: '12px 16px',
                   borderRadius: '12px',
-                  border: `1.5px solid ${selected ? 'var(--brand-primary-dark)' : '#E2E4E9'}`,
-                  background: selected ? 'var(--brand-active-bg, #FFF0EF)' : 'white',
+                  border: `1.5px solid ${selected ? 'var(--brand-primary-dark)' : 'var(--ds-border)'}`,
+                  background: selected ? 'var(--brand-active-bg, var(--ds-cat-rose-bg))' : 'white',
                   cursor: 'pointer',
                   fontFamily: 'inherit',
                 }}
                 aria-pressed={selected}
               >
-                <span style={{ display: 'block', fontSize: '15px', fontWeight: 700, color: '#1F2937' }}>
+                <span style={{ display: 'block', fontSize: '15px', fontWeight: 700, color: 'var(--ds-text)' }}>
                   {r.title}
                 </span>
-                <span style={{ display: 'block', fontSize: '12px', color: '#9CA3AF', marginTop: '2px' }}>
+                <span style={{ display: 'block', fontSize: '12px', color: 'var(--ds-muted)', marginTop: '2px' }}>
                   {r.hint}
                 </span>
               </button>

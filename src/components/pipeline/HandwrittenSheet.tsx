@@ -99,8 +99,8 @@ export default function HandwrittenSheet({
   const total = lineAmounts(rows ?? [], new Date().toISOString().slice(0, 10))
 
   return (
-    <div className="bg-white border" style={{ borderColor: '#E2E4E9' }}>
-      <div className="flex items-center justify-between px-5 py-3 border-b" style={{ borderColor: '#EEEEF2' }}>
+    <div className="bg-white border" style={{ borderColor: 'var(--ds-border)' }}>
+      <div className="flex items-center justify-between px-5 py-3 border-b" style={{ borderColor: 'var(--ds-border)' }}>
         <span className="font-bold text-gray-800 inline-flex items-center gap-2" style={{ fontSize: '15px' }}>
           <Camera className="w-4 h-4" style={{ color: 'var(--brand-primary)' }} />
           דף סחורה בכתב יד — {supplierName}
@@ -112,18 +112,18 @@ export default function HandwrittenSheet({
         <button
           onClick={onCancel}
           className="inline-flex items-center gap-1"
-          style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#6B6E73', fontSize: '12.5px', fontWeight: 600, fontFamily: 'inherit' }}
+          style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ds-text-2)', fontSize: '12.5px', fontWeight: 600, fontFamily: 'inherit' }}
         ><ChevronRight className="w-4 h-4" />חזרה לבחירה</button>
       </div>
 
       {!rows && (
         <div className="px-5 py-5 grid gap-3">
-          <p style={{ fontSize: '13px', color: '#6B6E73', margin: 0 }}>
+          <p style={{ fontSize: '13px', color: 'var(--ds-text-2)', margin: 0 }}>
             צלמי את הדף כך שהטבלה תמלא את המסגרת. <b>אין צורך לכתוב ספק או תאריך</b> —
             הם נרשמים לבד. אם אין לך טפסים מודפסים, אפשר להדפיס כאן — הטופס יוצא
             עם שם הספק כבר עליו.
           </p>
-          <p style={{ fontSize: '12.5px', color: '#9CA3AF', margin: 0 }}>
+          <p style={{ fontSize: '12.5px', color: 'var(--ds-muted)', margin: 0 }}>
             עובד גם על טבלה שסורטטה ביד או על פתק — הטופס המודפס רק נקרא הכי טוב.
           </p>
           <input
@@ -150,19 +150,19 @@ export default function HandwrittenSheet({
               style={{ background: 'white', color: 'var(--brand-primary)', border: '1px solid var(--brand-primary)', padding: '10px 16px', fontSize: '13.5px', fontWeight: 600, cursor: 'pointer' }}
             ><Printer className="w-4 h-4" />הדפסת הטופס למילוי</button>
           </div>
-          {err && <p style={{ margin: 0, fontSize: '13px', color: '#DC2626' }}>{err}</p>}
+          {err && <p style={{ margin: 0, fontSize: '13px', color: 'var(--ds-st-error)' }}>{err}</p>}
         </div>
       )}
 
       {rows && (
         <div className="px-5 py-4 grid gap-3">
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <p style={{ fontSize: '13px', color: '#6B6E73', margin: 0 }}>
+            <p style={{ fontSize: '13px', color: 'var(--ds-text-2)', margin: 0 }}>
               {rows.length} שורות נקראו. אפשר לתקן הכל לפני שמירה.
             </p>
             {uncertain > 0 && (
               <span
-                style={{ fontSize: '11.5px', fontWeight: 700, padding: '3px 9px', background: '#FFFBEB', border: '1px solid #FDE68A', color: '#92400E' }}
+                style={{ fontSize: '11.5px', fontWeight: 700, padding: '3px 9px', background: 'var(--ds-tint-wait)', border: '1px solid var(--ds-tint-wait-line)', color: 'var(--ds-st-wait)' }}
               >{uncertain} שורות לא בוודאות — כדאי לבדוק</span>
             )}
             {/* The upload is allowed to fail without failing the read — losing an
@@ -173,7 +173,7 @@ export default function HandwrittenSheet({
                 nothing. */}
             {!stored && (
               <span
-                style={{ fontSize: '11.5px', fontWeight: 700, padding: '3px 9px', background: '#FFF7ED', border: '1px solid #FDBA74', color: '#9A3412' }}
+                style={{ fontSize: '11.5px', fontWeight: 700, padding: '3px 9px', background: 'var(--ds-cat-orange-bg)', border: '1px solid var(--ds-cat-orange-line)', color: 'var(--ds-cat-orange)' }}
               >הצילום לא נשמר — התעודה תישמר בלי המסמך שממנו נקראה</span>
             )}
           </div>
@@ -185,13 +185,13 @@ export default function HandwrittenSheet({
               <img
                 src={photo}
                 alt="הדף שצולם"
-                style={{ width: '100%', border: '1px solid #E2E4E9', objectFit: 'contain', maxHeight: '460px' }}
+                style={{ width: '100%', border: '1px solid var(--ds-border)', objectFit: 'contain', maxHeight: '460px' }}
               />
             )}
-            <LineItemsEditor lines={rows} onChange={setRows} isoDate={new Date().toISOString().slice(0, 10)} />
+            <LineItemsEditor lines={rows} onChange={setRows} isoDate={new Date().toISOString().slice(0, 10)} allowPriceEntry />
           </div>
 
-          {err && <p style={{ margin: 0, fontSize: '13px', color: '#DC2626' }}>{err}</p>}
+          {err && <p style={{ margin: 0, fontSize: '13px', color: 'var(--ds-st-error)' }}>{err}</p>}
 
           <div className="flex items-center gap-2 flex-wrap">
             <button
@@ -199,7 +199,7 @@ export default function HandwrittenSheet({
               onClick={save}
               className="font-semibold inline-flex items-center gap-1.5 text-white"
               style={{
-                background: rows.some(r => r.item.trim()) ? 'var(--brand-primary)' : '#D6D7DD',
+                background: rows.some(r => r.item.trim()) ? 'var(--brand-primary)' : 'var(--ds-border)',
                 border: 'none', padding: '9px 18px', fontSize: '13px',
                 cursor: busy ? 'wait' : 'pointer',
               }}
@@ -207,10 +207,10 @@ export default function HandwrittenSheet({
             <button
               onClick={() => { setRows(null); setPhoto(null); setErr(null) }}
               className="inline-flex items-center gap-1.5"
-              style={{ background: 'transparent', border: '1px solid #E2E4E9', color: '#6B6E73', padding: '9px 16px', fontSize: '13px', cursor: 'pointer' }}
+              style={{ background: 'transparent', border: '1px solid var(--ds-border)', color: 'var(--ds-th-text)', padding: '9px 16px', fontSize: '13px', cursor: 'pointer' }}
             ><Pencil className="w-3.5 h-3.5" />צילום מחדש</button>
           </div>
-          <p style={{ fontSize: '11.5px', color: '#9CA3AF', margin: 0 }}>
+          <p style={{ fontSize: '11.5px', color: 'var(--ds-muted)', margin: 0 }}>
             {total !== null
               ? `המחיר ליחידה נקרא כלפני מע"מ; נוסף מע"מ ${vatPercentFor()}% והסה"כ משמש להשוואה מול החשבונית — הוא לא נכנס ליתרה.`
               : priced.length > 0

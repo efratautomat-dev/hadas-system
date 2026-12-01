@@ -133,9 +133,9 @@ A JWT expires, carries an identity, and is already the mechanism the frontend us
    account in `allowed_users` with a long-lived token, a Supabase service-role JWT
    verified by `aud`/`role` claim, or moving the trigger to a Database Webhook that
    carries one. **This is the decision the rest depends on.**
-2. **The one-off tools.** `drive-migrate`, `drive-probe` and `drive-reconcile` use a
-   hard-coded `?key=` in source (`docs/07-OPEN-ISSUES.md` #12) — worse than the header
-   and on the same path out.
+2. **The one-off tools.** ~~`drive-migrate`, `drive-probe` and `drive-reconcile` use a
+   hard-coded `?key=` in source~~ — **closed 30.11–01.12.2026: all three removed** from
+   the repo, and deleted from production in DEPLOY-PLAN §1 step 9.
 3. **The legacy N8N flow**, while it still runs in parallel on the `חשבונית` label.
 4. **Rollout order** — accept both for one deploy, migrate callers, then remove the
    header, so no tick is missed in between.
@@ -157,4 +157,29 @@ masking inside the handler on the caller's role.
 `employeeMayAccess` needs its handler read as if the views did not exist, because for
 that handler they do not. A guard in the same spirit as `check-twins` would be better
 than remembering.
+
+---
+
+## DECIDED — what an employee may read (owner, 01.12.2026)
+
+**Employees see no amounts. This is a rule enforced in the DATABASE, not only in the
+screens.** Every table that holds money and is readable by an employee goes through a
+masking view (`invoices_v`, `suppliers_v`, `delivery_notes_v`, `returns_v`), the base
+table is closed to `anon`/`authenticated`, and every hadas-api route open to an
+employee re-applies the mask by hand (it runs on the service role and bypasses the
+views). Prices inside item text and email subjects are masked by `mask_prices()`;
+`amount_match` is never sent to an employee; amounts she types are ignored by the
+server. `system_logs` (whose context carries amounts) is manager-only.
+
+**Exception, by decision — the source documents.** Employees MAY open the original
+invoice and delivery-note documents (the `documents` storage bucket, readable by every
+signed-in user — `20260605000000_documents_read_policy.sql`, and `storage_url` is not
+masked in the views). They handle the paper at the counter; the scan is the same
+paper. The owner decided (01.12.2026, second code review ח8) that this stays: it is
+not a leak to be closed, and a future change that restricts the bucket must ask her
+first.
+
+Known, accepted limits of the text mask: a price with one decimal and no currency
+sign ("4.9") or a bare integer is not masked (it looks like a quantity), and a
+quantity with two decimals ("1.25") is hidden.
 

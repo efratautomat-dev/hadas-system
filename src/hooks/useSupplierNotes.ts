@@ -1,7 +1,12 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
+import { publishWarnings } from '../lib/serverWarnings'
+import { reportRead } from '../lib/readHealth'
+import { readAll } from '../lib/readAll'
 import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
-import { NOTE_SOURCES, type NoteOpenIntent, type DerivedNoteRef, type SourceRow } from '../lib/noteSources'
+import { subscribe } from '../lib/dataBus'
+import { NOTE_SOURCES, enrichRows, refFor, openFor, type NoteOpenIntent, type DerivedNoteRef, type SourceRow } from '../lib/noteSources'
+import { useViewerRole } from '../lib/viewerRole'
 
 /** Which screen a note was written on. DERIVED there, never picked by hand. */
 export type NoteTag = 'suppliers' | 'payments' | 'statements'
@@ -25,8 +30,8 @@ export const NOTE_TAG_LABEL: Record<NoteTag, string> = {
 
 export const NOTE_TAG_STYLE: Record<NoteTag, { bg: string; fg: string }> = {
   suppliers:  { bg: 'var(--brand-active-bg)', fg: 'var(--brand-primary)' },
-  payments:   { bg: '#DBEAFE', fg: '#1E40AF' },
-  statements: { bg: '#FEF3C7', fg: '#92400E' },
+  payments:   { bg: 'var(--ds-tint-open-2)', fg: 'var(--ds-st-open)' },
+  statements: { bg: 'var(--ds-tint-wait-2)', fg: 'var(--ds-st-wait)' },
 }
 
 /**
@@ -89,10 +94,19 @@ function byDateDesc(a: FeedNote, b: FeedNote): number {
  */
 export function useSupplierNotes(supplierId: string | null) {
   const [own, setOwn]         = useState<SupplierNote[]>([])
+  // Decides, per collected note, whether its footer may link into the record
+  // (an employee gets a payment/statement thread by label only — noteSources).
+  const viewer = useViewerRole()
   const [derived, setDerived] = useState<FeedNote[]>([])
   const [handled, setHandledSet] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(false)
   const [error, setError]     = useState<string | null>(null)
+  // The supplier the panel is showing NOW. Each of the three reads below checks
+  // it after its await: switching A → B quickly let A's slower answer land
+  // after B's and put A's notes under B's name.
+  const currentId = useRef(supplierId)
+  useEffect(() => { currentId.current = supplierId }, [supplierId])
+  const stale = (id: string | null) => currentId.current !== id
 
   const load = useCallback(async () => {
     if (!supplierId) { setOwn([]); setDerived([]); setError(null); return }
@@ -103,7 +117,9 @@ export function useSupplierNotes(supplierId: string | null) {
         .select('*')
         .eq('supplier_id', supplierId)
         .order('created_at', { ascending: false })   // newest first
+      if (stale(supplierId)) return
       if (err) throw err
+      reportRead('supplier_notes', null)
       setOwn((rows ?? []).map(r => ({
         id:          String(r.id),
         supplierId:  r.supplier_id ?? '',
@@ -115,10 +131,12 @@ export function useSupplierNotes(supplierId: string | null) {
       })))
       setError(null)
     } catch (e) {
+      if (stale(supplierId)) return
       setError(e instanceof Error ? e.message : String(e))
+      reportRead('supplier_notes', e instanceof Error ? e.message : String(e))
       setOwn([])
     } finally {
-      setLoading(false)
+      if (!stale(supplierId)) setLoading(false)
     }
   }, [supplierId])
 
@@ -135,13 +153,15 @@ export function useSupplierNotes(supplierId: string | null) {
     if (!supplierId) { setDerived([]); return }
     const perSource = await Promise.all(NOTE_SOURCES.map(async (src) => {
       try {
-        const { data, error: err } = await supabase
+        // Every row of this supplier (readAll): a note on row 1001 is still a note.
+        const { data, error: err } = await readAll(() => supabase
           .from(src.table)
           .select(src.columns)
           .eq(src.supplierColumn, supplierId)
+          .order('id'))
         if (err) throw err
         const out: FeedNote[] = []
-        for (const raw of (data ?? []) as unknown as SourceRow[]) {
+        for (const raw of await enrichRows(src, (data ?? []) as unknown as SourceRow[])) {
           const body = src.body(raw)
           if (!body) continue                       // empty means absent
           out.push({
@@ -152,8 +172,9 @@ export function useSupplierNotes(supplierId: string | null) {
             body,
             date:      src.date(raw) ?? '',
             editable:  false,
-            ref:       src.ref(raw),
-            open:      src.open(raw),
+            ref:       refFor(src, raw, viewer),
+            // null → the viewer cannot open this record: label only, no link.
+            open:      openFor(src, raw, viewer) ?? undefined,
             handled:   false,            // filled below, from one query
             recordId:  String(raw.id ?? ''),
           })
@@ -164,8 +185,9 @@ export function useSupplierNotes(supplierId: string | null) {
         return [] as FeedNote[]
       }
     }))
+    if (stale(supplierId)) return
     setDerived(perSource.flat())
-  }, [supplierId])
+  }, [supplierId, viewer])
 
   /**
    * Which of this supplier's notes someone has already dealt with.
@@ -181,9 +203,11 @@ export function useSupplierNotes(supplierId: string | null) {
         .from('note_handled')
         .select('source_key, record_id')
         .eq('supplier_id', supplierId)
+      if (stale(supplierId)) return
       if (err) throw err
       setHandledSet(new Set((data ?? []).map(r => `${r.source_key}:${r.record_id}`)))
     } catch (e) {
+      if (stale(supplierId)) return
       console.warn('[supplier-notes] handled marks unavailable:', e)
       setHandledSet(new Set())
     }
@@ -202,6 +226,7 @@ export function useSupplierNotes(supplierId: string | null) {
       await api.put('/note-handled', { sourceKey, recordId, supplierId, handled: next })
     } catch (e) {
       console.error('[supplier-notes] handled toggle failed:', e)
+      publishWarnings(['הסימון "טופל" לא נשמר — ההערה חזרה למצבה הקודם. נסי שוב.'])
       await loadHandled()   // put the screen back to what the server actually holds
     }
   }
@@ -210,6 +235,12 @@ export function useSupplierNotes(supplierId: string | null) {
   // them as one, or the panel briefly shows one supplier's written notes beside
   // another's collected ones.
   useEffect(() => { void load(); void loadDerived(); void loadHandled() }, [load, loadDerived, loadHandled])
+  // A thread note written on another screen (an order row, an invoice) belongs in
+  // this feed the moment it is saved, not on the next visit to the card.
+  useEffect(
+    () => subscribe(['record_notes', 'invoices', 'payments', 'returns', 'statements', 'delivery_notes', 'suppliers'], loadDerived),
+    [loadDerived],
+  )
 
   const ownAsFeed: FeedNote[] = own.map(n => ({
     key:         `manual:${n.id}`,
