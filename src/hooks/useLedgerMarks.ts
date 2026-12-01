@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { reportRead } from '../lib/readHealth'
 import { supabase } from '../lib/supabase'
 import { api } from '../lib/api'
 import { subscribe } from '../lib/dataBus'
@@ -31,10 +32,10 @@ export function useLedgerMarks(supplierId: string | null | undefined) {
       .from('ledger_marks')
       .select('row_id')
       .eq('supplier_id', supplierId)
-    if (err) {
-      console.warn('[useLedgerMarks] read failed:', err.message)
-      return
-    }
+    // Said, not swallowed (review 01.12, small 10): without it the ✓ column
+    // simply showed none, which reads as "nothing checked yet".
+    reportRead('ledger_marks', err?.message)
+    if (err) return
     setMarked(new Set((data ?? []).map(r => String((r as { row_id: string }).row_id))))
   }, [supplierId])
 

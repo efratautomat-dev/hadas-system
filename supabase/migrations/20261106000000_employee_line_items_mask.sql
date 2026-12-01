@@ -34,6 +34,9 @@
 -- 20260914010000_delivery_notes_and_handled. Re-check both before applying: a
 -- column added to either table since then must be followed into the view here.
 
+-- One transaction (review 01.12, small 11): a failure half-way leaves nothing half-done.
+begin;
+
 drop view if exists public.invoices_v;
 create view public.invoices_v with (security_barrier = true) as
 select
@@ -89,3 +92,5 @@ from public.delivery_notes
 where public.current_user_role() is not null;
 
 grant select on public.delivery_notes_v to anon, authenticated;
+
+commit;

@@ -7,6 +7,9 @@
 -- QUEUED the request, so a function answering 500 every five minutes looked
 -- healthy everywhere. Service-role only.
 
+-- One transaction (review 01.12, small 11): a failure half-way leaves nothing half-done.
+begin;
+
 create table if not exists public.job_health (
   job                  text        primary key,
   last_ok_at           timestamptz,
@@ -16,3 +19,5 @@ create table if not exists public.job_health (
 );
 
 alter table public.job_health enable row level security;
+
+commit;

@@ -1,6 +1,5 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
-import { resolveInvoiceFolder, driveMoveFile, driveGetFolderLink, driveTrashFile,
-         driveEnsureFolder, driveFindFolder, driveListChildren, isDriveFolder } from "../_shared/drive-filing.ts";
+import { resolveInvoiceFolder, driveMoveFile, driveGetFolderLink, driveTrashFile } from "../_shared/drive-filing.ts";
 import { jobOk, jobFailed, isGoogleAuthError } from "../_shared/job-health.ts";
 import { getGoogleAccessToken, googleConfigured } from "../_shared/google-auth.ts";
 import { round2 } from "../_shared/vat.ts";

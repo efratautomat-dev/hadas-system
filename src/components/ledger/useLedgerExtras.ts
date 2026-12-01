@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { reportRead } from '../../lib/readHealth'
 import { supabase } from '../../lib/supabase'
 import { subscribe } from '../../lib/dataBus'
 import type { ReturnExtra, SupplierGeneralNote } from '../../lib/supplierTimeline'
@@ -11,8 +12,10 @@ import type { ReturnExtra, SupplierGeneralNote } from '../../lib/supplierTimelin
 // `useSupplierNotes`, which also collects every other source and would query six
 // tables to supply one list.
 //
-// Rendered only inside the demo's enriched ledger, so production never issues
-// either query.
+// Runs in production too (the enriched ledger left the demo gate on 05.11 —
+// SupplierDetail). A failed read is REPORTED (DataHealthBanner), not only
+// logged: otherwise the return↔credit-note links and the general notes simply
+// vanish from the ledger (review 01.12, small 10).
 export function useLedgerExtras(supplierId: string) {
   const [returnExtras, setReturnExtras] = useState<Map<string, ReturnExtra>>(new Map())
   const [generalNotes, setGeneralNotes] = useState<SupplierGeneralNote[]>([])
@@ -22,8 +25,8 @@ export function useLedgerExtras(supplierId: string) {
       supabase.from('returns_v').select('*').eq('supplier_id', supplierId),
       supabase.from('supplier_notes').select('*').eq('supplier_id', supplierId),
     ])
-    if (ret.error) console.warn('[useLedgerExtras] returns read failed:', ret.error.message)
-    else {
+    reportRead('returns', ret.error?.message)
+    if (!ret.error) {
       const m = new Map<string, ReturnExtra>()
       for (const r of (ret.data ?? []) as Record<string, unknown>[]) {
         m.set(String(r.id), {
@@ -33,8 +36,8 @@ export function useLedgerExtras(supplierId: string) {
       }
       setReturnExtras(m)
     }
-    if (notes.error) console.warn('[useLedgerExtras] supplier_notes read failed:', notes.error.message)
-    else {
+    reportRead('supplier_notes', notes.error?.message)
+    if (!notes.error) {
       setGeneralNotes(((notes.data ?? []) as Record<string, unknown>[]).map(r => ({
         id: String(r.id),
         body: String(r.body ?? ''),

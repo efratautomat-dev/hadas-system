@@ -6,6 +6,9 @@
 
 -- 1. Open automatic-gap alerts would otherwise sit in the queue for ever,
 --    pointing at a comparison the system no longer makes.
+-- One transaction (review 01.12, small 11): a failure half-way leaves nothing half-done.
+begin;
+
 update public.alerts
    set status = 'resolved', resolved_at = now()
  where type = 'statement_mismatch'
@@ -16,3 +19,5 @@ update public.alerts
 update public.vendor_statements
    set status = 'needs_review'
  where status in ('matched', 'mismatch');
+
+commit;

@@ -6,6 +6,9 @@
 --
 -- Service-role only, like every other backup table.
 
+-- One transaction (review 01.12, small 11): a failure half-way leaves nothing half-done.
+begin;
+
 create table if not exists public.storage_backup_files (
   bucket          text        not null,
   path            text        not null,
@@ -17,3 +20,5 @@ create table if not exists public.storage_backup_files (
 );
 
 alter table public.storage_backup_files enable row level security;
+
+commit;

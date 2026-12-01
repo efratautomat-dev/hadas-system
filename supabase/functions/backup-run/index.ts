@@ -68,7 +68,6 @@ import {
   BACKUP_GAPS,
   RESTORE_ORDER,
   validateBackupTables,
-  type BackupTableSpec,
 } from "../_shared/backup-tables.ts";
 import {
   BACKUP_ROOT_FOLDER,
@@ -467,7 +466,8 @@ async function runWeeklyBackup(
   // ── 4 · build the files ───────────────────────────────────────────────────
   interface Artifact { name: string; mime: string; bytes: Uint8Array }
   const artifacts: Artifact[] = [];
-  let readableFormat: "xlsx" | "csv" | "none" = "none";
+  // Assigned on both branches below (xlsx, or the CSV fallback).
+  let readableFormat: "xlsx" | "csv" | "none";
 
   for (const result of collected) {
     artifacts.push({
@@ -519,9 +519,10 @@ async function runWeeklyBackup(
   }
 
   // ── 5 · Drive ─────────────────────────────────────────────────────────────
-  let folderId = "";
-  let folderLink = "";
-  let token = "";
+  // Assigned inside the try; its catch returns (failRun), so they are set below.
+  let folderId: string;
+  let folderLink: string;
+  let token: string;
   try {
     token = await getGoogleAccessToken();
 

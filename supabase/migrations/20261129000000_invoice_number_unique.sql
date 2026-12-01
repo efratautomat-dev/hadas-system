@@ -18,6 +18,9 @@
 -- ⚠️ ORDER: run supabase/FLAG-RETRO-DUPLICATES.sql FIRST. If any unflagged pair
 -- still exists, `create unique index` fails and names the pair; nothing changes.
 
+-- One transaction (review 01.12, small 11): a failure half-way leaves nothing half-done.
+begin;
+
 alter table public.invoices
   add column if not exists duplicate_ok boolean not null default false;
 
@@ -31,3 +34,5 @@ create unique index if not exists invoices_supplier_number_unique
     and coalesce(total_amount, 0) >= 0
     and not coalesce(is_duplicate, false)
     and not duplicate_ok;
+
+commit;

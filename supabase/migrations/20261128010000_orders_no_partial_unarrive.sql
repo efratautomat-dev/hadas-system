@@ -10,6 +10,9 @@
 -- "ביטול הגעה" (PUT /orders/:id/unarrive) needs no column: it returns the row to
 -- `order_waiting` and clears `arrived_at`.
 
+-- One transaction (review 01.12, small 11): a failure half-way leaves nothing half-done.
+begin;
+
 update public.orders set status = 'order_arrived' where status = 'order_partial';
 
 do $$
@@ -21,3 +24,5 @@ begin
     add constraint orders_status_check
     check (status in ('order_waiting', 'order_arrived'));
 end $$;
+
+commit;

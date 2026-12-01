@@ -13,6 +13,9 @@
 -- editor or from the backup. Kept forever: deletions are rare and this is the
 -- record of them.
 
+-- One transaction (review 01.12, small 11): a failure half-way leaves nothing half-done.
+begin;
+
 create table if not exists public.deletion_log (
   id          bigint generated always as identity primary key,
   deleted_at  timestamptz not null default now(),
@@ -26,3 +29,5 @@ create table if not exists public.deletion_log (
 create index if not exists deletion_log_deleted_at_idx on public.deletion_log (deleted_at desc);
 
 alter table public.deletion_log enable row level security;
+
+commit;
