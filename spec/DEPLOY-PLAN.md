@@ -284,9 +284,9 @@ select jobname, schedule, active from cron.job order by jobname;   -- לוודא
 
 **4. בדיקה מקדימה** (`DEPLOY-SAFETY-NET.sql` §0): 0.1, 0.2 ו-0.3. **לשלוח לי לפני שממשיכים.**
 - **0.1 (ממצא 11):**
-  - ארבע השורות הראשונות ושורת `returns_v` צריכות להיות `false`.
+  - השורות `delivery_note_invoices.approved_at`, `returns.credit_invoice_id`, `orders.carried_by`, `invoices.duplicate_ok`, ארבע הטבלאות (`record_notes`, `invoice_payments`, `deletion_log`, `job_health`) ו-`returns_v` — **תשע**, צריכות להיות `false`.
   - כל שורות ה-`NEEDED` צריכות להיות `true`, כולל `backup_runs`, `ledger_marks` ו-`suppliers_v.partial_return`, שלוש מיגרציות שהתוכנית מניחה שכבר רצו.
-  - אם אחת מהן `false`, עוצרים.
+  - אם אחת מהן לא כמצופה, עוצרים.
 - **0.2 (ממצא 7):**
   - כמה שורות כל צעד משנה.
   - תשלומים לפי סטטוס.
@@ -306,7 +306,7 @@ select jobname, schedule, active from cron.job order by jobname;   -- לוודא
   - **סכום זהה:** המאוחרת מסומנת ככפולה ויוצאת מהיתרה.
   - **סכום שונה:** התראה בלבד, ושתיהן נשארות ביתרה.
 
-**8. מיגרציות, קבוצה ראשונה, אחת-אחת בעורך ובסדר הזה.** אם אחת נכשלת, עוצרים ושולחים לי את השגיאה. כל אחת רצה בטרנזקציה אחת, אז כישלון לא משאיר שום דבר באמצע.
+**8. מיגרציות, קבוצה ראשונה, אחת-אחת בעורך ובסדר הזה.** אם אחת נכשלת, עוצרים ושולחים לי את השגיאה. כל אחת רצה בטרנזקציה אחת, אז כישלון לא משאיר שום דבר באמצע. כל המיגרציות החדשות הורצו לפי הסדר על Postgres מקומי לפני הפריסה.
 ```
 20261125000000_record_notes.sql
 20261125010000_payment_matching.sql
@@ -325,12 +325,16 @@ select jobname, schedule, active from cron.job order by jobname;   -- לוודא
 20261129030000_backup_runs_pruned.sql
 20261129040000_job_health.sql
 20261201000000_merge_suppliers_complete.sql
+20261201005000_mask_prices_function.sql
+20261201010000_employee_returns_mask.sql
 20261201030000_revoke_backup_inventory.sql
+20261201040000_grants_and_system_logs.sql
+20261201070000_ingest_failures_first_failed.sql
 ```
 **לא בקבוצה הזו:**
-- `20261106000000` ו-`20261201020000` (מסכת המחירים): רצות בצעד 10, צמוד ל-hadas-api החדש (ממצא 3).
+- `20261106000000` ו-`20261201020000` (מסכת המחירים ב-views): רצות בצעד 10, צמוד ל-hadas-api החדש (ממצא 3).
 - `20261128020000` (CHECK על שלב התעודה): רצה בצעד 10. ה-hadas-api הישן עדיין כותב `awaiting_approval`.
-- `20261201010000` (`returns_v`): רצה בצעד 12. הפרונט הישן קורא את `returns` ישירות.
+- `20261201060000` (סגירת הקריאה מטבלת `returns`): רצה בצעד 12, אחרי הפרונט. ה-view `returns_v` עצמו נוצר כבר כאן, כך שהפרונט החדש לעולם לא פוגש view חסר.
 
 ### שלב ג — קוד
 
@@ -363,14 +367,15 @@ supabase functions delete drive-migrate   --project-ref jcwphkuwwuxvjibmvgdh   #
   3. אם Vercel לא הפעיל בנייה: Deployments ← Create Deployment (`docs/08`).
 - **דמו:** `npm run deploy:demo` מהשרת. אני מריץ, באישורך.
 
-**12. רק עכשיו** `20261201010000_employee_returns_mask.sql`. הפרונט החדש קורא את `returns_v`, אז אפשר לסגור את הטבלה עצמה (ממצא 12). לרענן את המסך בדפדפן ולוודא שמסך החזרות נטען.
+**12. רק עכשיו** `20261201060000_returns_revoke_base.sql`. הפרונט החדש קורא את `returns_v`, אז אפשר לסגור את הטבלה עצמה (ממצא 12). לרענן את המסך בדפדפן ולוודא שמסך החזרות נטען.
 
 **13. רישום המיגרציות.** מיגרציה שרצה בעורך לא נרשמת בהיסטוריה של סופבייס, ו-`db push` הבא היה מנסה להריץ אותה שוב. מהמחשב שלך:
 ```bash
 for v in 20261106000000 20261125000000 20261125010000 20261125020000 20261125030000 20261125040000 \
          20261125050000 20261125060000 20261128000000 20261128010000 20261128020000 20261128030000 \
          20261128100700 20261129000000 20261129010000 20261129020000 20261129030000 20261129040000 \
-         20261201000000 20261201010000 20261201020000 20261201030000; do
+         20261201000000 20261201005000 20261201010000 20261201020000 20261201030000 \
+         20261201040000 20261201060000 20261201070000; do
   supabase migration repair --status applied $v --project-ref jcwphkuwwuxvjibmvgdh
 done
 ```
@@ -397,6 +402,7 @@ done
 select jobname, schedule, active from cron.job where jobname like 'matching%';
 select key, value from public.app_settings where key in ('matching_start_date', 'payment_auto_match');
 ```
+- **אם `matching-weekly-cron` לא מופיע:** להריץ את `SCHEDULE-MATCHING-RUN.sql`, ורק אחרי הריצה הידנית למטה.
 - **אם אין `matching_start_date`:** הריצה לא עושה כלום. מגדירים אותו בהגדרות ← התאמות. לבחור תאריך מאוחר מספיק, למשל תחילת החודש.
 - **ואז:** הגדרות ← התאמות ← **"הרץ עכשיו"**. לעבור על "מה נשאר פתוח, ולמה" ועל מה שנסגר (תשלומים↔חשבוניות, תעודות, זיכויים↔החזרות).
 - **רק אם התוצאה נראית נכון,** התזמון השבועי נשאר פעיל. אם לא:
@@ -432,6 +438,23 @@ select cron.alter_job((select jobid from cron.job where jobname = 'invoices-inge
 ```
 אחרי 10 דקות צריכה להופיע ביומן הפעילות ריצה אוטומטית, ולא התראת "משימה אוטומטית נכשלת". מכאן העובדות יכולות לחזור לעבוד.
 
+**20. בדיקת הרשאות אחרונה** (סקירה שנייה, ח-2). פונקציה מסוג SECURITY DEFINER רצה בהרשאות הבעלים ועוקפת RLS. אף אחת לא אמורה להיות פתוחה ל-anon או ל-authenticated, חוץ מ-`current_user_role`, שכל מדיניות RLS וכל view קוראים לה. ל-`get_my_role` מותר רק authenticated.
+```sql
+select p.oid::regprocedure as function,
+       has_function_privilege('anon',          p.oid, 'execute') as anon,
+       has_function_privilege('authenticated', p.oid, 'execute') as authenticated
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public' and p.prosecdef
+order by 1;
+```
+**צפוי:** `current_user_role` עם `true` בשתי העמודות, ו-`get_my_role` עם `false` ב-anon ו-`true` ב-authenticated. כל השאר `false` בשתי העמודות. אם משהו אחר פתוח, שולחים לי את התוצאה.
+ובנוסף:
+```sql
+select relrowsecurity from pg_class where relname = 'system_logs';          -- true
+select has_table_privilege('anon', 'public.system_logs', 'select');        -- false
+select has_table_privilege('authenticated', 'public.returns', 'select');   -- false
+```
+
 ---
 
 ## 2. אם משהו משתבש — לפי מה ומתי
@@ -453,19 +476,28 @@ select cron.alter_job((select jobid from cron.job where jobname = 'invoices-inge
      check (stage in ('awaiting_goods', 'awaiting_invoice', 'awaiting_approval', 'in_ledger'));
    ```
 3. **הערכים שנדרסו:** להדביק בעורך את התוכן של `export-1` עד `export-7`, עמודה אחת של פקודות UPDATE. **`export-7` (החזרות) הוא החשוב ביותר**, כי בלעדיו הקליטה הישנה תדרוס החזרות.
-4. **כפילויות לאחור:**
+4. **כפילויות לאחור.** קודם מורידים את האינדקס, כי שחרור סימון בלעדיו נכשל ב-23505 (סקירה שנייה, ח5). הקוד הישן גם לא מכיר אותו, וזו בדיוק השמטה השקטה של ממצא 6:
    ```sql
+   drop index if exists public.invoices_supplier_number_unique;
    update public.invoices set is_duplicate = false, duplicate_ok = false where id in (
      select payload->>'invoiceId' from public.alerts where payload->>'raisedBy' = 'retro-duplicates');
    delete from public.alerts where payload->>'raisedBy' = 'retro-duplicates';
    ```
-5. **החזרות לטבלה עצמה** (אם צעד 12 רץ): `grant select on public.returns to authenticated;`.
+5. **החזרות לטבלה עצמה** (אם צעד 12 רץ): `grant select on public.returns to authenticated;`. ברירת המחדל הישנה של הסטטוס: `alter table public.returns alter column status set default 'בטיפול';`.
+5א. **ה-views בלי מסכת המחירים** (ח6): להריץ את `supabase/ROLLBACK-VIEWS.sql`. בלי זה, ה-`setLineItems` הישן שומר את הטקסט הממוסך של עובדת מעל המחירים.
+5ב. **התזמונים החדשים:**
+   ```sql
+   select cron.unschedule(jobname) from cron.job
+    where jobname in ('job-health-watch', 'system-logs-retention', 'db-size-watch', 'cron-history-retention');
+   select cron.alter_job((select jobid from cron.job where jobname = 'backup-weekly-cron'), schedule := '0 1 * * 1');
+   ```
+   להחליט אם להשבית את `matching-weekly-cron`: `/matching/run` לא קיים בקוד הישן.
 6. **רק עכשיו הקוד:**
    - **פרונט:** ב-Vercel ← Deployments ← הפריסה הקודמת ← Promote.
    - **פונקציות:** `git checkout before-big-update -- supabase/functions`, ואז deploy לכל אחת. הפונקציות הישנות מכילות את מזהה הדרייב בקוד, אז הן עובדות גם בלי המשתנה.
 
 **מה לא צריך להחזיר:**
-- טבלאות ועמודות חדשות לא מפריעות לקוד הישן.
+- טבלאות ועמודות חדשות לא מפריעות לקוד הישן. גם `merge_suppliers` החדשה (אותה חתימה) ו-RLS על `system_logs` (המנהלת עדיין קוראת).
 - העמודות `approved_at` / `approved_by` לא קיימות בפרודקשן, ו-`main` לא קורא אותן.
 
 | קרה ב... | מה עושים |
