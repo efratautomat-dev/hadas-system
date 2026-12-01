@@ -635,7 +635,9 @@ async function recordFailureAndMaybePark(
         type:    "payment_ingest_failed",
         title:   "קליטת תשלום ממייל נכשלה — טיפול ידני",
         message: `המייל "${subject}"${meta?.emailFmt ? ` מתאריך ${meta.emailFmt}` : ""} נכשל ` +
-                 `${attempts} פעמים ולא יעובד שוב אוטומטית. אם זה תשלום אמיתי — להזין ידנית. ` +
+                 (errorMsg.startsWith("SAVED:")
+                   ? `${attempts} פעמים בתיוג בג'ימייל בלבד — התשלום כבר נשמר במערכת. אין צורך להזין אותו ידנית. `
+                   : `${attempts} פעמים ולא יעובד שוב אוטומטית. אם זה תשלום אמיתי — להזין ידנית. `) +
                  `לניסיון חוזר: להסיר מהמייל את התווית "${FAILED_LABEL_NAME}".`,
         payload: {
           gmailMessageId: msgId, subject, from: meta?.from ?? "", emailDate: meta?.emailFmt ?? "",
@@ -705,8 +707,11 @@ async function ingestPayments(
   // inbox, and the run does nothing at all.
   const inbox = (Deno.env.get("PAYMENTS_INBOX_ADDRESS") ?? "").trim();
   if (!inbox) {
-    await log("debug", "PAYMENTS_INBOX_ADDRESS not set — payments-ingest has nothing to read");
-    return result;
+    // Not a healthy run that found nothing (review 01.12, small 3): without the
+    // address it reads NOTHING, and `jobOk` would have recorded success for ever.
+    // Thrown, so job_health raises "job failing" if the schedule is ever on
+    // while the address is missing. The schedule is off by the owner's decision.
+    throw new Error("PAYMENTS_INBOX_ADDRESS is not set — payments-ingest cannot read any mailbox");
   }
   const query =
     `to:${inbox} -label:"${PROCESSED_LABEL_NAME}" -label:"${FAILED_LABEL_NAME}"`;
@@ -760,7 +765,17 @@ async function ingestPayments(
       if (dupRows && dupRows.length > 0) {
         await log("info", `skip — already in payments table (id=${dupRows[0].id})`, undefined, msgId);
         if (processedLabelId) {
-          await modifyLabels(token, msgId, [processedLabelId], ["UNREAD"]);
+          // The payment IS saved; only the label is missing. A label that keeps
+          // failing used to end in "אם זה תשלום אמיתי — להזין ידנית" — an
+          // instruction to type in a duplicate (review 01.12, small 2).
+          try {
+            await modifyLabels(token, msgId, [processedLabelId], ["UNREAD"]);
+          } catch (e) {
+            const parked = await recordFailureAndMaybePark(supabase, log, token, msgId, meta,
+              `SAVED:${dupRows[0].id} — label failed: ${e instanceof Error ? e.message : String(e)}`);
+            if (parked) result.alerts++;
+            continue;
+          }
         }
         await clearFailure(supabase, msgId);
         result.skipped++;
