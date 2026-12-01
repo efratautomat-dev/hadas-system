@@ -72,16 +72,37 @@ union all select 'returns closed → RE-OPENED as ממתינה לזיכוי', co
   where btrim(coalesce(status, '')) in ('אושר', 'הסתיים')
     and btrim(coalesce(supplier_credit_note_number, '')) = ''
     and supplier_credit_note_amount is null and supplier_credit_note_date is null
-union all select 'retro pairs, SAME amount → flagged, leave the balance', count(*) from (
-  select supplier_id, btrim(invoice_number) n from public.invoices
-  where supplier_id is not null and btrim(coalesce(invoice_number, '')) <> ''
-    and coalesce(total_amount, 0) >= 0 and not coalesce(is_duplicate, false)
-  group by 1, 2 having count(*) > 1 and count(distinct coalesce(total_amount, 0)) = 1) x
-union all select 'retro pairs, DIFFERENT amounts → alert only', count(*) from (
-  select supplier_id, btrim(invoice_number) n from public.invoices
-  where supplier_id is not null and btrim(coalesce(invoice_number, '')) <> ''
-    and coalesce(total_amount, 0) >= 0 and not coalesce(is_duplicate, false)
-  group by 1, 2 having count(*) > 1 and count(distinct coalesce(total_amount, 0)) > 1) y
+-- The rows FLAG-RETRO-DUPLICATES-STEP2 will touch, counted by ITS rule (any
+-- earlier row of the group with the same amount; a missing amount is never
+-- "the same") — so this number and step 7's result agree.
+union all select 'retro, later rows: SAME amount → is_duplicate, leave the balance', count(*) from (
+  select r.*, exists (select 1 from public.invoices e
+                       where e.supplier_id = r.supplier_id and btrim(e.invoice_number) = btrim(r.invoice_number)
+                         and coalesce(e.total_amount, 0) >= 0 and not coalesce(e.is_duplicate, false)
+                         and (e.created_at, e.id) < (r.created_at, r.id)
+                         and r.total_amount is not null and e.total_amount = r.total_amount) as same_amount,
+         exists (select 1 from public.invoices e
+                  where e.supplier_id = r.supplier_id and btrim(e.invoice_number) = btrim(r.invoice_number)
+                    and coalesce(e.total_amount, 0) >= 0 and not coalesce(e.is_duplicate, false)
+                    and (e.created_at, e.id) < (r.created_at, r.id)) as is_later
+  from public.invoices r
+  where r.supplier_id is not null and btrim(coalesce(r.invoice_number, '')) <> ''
+    and coalesce(r.total_amount, 0) >= 0 and not coalesce(r.is_duplicate, false)) x
+  where x.is_later and x.same_amount
+union all select 'retro, later rows: DIFFERENT amount → alert only (still counted)', count(*) from (
+  select r.*, exists (select 1 from public.invoices e
+                       where e.supplier_id = r.supplier_id and btrim(e.invoice_number) = btrim(r.invoice_number)
+                         and coalesce(e.total_amount, 0) >= 0 and not coalesce(e.is_duplicate, false)
+                         and (e.created_at, e.id) < (r.created_at, r.id)
+                         and r.total_amount is not null and e.total_amount = r.total_amount) as same_amount,
+         exists (select 1 from public.invoices e
+                  where e.supplier_id = r.supplier_id and btrim(e.invoice_number) = btrim(r.invoice_number)
+                    and coalesce(e.total_amount, 0) >= 0 and not coalesce(e.is_duplicate, false)
+                    and (e.created_at, e.id) < (r.created_at, r.id)) as is_later
+  from public.invoices r
+  where r.supplier_id is not null and btrim(coalesce(r.invoice_number, '')) <> ''
+    and coalesce(r.total_amount, 0) >= 0 and not coalesce(r.is_duplicate, false)) y
+  where y.is_later and not y.same_amount
 union all select 'invoices in retro duplicate pairs (incl. the keeper)', count(*) from public.invoices i
   where i.supplier_id is not null and btrim(coalesce(i.invoice_number, '')) <> ''
     and coalesce(i.total_amount, 0) >= 0 and not coalesce(i.is_duplicate, false)
