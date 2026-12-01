@@ -263,7 +263,8 @@ select count(*) as suppliers,
 from bal;
 
 -- 2.3  → snapshot-{before|after}-counts.csv
-select 'invoices' as tbl, coalesce(status, '∅') || case when coalesce(is_duplicate, false) then ' · כפולה' else '' end as bucket,
+--      (No Hebrew in this SQL on purpose: copied from a terminal it reverses.)
+select 'invoices' as tbl, coalesce(status, '∅') || case when coalesce(is_duplicate, false) then ' · duplicate' else '' end as bucket,
        count(*) as rows, round(sum(coalesce(total_amount, 0)), 2) as amount
 from public.invoices group by 2
 union all
@@ -279,5 +280,5 @@ select 'vendor_statements', coalesce(status, '∅'), count(*), null from public.
 union all
 select 'alerts (open)', type, count(*), null from public.alerts where status is distinct from 'resolved' group by 2
 union all
-select 'suppliers', case when coalesce(payment_arrangement, false) then 'בהסדר' else 'רגיל' end, count(*), null from public.suppliers group by 2
+select 'suppliers', case when coalesce(payment_arrangement, false) then 'arrangement' else 'regular' end, count(*), null from public.suppliers group by 2
 order by 1, 2;
