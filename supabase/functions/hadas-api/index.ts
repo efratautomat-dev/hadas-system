@@ -271,7 +271,7 @@ async function mergeSuppliers(req: Request, supabase: SupabaseClient): Promise<R
   if ((resetCount ?? 0) > 0) blockers.push("איפוס כרטסת");
   // Same invoice numbers on both cards (the owner's rule: same amount → duplicate;
   // a different amount → an alert, both keep counting).
-  const fromInv = await fetchAll(supabase, "invoices", "id, invoice_number, total_amount, is_duplicate", ["id"], q => q.eq("supplier_id", fromId));
+  const fromInv = await fetchAll(supabase, "invoices", "id, invoice_number, total_amount, is_duplicate, duplicate_ok", ["id"], q => q.eq("supplier_id", fromId));
   const intoInv = await fetchAll(supabase, "invoices", "id, invoice_number, total_amount, is_duplicate", ["id"], q => q.eq("supplier_id", intoId));
   const intoNums = new Map<string, unknown[]>();
   for (const k of intoInv) {
@@ -281,7 +281,9 @@ async function mergeSuppliers(req: Request, supabase: SupabaseClient): Promise<R
   }
   let sameNumberSameAmount = 0, sameNumberOtherAmount = 0;
   for (const f of fromInv) {
-    if (f.is_duplicate || Number(f.total_amount ?? 0) < 0) continue;
+    // Same filter as merge_suppliers() itself (third review, ק-ד): a moved row
+    // already marked duplicate_ok is not counted.
+    if (f.is_duplicate || f.duplicate_ok || Number(f.total_amount ?? 0) < 0) continue;
     const amts = intoNums.get(String(f.invoice_number ?? "").trim()); if (!amts) continue;
     if (f.total_amount != null && amts.some(a => Number(a) === Number(f.total_amount))) sameNumberSameAmount++;
     else sameNumberOtherAmount++;
@@ -861,6 +863,13 @@ async function createDeliveryNote(req: Request, supabase: SupabaseClient, role =
   if (role !== "manager") {
     delete body.amount; delete body.amount_before_vat; delete body.vat_amount;
     if (typeof body.line_items === "string") body.line_items = stripPrices(body.line_items);
+    // Nor does she say where a note came from (third review, ק-א). "email" is
+    // the supplier's own document — set only by ingest; from her it would get
+    // around the email-note guards (supplier change, /pair). Her doors are the
+    // hand, the camera and the handwritten sheet.
+    const src = String(body.intake_source ?? body.intakeSource ?? "manual");
+    body.intake_source = ["manual", "photo", "sheet"].includes(src) ? src : "manual";
+    delete body.intakeSource;
   }
   const { supplier_name, note_number, date, amount, amount_before_vat, vat_amount, line_items, source_email, received_at } = body;
   // The photographed page, when the sheet path filed one. Without this the

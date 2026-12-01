@@ -351,6 +351,8 @@ supabase functions delete drive-migrate   --project-ref jcwphkuwwuxvjibmvgdh   #
 ```
 `hadas-api` נפרסת **ראשונה**, כי צעד 10 תלוי בה.
 
+**9א. לוודא שהקליטה עלתה** (סקירה שלישית, ק-ג). `invoices-ingest` מייבאת עכשיו מודול של Node (`node:async_hooks`), לראשונה. אם הוא לא נטען, הפונקציה כולה לא עולה. בסופבייס: Edge Functions ← `invoices-ingest` ← **Logs**. לחפש שגיאה כמו `Cannot find module`, `async_hooks` או `boot error`. ואז ללחוץ פעם אחת "סנכרן מיילים" (כמו בצעד 18). התשובה צריכה להיות תקינה, גם אם אין מיילים חדשים. אם יש שגיאת טעינה, עוצרים ושולחים לי. החזרה: פריסה מחדש של `invoices-ingest` מהתגית `before-big-update` (§2).
+
 **10. מיד אחרי צעד 9, בעורך:**
 ```
 20261106000000_employee_line_items_mask.sql
@@ -438,7 +440,7 @@ select cron.alter_job((select jobid from cron.job where jobname = 'invoices-inge
 ```
 אחרי 10 דקות צריכה להופיע ביומן הפעילות ריצה אוטומטית, ולא התראת "משימה אוטומטית נכשלת". מכאן העובדות יכולות לחזור לעבוד.
 
-**20. בדיקת הרשאות אחרונה** (סקירה שנייה, ח-2). פונקציה מסוג SECURITY DEFINER רצה בהרשאות הבעלים ועוקפת RLS. אף אחת לא אמורה להיות פתוחה ל-anon או ל-authenticated, חוץ מ-`current_user_role`, שכל מדיניות RLS וכל view קוראים לה. ל-`get_my_role` מותר רק authenticated.
+**20. בדיקת הרשאות אחרונה** (סקירה שנייה, ח-2). פונקציה מסוג SECURITY DEFINER רצה בהרשאות הבעלים ועוקפת RLS. אף אחת לא אמורה להיות פתוחה ל-anon. ל-authenticated מותרות רק `current_user_role` ו-`get_my_role`.
 ```sql
 select p.oid::regprocedure as function,
        has_function_privilege('anon',          p.oid, 'execute') as anon,
@@ -447,7 +449,7 @@ from pg_proc p join pg_namespace n on n.oid = p.pronamespace
 where n.nspname = 'public' and p.prosecdef
 order by 1;
 ```
-**צפוי:** `current_user_role` עם `true` בשתי העמודות, ו-`get_my_role` עם `false` ב-anon ו-`true` ב-authenticated. כל השאר `false` בשתי העמודות. אם משהו אחר פתוח, שולחים לי את התוצאה.
+**צפוי:** `current_user_role` ו-`get_my_role` — `false` ב-anon ו-`true` ב-authenticated (כל מדיניות RLS וכל view קוראים ל-`current_user_role`, ומשתמשת מחוברת צריכה אותה; anon לא). כל השאר `false` בשתי העמודות. אם משהו אחר פתוח, שולחים לי את התוצאה.
 ובנוסף:
 ```sql
 select relrowsecurity from pg_class where relname = 'system_logs';          -- true
