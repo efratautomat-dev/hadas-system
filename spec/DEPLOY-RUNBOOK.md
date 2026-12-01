@@ -192,7 +192,7 @@ supabase functions delete drive-migrate   --project-ref jcwphkuwwuxvjibmvgdh
 **9א. לוודא שהקליטה עלתה:**
 1. בסופבייס: Edge Functions ← `invoices-ingest` ← Logs.
 2. לחפש שגיאה על `async_hooks`, `Cannot find module` או `boot error`. אם יש כזו, עוצרים ושולחים לי.
-3. במערכת: "סנכרן מיילים" פעם אחת. התשובה צריכה להיות תקינה, גם כשאין מיילים חדשים.
+3. (בדיקת העלייה נעשית ב-PowerShell, בלי לגעת בתיבה. ראו צעד 9 ב-`spec/DEPLOY-STEP9-POWERSHELL.md`.)
 
 ### צעד 10: מיד אחרי צעד 9, שלוש מיגרציות
 ```
@@ -265,7 +265,18 @@ select key, value from public.app_settings where key in ('matching_start_date', 
 
 ### צעד 18: חשבונית לבדיקה (הקליטה עדיין כבויה)
 1. מכתובת מייל שלך, לשלוח חשבונית PDF לתיבת הקליטה עם התווית "מסמכים מספקים".
-2. "סנכרן מיילים".
+2. להפעיל קליטה אחת ידנית, ב-SQL:
+   ```sql
+   do $$ declare c text; begin
+     select command into c from cron.job where jobname = 'invoices-ingest-cron';
+     execute c;
+   end $$;
+   ```
+   זו בדיוק הפקודה של התזמון, שרצה פעם אחת. המפתח נשאר במסד ולא מוצג. אחרי חצי דקה:
+   ```sql
+   select status_code, left(content::text, 300) as reply from net._http_response order by created desc limit 1;
+   ```
+   צפוי `200`.
 3. לבדוק:
    - ספק, סכום ותאריך נכונים.
    - הקובץ נפתח.

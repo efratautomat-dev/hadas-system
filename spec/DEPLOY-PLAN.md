@@ -85,7 +85,7 @@ select jobname, schedule, active from cron.job order by jobname;
    ```
 4. **לפרוס בסדר של סעיף 1, ואז לבדוק במסמך שאת שולטת בו:**
    - לשלוח לתיבת הקליטה, עם התווית, חשבונית בדיקה אחת מכתובת שלך.
-   - להפעיל קליטה ידנית ("סנכרן מיילים").
+   - להפעיל קליטה ידנית: פקודת התזמון פעם אחת ב-SQL (צעד 18 ב-§1).
    - לבדוק ביומן הפעילות ובמסך שהחשבונית נקלטה נכון.
    - למחוק אותה, ולבדוק שהמחיקה נרשמה ב-`deletion_log`.
 5. **אחרי ההצלחה,** להחזיר את התזמון: `active := true`.
@@ -351,7 +351,7 @@ supabase functions delete drive-migrate   --project-ref jcwphkuwwuxvjibmvgdh   #
 ```
 `hadas-api` נפרסת **ראשונה**, כי צעד 10 תלוי בה.
 
-**9א. לוודא שהקליטה עלתה** (סקירה שלישית, ק-ג). `invoices-ingest` מייבאת עכשיו מודול של Node (`node:async_hooks`), לראשונה. אם הוא לא נטען, הפונקציה כולה לא עולה. בסופבייס: Edge Functions ← `invoices-ingest` ← **Logs**. לחפש שגיאה כמו `Cannot find module`, `async_hooks` או `boot error`. ואז ללחוץ פעם אחת "סנכרן מיילים" (כמו בצעד 18). התשובה צריכה להיות תקינה, גם אם אין מיילים חדשים. אם יש שגיאת טעינה, עוצרים ושולחים לי. החזרה: פריסה מחדש של `invoices-ingest` מהתגית `before-big-update` (§2).
+**9א. לוודא שהקליטה עלתה** (סקירה שלישית, ק-ג). `invoices-ingest` מייבאת עכשיו מודול של Node (`node:async_hooks`), לראשונה. אם הוא לא נטען, הפונקציה כולה לא עולה. בסופבייס: Edge Functions ← `invoices-ingest` ← **Logs**. לחפש שגיאה כמו `Cannot find module`, `async_hooks` או `boot error`. ואז בקשה בלי מפתח לכל ארבע הפונקציות (ב-`spec/DEPLOY-STEP9-POWERSHELL.md`): פונקציה שעלתה עונה `401`, ופונקציה שלא עלתה עונה `500` או `503`. הבקשה לא נוגעת בתיבה, ולכן לא משנה את צילום ה"אחרי". אם יש שגיאת טעינה, עוצרים ושולחים לי. החזרה: פריסה מחדש של `invoices-ingest` מהתגית `before-big-update` (§2).
 
 **10. מיד אחרי צעד 9, בעורך:**
 ```
@@ -424,7 +424,18 @@ select key, value from public.app_settings where key in ('matching_start_date', 
 
 **18. חשבונית לבדיקה** (הקליטה עדיין כבויה):
 1. מכתובת מייל שלך, לשלוח חשבונית PDF לתיבת הקליטה עם התווית "מסמכים מספקים".
-2. "סנכרן מיילים".
+2. להפעיל קליטה אחת ידנית, ב-SQL:
+   ```sql
+   do $$ declare c text; begin
+     select command into c from cron.job where jobname = 'invoices-ingest-cron';
+     execute c;
+   end $$;
+   ```
+   זו בדיוק הפקודה של התזמון, שרצה פעם אחת. המפתח נשאר במסד ולא מוצג. אחרי חצי דקה:
+   ```sql
+   select status_code, left(content::text, 300) as reply from net._http_response order by created desc limit 1;
+   ```
+   צפוי `200`.
 3. לבדוק:
    - ספק, סכום ותאריך נכונים.
    - הקובץ נפתח.
