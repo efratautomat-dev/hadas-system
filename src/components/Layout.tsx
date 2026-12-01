@@ -14,7 +14,6 @@ import { AlertsCountOnly } from './ui/AlertsCountOnly'
 import Sidebar from './Sidebar'
 import UpdateBanner from './UpdateBanner'
 import Home from './home/Home'
-import Dashboard from './Dashboard'
 import GlobalSearch, { type SearchTarget } from './GlobalSearch'
 import { useSearchHotkey } from '../lib/searchHotkey'
 import WishButton from './home/WishButton'
@@ -353,23 +352,11 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
 
   // The home screen (who is waiting, and why — src/components/home). The
   // old Dashboard retired with the 05.11 production round.
-  // The home screen (owner, 30.11): production KEEPS the classic Dashboard —
-  // the new home with "המשימות שלי" stays in the demo until she decides. Both
-  // share the alert handlers below; only the screen differs.
-  const renderHome = () => !DEMO_MODE ? (
-    <Dashboard
-      alerts={countOnly ? [] : alerts}
-      onPageChange={handlePageChange}
-      onMarkRead={handleMarkRead}
-      onOpenInvoice={(id)                => pushNav({ page: 'invoices',  invoiceSelectedId:  id   })}
-      onOpenInvoiceDuplicate={(id)       => pushNav({ page: 'invoices',  invoiceDuplicateId: id   })}
-      onOpenInvoiceByGmailMessageId={handleOpenInvoiceByGmailMessageId}
-      onOpenSupplier={(id)               => pushNav({ page: 'suppliers', supplierViewId:     id   })}
-      onOpenSupplierByName={(name)       => pushNav({ page: 'suppliers', supplierViewName:   name })}
-      onOpenReturn={(id)                 => pushNav({ page: 'returns',   returnsEditId:      id   })}
-      onCreateSupplierFromAlert={handleCreateSupplierFromAlert}
-    />
-  ) : (
+  // The home screen — the SAME in production and the demo (owner, 01.12.2026:
+  // the 30.11 "keep the classic Dashboard" was a mistake in the hand-over). Only
+  // "המשימות שלי" stays in the demo, inside Home itself (TASKS_ON = DEMO_MODE;
+  // useTasks never reads outside the demo).
+  const renderHome = () => (
     <Home
       alerts={countOnly ? [] : alerts}
       alertsCount={countOnly ? newAlertsCount : undefined}
