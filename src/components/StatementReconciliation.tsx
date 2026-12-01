@@ -485,8 +485,15 @@ function DetailPage({
     const before = from ? ledger.rows.filter(r => !r.undated && r.isoDate < from) : []
     const opening = before.length ? before[before.length - 1].balance : ledger.periodOpening
     let running = opening
+    // Undated rows sort FIRST in the engine, so once a dated row before `from`
+    // exists, its balance — the opening above — already holds them. Adding them
+    // again counted every undated invoice twice (review 01.12, finding 4: ₪1,000
+    // undated + ₪500 in October, range from November → ₪2,500 instead of ₪1,500,
+    // and into the PDF). They are still SHOWN — never hidden by a range — but
+    // carried, not re-added.
+    const alreadyInOpening = before.length > 0
     const rows = ledger.rows.filter(inRange).map(r => {
-      running += r.debit - r.credit
+      if (!(r.undated && alreadyInOpening)) running += r.debit - r.credit
       return { ...r, balance: running }
     })
     return {

@@ -274,7 +274,12 @@ async function mergeSuppliers(req: Request, supabase: SupabaseClient): Promise<R
 
   const { data, error } = await supabase.rpc("merge_suppliers", { p_from: fromId, p_into: intoId });
   if (error) return json({ error: error.message }, 500);
-  return json({ success: true, into: { id: into.id, name: into.name }, moved: data });
+  // Clashing numbers are flagged, not refused (20261201000000) — say so on screen.
+  const dups = Number((data as Record<string, unknown> | null)?.duplicates_flagged ?? 0);
+  const warnings = dups > 0
+    ? [`במיזוג נמצאו ${dups === 1 ? "חשבונית אחת" : `${dups} חשבוניות`} עם מספר שכבר קיים בכרטיס — סומנו ככפולות. ההשוואה בהתראות.`]
+    : undefined;
+  return json({ success: true, into: { id: into.id, name: into.name }, moved: data, warnings });
 }
 
 // ─── Invoices ─────────────────────────────────────────────────────────────────
@@ -368,6 +373,8 @@ async function updateInvoice(req: Request, supabase: SupabaseClient, id: string)
   // החזר חלקי moves the file the same way: the month folder's "החזר חלקי"
   // subfolder (resolveInvoiceFolder), and back out when the mark is removed.
   let drive = "unchanged";
+  // Where the file was, so a refused update can put it back (see below).
+  let movedBack: { fileId: string; date: string; partial: boolean } | null = null;
   if (row.invoice_date !== undefined || row.partial_return !== undefined) {
     const { data: cur } = await supabase
       .from("invoices")
@@ -393,6 +400,7 @@ async function updateInvoice(req: Request, supabase: SupabaseClient, id: string)
         const token   = await getGoogleAccessToken();
         const target  = await resolveInvoiceFolder(token, newDate, newPartial);
         await driveMoveFile(token, fileId, target.fileFolderId);
+        if (oldDate) movedBack = { fileId, date: oldDate, partial: oldPartial };
         const newLink = await driveGetFolderLink(token, target.monthFolderId);
         if (newLink) {
           // Mirror ingest: month_folder_link and drive_folder_link both point at
@@ -420,7 +428,24 @@ async function updateInvoice(req: Request, supabase: SupabaseClient, id: string)
   }
 
   const { error } = await supabase.from("invoices").update(row).eq("id", id);
-  if (error) return json({ error: error.message }, 500);
+  if (error) {
+    // The file moved first; a refused update must not leave it in the new
+    // month's folder (review 01.12, finding 10). Put it back, best-effort.
+    if (movedBack) {
+      try {
+        const token = await getGoogleAccessToken();
+        const back = await resolveInvoiceFolder(token, movedBack.date, movedBack.partial);
+        await driveMoveFile(token, movedBack.fileId, back.fileFolderId);
+      } catch (e) {
+        await logFailure(supabase, "move invoice file back after a refused update", e, { invoiceId: id });
+      }
+    }
+    // The supplier + number index (20261129000000): say what it means.
+    if (error.code === "23505") {
+      return json({ error: "לספק הזה כבר יש חשבונית עם המספר הזה. אם זו אותה חשבונית — זו כפילות; אם לא, יש לבדוק את המספר." }, 409);
+    }
+    return json({ error: error.message }, 500);
+  }
   return json({
     success: true, drive,
     warnings: drive === "move_failed"
@@ -4039,6 +4064,27 @@ async function runMatching(supabase: SupabaseClient, auth: AuthResult): Promise<
     const supplierNames = new Map<string, string>();
     for (const c of creditNotes) {
       if (ambiguity.get(String(c.id))) continue;          // her decision is pending
+      // The same paper already applied BY ITS NUMBER (camera path, or a return
+      // closed by hand with the credit-note number) — adopt it, exactly as ingest
+      // does, instead of counting it twice or opening a second return (review
+      // 01.12, finding 5). Only a return still without a credit invoice; the
+      // `.is(null)` guard keeps a concurrent ingest's link.
+      const num = String(c.invoice_number ?? "").trim();
+      if (num) {
+        const byNum = returns.filter(r => String(r.supplier_id ?? "") === String(c.supplier_id)
+          && String(r.supplier_credit_note_number ?? "").trim() === num);
+        if (byNum.length > 0) {
+          const open = byNum.find(r => !r.credit_invoice_id);
+          if (open && byNum.length === 1) {
+            const { data: adopted, error } = await supabase.from("returns")
+              .update({ credit_invoice_id: String(c.id), matched_by: "auto", status: RETURN_CREDITED_STATUS })
+              .eq("id", String(open.id)).is("credit_invoice_id", null).select("id");
+            if (error && error.code !== "23505") throw new Error(`returns update failed: ${error.message}`);
+            if ((adopted ?? []).length > 0) { open.credit_invoice_id = String(c.id); credits++ }
+          }
+          continue;   // already applied by number (or two returns carry it — hers to sort out)
+        }
+      }
       const fields = creditFields(c);
       const where = returnForCredit(c, returns);
       if ("ambiguous" in where) {
@@ -4056,12 +4102,16 @@ async function runMatching(supabase: SupabaseClient, auth: AuthResult): Promise<
         continue;
       }
       if ("attachTo" in where) {
-        const { error } = await supabase.from("returns")
-          .update({ ...fields, matched_by: "auto" }).eq("id", String(where.attachTo.id));
+        // `.is(null)`: a concurrent ingest may have linked this return a moment
+        // ago — never overwrite that link (as ingest guards it).
+        const { data: upd, error } = await supabase.from("returns")
+          .update({ ...fields, matched_by: "auto" }).eq("id", String(where.attachTo.id))
+          .is("credit_invoice_id", null).select("id");
         if (error) {
           if (error.code === "23505") continue;   // another run took it first
           throw new Error(`returns update failed: ${error.message}`);
         }
+        if ((upd ?? []).length === 0) continue;   // linked by someone else meanwhile
         Object.assign(where.attachTo, fields);
       } else {
         const row = {
