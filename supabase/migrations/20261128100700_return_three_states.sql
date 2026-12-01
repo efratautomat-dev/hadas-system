@@ -24,6 +24,13 @@
 -- Requires 20261125040000_return_credit_link.sql (credit_invoice_id).
 -- Safe to re-run: every statement is idempotent.
 -- ════════════════════════════════════════════════════════════════════════════════
+-- Review 01.12, finding 7: the old ingest closed a return even when the credit
+-- note had NO number ("(no number)" in its log) — but it stored the credit's
+-- amount and date. Those are evidence of a credit as good as a number, so they
+-- also read as זוכתה; without them those returns would have re-opened as
+-- ממתינה לזיכוי and become targets for the next credit note. (A return closed by
+-- hand with no credit data at all keeps the 28.11 rule; DEPLOY-SAFETY-NET 0.2
+-- counts them before the deploy.)
 begin;
 
 -- 1. Adopt the credit invoice for legacy rows that only have its number.
@@ -55,13 +62,17 @@ update public.returns r
 update public.returns
    set status = case
      when credit_invoice_id is not null
-       or btrim(coalesce(supplier_credit_note_number, '')) <> '' then 'זוכתה'
+       or btrim(coalesce(supplier_credit_note_number, '')) <> ''
+       or supplier_credit_note_amount is not null
+       or supplier_credit_note_date   is not null                then 'זוכתה'
      when btrim(coalesce(status, '')) in ('נדחה', 'נדחתה')        then 'נדחתה'
      else 'ממתינה לזיכוי'
    end
  where status is distinct from case
      when credit_invoice_id is not null
-       or btrim(coalesce(supplier_credit_note_number, '')) <> '' then 'זוכתה'
+       or btrim(coalesce(supplier_credit_note_number, '')) <> ''
+       or supplier_credit_note_amount is not null
+       or supplier_credit_note_date   is not null                then 'זוכתה'
      when btrim(coalesce(status, '')) in ('נדחה', 'נדחתה')        then 'נדחתה'
      else 'ממתינה לזיכוי'
    end;

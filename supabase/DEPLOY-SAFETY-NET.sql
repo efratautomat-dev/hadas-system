@@ -49,16 +49,39 @@ union all select 'table job_health',          exists (select 1 from information_
 union all select 'NEEDED suppliers.payment_arrangement', exists (select 1 from information_schema.columns where table_schema='public' and table_name='suppliers' and column_name='payment_arrangement')
 union all select 'NEEDED suppliers.opening_balance',     exists (select 1 from information_schema.columns where table_schema='public' and table_name='suppliers' and column_name='opening_balance')
 union all select 'NEEDED payments.receipt_settled_at',   exists (select 1 from information_schema.columns where table_schema='public' and table_name='payments' and column_name='receipt_settled_at')
-union all select 'NEEDED table ledger_resets',           exists (select 1 from information_schema.tables  where table_schema='public' and table_name='ledger_resets');
+union all select 'NEEDED table ledger_resets',           exists (select 1 from information_schema.tables  where table_schema='public' and table_name='ledger_resets')
+-- three migrations the plan assumes are ALREADY in production (review 01.12, finding 11)
+union all select 'NEEDED table backup_runs (20261007)',          exists (select 1 from information_schema.tables  where table_schema='public' and table_name='backup_runs')
+union all select 'NEEDED table ledger_marks (20261021010000)',    exists (select 1 from information_schema.tables  where table_schema='public' and table_name='ledger_marks')
+union all select 'NEEDED suppliers_v.partial_return (20261021)', exists (select 1 from information_schema.columns where table_schema='public' and table_name='suppliers_v' and column_name='partial_return')
+-- the returns view this update creates (expected: false)
+union all select 'returns_v',                                    exists (select 1 from information_schema.views   where table_schema='public' and table_name='returns_v');
 
 -- 0.2  How many rows each irreversible step will change.
-select 'payments → paid'                       as step, count(*) as rows from public.payments       where status is null or status not in ('paid', 'cancelled')
+select 'payments → paid · status ' || coalesce(status, '∅') as step, count(*) as rows from public.payments where status is null or status not in ('paid', 'cancelled') group by status
 union all select 'orders partial → arrived',    count(*) from public.orders          where status = 'order_partial'
 union all select 'delivery_notes awaiting_approval', count(*) from public.delivery_notes where stage = 'awaiting_approval'
 union all select 'app_settings dn_* deleted',   count(*) from public.app_settings    where key in ('dn_match_mode', 'dn_hide_pending')
 union all select 'statement_mismatch alerts closed', count(*) from public.alerts     where type = 'statement_mismatch' and status is distinct from 'resolved'
 union all select 'vendor_statements → needs_review', count(*) from public.vendor_statements where status in ('matched', 'mismatch')
 union all select 'returns (status may be rewritten)', count(*) from public.returns
+-- Review 01.12, finding 7: closed returns that WILL RE-OPEN as ממתינה לזיכוי —
+-- closed, but nothing on them says a credit came (no credit invoice, number,
+-- amount or date). Look at them before going on; export 1.7 restores them.
+union all select 'returns closed → RE-OPENED as ממתינה לזיכוי', count(*) from public.returns
+  where btrim(coalesce(status, '')) in ('אושר', 'הסתיים')
+    and btrim(coalesce(supplier_credit_note_number, '')) = ''
+    and supplier_credit_note_amount is null and supplier_credit_note_date is null
+union all select 'retro pairs, SAME amount → flagged, leave the balance', count(*) from (
+  select supplier_id, btrim(invoice_number) n from public.invoices
+  where supplier_id is not null and btrim(coalesce(invoice_number, '')) <> ''
+    and coalesce(total_amount, 0) >= 0 and not coalesce(is_duplicate, false)
+  group by 1, 2 having count(*) > 1 and count(distinct coalesce(total_amount, 0)) = 1) x
+union all select 'retro pairs, DIFFERENT amounts → alert only', count(*) from (
+  select supplier_id, btrim(invoice_number) n from public.invoices
+  where supplier_id is not null and btrim(coalesce(invoice_number, '')) <> ''
+    and coalesce(total_amount, 0) >= 0 and not coalesce(is_duplicate, false)
+  group by 1, 2 having count(*) > 1 and count(distinct coalesce(total_amount, 0)) > 1) y
 union all select 'invoices in retro duplicate pairs (incl. the keeper)', count(*) from public.invoices i
   where i.supplier_id is not null and btrim(coalesce(i.invoice_number, '')) <> ''
     and coalesce(i.total_amount, 0) >= 0 and not coalesce(i.is_duplicate, false)
@@ -67,6 +90,15 @@ union all select 'invoices in retro duplicate pairs (incl. the keeper)', count(*
       where supplier_id is not null and btrim(coalesce(invoice_number, '')) <> ''
         and coalesce(total_amount, 0) >= 0 and not coalesce(is_duplicate, false)
       group by 1, 2 having count(*) > 1);
+
+
+-- 0.3  The returns 0.2 says will re-open — one row each, to look at (finding 7).
+select id, supplier_id, date, status, reason, created_by, created_at
+from public.returns
+where btrim(coalesce(status, '')) in ('אושר', 'הסתיים')
+  and btrim(coalesce(supplier_credit_note_number, '')) = ''
+  and supplier_credit_note_amount is null and supplier_credit_note_date is null
+order by date desc;
 
 
 -- ════════════════════════════════════════════════════════════════════════════

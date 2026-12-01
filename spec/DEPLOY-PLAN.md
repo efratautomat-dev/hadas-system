@@ -94,6 +94,8 @@ select jobname, schedule, active from cron.job order by jobname;
 
 ### 0.5 איך חוזרים אחורה
 
+> **הגרסה המעודכנת והמלאה נמצאת ב-§2** (01.12, אחרי הסקירה). הטבלה כאן נשארת כרקע.
+
 | מה | איך | הערה |
 |---|---|---|
 | **פרונט (Vercel)** | ב-Vercel ← Deployments ← הפריסה הקודמת ← "Promote to Production" | מיידי. הקוד הקודם נשמר גם בתגית `before-big-update` |
@@ -102,9 +104,7 @@ select jobname, schedule, active from cron.job order by jobname;
 | **מיגרציות של 29.11** (טבלאות ועמודות חדשות) | הפיכות. ראו SQL למטה | לא נוגעות בנתונים קיימים, חוץ מהסימון של `FLAG-RETRO-DUPLICATES` |
 | **מיגרציות של 25.11–28.11** (החלטות הסטטוסים) | **לא הפיכות בבטחה.** חלקן **מעדכנות נתונים** (`payment_no_status`, `orders_no_partial_unarrive`, `return_three_states`, `statement_manual_check_only`) או **מוחקות עמודות** (`delivery_notes_no_approvals` מוחקת את `approved_at`) | אם צריך לחזור: שחזור הטבלאות המושפעות מגיבוי הדרייב של אותו בוקר. לכן הגיבוי בסעיף 0.4.2 חובה |
 
-⚠️ **פרונט ישן מול מסד חדש לא עובד:** הפרונט שרץ היום עדיין קורא את `approved_at`, שהמיגרציה `20261128020000` מוחקת. לכן:
-- את `delivery_notes_no_approvals` מריצים **רק אחרי** שהפרונט החדש באוויר.
-- אם מחזירים את הפרונט אחורה אחרי שהיא רצה, מסכי התעודות ישברו עד שחזור העמודה.
+⚠️ **קוד ישן מול מסד חדש לא עובד** (תוקן 01.12, ממצא 8 בסקירה). הסיבה היא לא `approved_at`, שהקוד הישן בכלל לא קורא. הסיבה היא ה-CHECK החדשים, ומצב ההחזרות שהקליטה הישנה מפרשת לא נכון. הסדר הנכון נמצא ב-§1, והחזרה המלאה ב-§2.
 
 SQL לביטול המיגרציות של 29.11 (רק אם באמת צריך):
 ```sql
@@ -214,7 +214,7 @@ select 'suppliers', count(*) from public.suppliers;
 |---|---|---|---|
 | תיקיית השורש בדרייב | `_shared/drive-filing.ts` | סוד פונקציות `DRIVE_ROOT_FOLDER_ID` | **להגדיר לפני פריסת הפונקציות.** הערך: ה-ID שהיה בקוד (ב-`before-big-update`) |
 | תיבת התשלומים | `payments-ingest` | סוד `PAYMENTS_INBOX_ADDRESS` | להגדיר אם מחזירים את קליטת התשלומים. בלעדיו הקליטה לא עושה כלום |
-| מפתח `drive-reconcile` | קבוע בקוד | סוד `DRIVE_RECONCILE_KEY` | רק אם משתמשים בכלי. בלעדיו הכלי סגור |
+| `drive-reconcile` | פונקציה עם מפתח קבוע בקוד | **נמחקה מהריפו** (החלטה 01.12) | `supabase functions delete drive-reconcile` (§1 צעד 9) |
 | שם המערכת, ברכה, כותרת לשונית, לוגו | `src/brand.config.ts` | `VITE_BRAND_NAME` / `_GREETING` / `_TAB_TITLE` / `_LOGO` ב-Vercel | **להגדיר ב-Vercel לפני המיזוג.** בלי זה הפרודקשן יציג "InControl" בלי שם בברכה |
 | מייל המנהלת במסך ההמתנה | `WaitingScreen.tsx` | `VITE_BRAND_SUPPORT_EMAIL` ב-Vercel | להגדיר. בלי זה מוצג "לשאלות פנו למנהלת" בלי כתובת |
 | "חנות הדס" בנושא מייל הכרטסת, "מערכת הדס" ב-PDF | `StatementReconciliation`, `returnPdf`, `statementPdf` | `brand.appName` (מ-`VITE_BRAND_NAME`) | אותו משתנה |
@@ -234,63 +234,80 @@ select 'suppliers', count(*) from public.suppliers;
 
 ## 1. רצף הפריסה לפרודקשן — צעד אחרי צעד
 
+### איך אנחנו פורסים (מה שקיים בריפו, 01.12)
+- **אין CI.** אין `.github` ואין GitHub Actions. אין גם `vercel.json`.
+- **Vercel:** פורס את הפרונט לבד כשמשהו נכנס ל-`main` (חיבור Git של Vercel).
+- **הדמו:** נבנה ומסונכרן ידנית מהשרת הזה, ב-`npm run deploy:demo`.
+- **צד השרת לא עובר דרך npm ולא דרך Vercel.**
+  - **מיגרציות:** את מריצה אותן בעורך ה-SQL של סופבייס.
+  - **פונקציות:** `supabase functions deploy`, מהמחשב שלך.
+  - השרת הזה לא מחובר לפרודקשן.
+
+לכן הרצף כאן ידני, ומסודר לפי מה שכל צעד צריך שכבר יהיה באוויר.
+
 **הקבצים:**
-- `supabase/DEPLOY-SAFETY-NET.sql` מכיל רק שאילתות SELECT: §0 בדיקה מקדימה, §1 ייצוא, §2 צילום מצב.
-- כל תוצאה נשמרת כ-CSV בתיקייה אחת במחשב שלך, למשל `deploy-2026-12/`. בעורך ה-SQL: Results ← Download ← CSV.
+- `supabase/DEPLOY-SAFETY-NET.sql`: רק SELECT. §0 בדיקה מקדימה, §1 ייצוא, §2 צילום מצב.
+- `supabase/FLAG-RETRO-DUPLICATES.sql`: קריאה בלבד.
+- `supabase/FLAG-RETRO-DUPLICATES-STEP2.sql`: פועל.
+- כל תוצאה נשמרת כ-CSV בתיקייה אחת, למשל `deploy-2026-12/`. בעורך: Results ← Download ← CSV.
 
 **לפני היום עצמו:**
-- **חלון שקט:** לא ביום ראשון בבוקר, כי `matching-run` רצה בראשון ב-06:00. לא בזמן שהעובדות עובדות.
-- **⚠️ מסך הבית:** הפרודקשן מציג היום את ה-`Dashboard` הישן. הענף (על בסיס `demo/next`) מחליף אותו במסך הבית החדש עם "המשימות שלי", שעד עכשיו היה רק בדמו. לוודא עם הדס שזה מה שהיא רוצה. אם לא, צריך להחזיר את ה-Dashboard לפני המיזוג.
-- **הקוד במחשב שלך:** במחשב שממנו את פורסת, `git fetch && git checkout fix/stage1-quick-wins && git pull`.
+- **חלון שקט:**
+  - לא ביום ראשון בבוקר, כי `matching-run` רץ ב-06:00.
+  - **העובדות לא עובדות במערכת מצעד 8 עד צעד 12.** זה בין מסד חדש לקוד ישן (ממצא 3 בסקירה).
+- **מסך הבית:** בפרודקשן נשאר ה-Dashboard הישן. מסך הבית החדש עם "המשימות שלי" רק בדמו (החלטה מ-30.11, בקוד מ-`1395f18`).
+- **במחשב שלך:** `git fetch && git checkout fix/stage1-quick-wins && git pull`.
 
 ### שלב א — הכנה (שום דבר עוד לא משתנה)
 
-**1. משתני סביבה (§0.7):**
-- **ב-Vercel** (Settings ← Environment Variables ← Production): `VITE_BRAND_NAME=הדס`, `VITE_BRAND_GREETING=הדס`,
-  `VITE_BRAND_TAB_TITLE=מערכת הדס`, `VITE_BRAND_LOGO=/logo.png`, `VITE_BRAND_SUPPORT_EMAIL=<המייל של הדס>`.
-  הם נכנסים לתוקף רק בבנייה הבאה, כך שהגדרה עכשיו לא משנה את מה שרץ.
-- **בסודות הפונקציות בפרודקשן** (Edge Functions ← Secrets):
-  - `DRIVE_ROOT_FOLDER_ID` = המזהה שהיה בקוד עד עכשיו. אפשר לראות אותו כך:
-    `git show before-big-update:supabase/functions/_shared/drive-filing.ts | grep DRIVE_ROOT_ID`.
-  - `PAYMENTS_INBOX_ADDRESS` לא מגדירים. קליטת התשלומים כבויה, ובלי המשתנה היא גם לא עושה כלום.
+**1. משתני סביבה (§0.7), לפני כל דבר אחר.** בלעדיהם המערכת נקראת "InControl", והדרייב והגיבוי נכשלים (ממצא 15).
+- **ב-Vercel:** vercel.com ← הפרויקט ← Settings ← Environment Variables. לכל משתנה: Key, Value, ובסביבות מסמנים רק Production. ואז Save.
+  - `VITE_BRAND_NAME`
+  - `VITE_BRAND_GREETING`
+  - `VITE_BRAND_TAB_TITLE`
+  - `VITE_BRAND_LOGO`. הערך: `/logo.png`.
+  - `VITE_BRAND_SUPPORT_EMAIL`
+- **בסופבייס:** supabase.com ← **hadas-system** (`jcwphkuwwuxvjibmvgdh`, לא hadas-dev) ← Edge Functions ← Secrets ← Add new secret.
+  - `DRIVE_ROOT_FOLDER_ID`: המזהה של תיקיית השורש בדרייב (החלק בכתובת אחרי `folders/`), או מה שמחזירה הפקודה `git show before-big-update:supabase/functions/_shared/drive-filing.ts | grep DRIVE_ROOT_ID`.
+  - `PAYMENTS_INBOX_ADDRESS` **לא** מגדירים. קליטת התשלומים כבויה. אם היא תודלק בלי המשתנה, תופיע "משימה אוטומטית נכשלת".
 
-**2. כיבוי הקליטה למשך הפריסה:**
+**2. כיבוי הקליטה:**
 ```sql
 select cron.alter_job((select jobid from cron.job where jobname = 'invoices-ingest-cron'), active := false);
-select jobname, active from cron.job order by jobname;   -- לוודא
+select jobname, schedule, active from cron.job order by jobname;   -- לוודא, ולשמור את התוצאה
 ```
 
 **3. גיבוי טרי:**
-- בהגדרות ← גיבוי ← "גיבוי עכשיו".
+- הגדרות ← גיבוי ← "גיבוי עכשיו".
 - בדרייב: `גיבויים` ← התיקייה של היום ← לוודא שיש `_manifest.json`.
-- להוריד את התיקייה (zip) גם למחשב, לתיקיית הפריסה. זה מקור השחזור המלא.
+- להוריד את התיקייה (zip) למחשב.
 
-**4. בדיקה מקדימה** (`DEPLOY-SAFETY-NET.sql` §0): שתי שאילתות, 0.1 ו-0.2. לשלוח לי את התוצאה.
-- ב-0.1 כל שורות "already_there" צריכות להיות `false`, וכל שורות "NEEDED" צריכות להיות `true`.
-- 0.2 מראה כמה שורות כל צעד בלתי הפיך ישנה.
-- אם משהו לא כמצופה, עוצרים כאן ומדברים.
+**4. בדיקה מקדימה** (`DEPLOY-SAFETY-NET.sql` §0): 0.1, 0.2 ו-0.3. **לשלוח לי לפני שממשיכים.**
+- **0.1 (ממצא 11):**
+  - ארבע השורות הראשונות ושורת `returns_v` צריכות להיות `false`.
+  - כל שורות ה-`NEEDED` צריכות להיות `true`, כולל `backup_runs`, `ledger_marks` ו-`suppliers_v.partial_return`, שלוש מיגרציות שהתוכנית מניחה שכבר רצו.
+  - אם אחת מהן `false`, עוצרים.
+- **0.2 (ממצא 7):**
+  - כמה שורות כל צעד משנה.
+  - תשלומים לפי סטטוס.
+  - זוגות כפולים לפי "סכום זהה" ו"סכום שונה".
+  - **כמה החזרות סגורות ייפתחו מחדש.**
+- **0.3:** רשימת ההחזרות שייפתחו מחדש. לעבור עליה. החזרה שבאמת זוכתה ואין עליה שום פרט זיכוי צריכה ההחלטה שלך: להשאיר אותה כך, או להוסיף לה את מספר הזיכוי לפני המיגרציה.
 
-**5. ייצוא** (§1): שמונה שאילתות, 1.1 עד 1.8. כל אחת נשמרת כ-CSV בשם שכתוב בהערה שלה.
-- כל שורה בתוצאה היא פקודת UPDATE שמחזירה את הערך של היום.
-- תוצאה ריקה אומרת שאין מה לשנות. גם אותה שומרים.
+**5. ייצוא** (§1): 1.1 עד 1.8, כל אחד ל-CSV בשם שכתוב בהערה. אלה קובצי החזרה אחורה, ושומרים גם תוצאה ריקה.
 
-**6. צילום מצב "לפני"** (§2):
-- להריץ 2.1, 2.2 ו-2.3.
-- לשמור בשמות `snapshot-before-balances.csv`, `snapshot-before-fingerprint.csv` ו-`snapshot-before-counts.csv`.
+**6. צילום מצב "לפני"** (§2): 2.1, 2.2 ו-2.3, לקבצים `snapshot-before-*.csv`.
 
-### שלב ב — מסד הנתונים
+### שלב ב — מסד הנתונים (רק מה שהקוד הישן עדיין עובד איתו)
 
-**7. כפילויות לאחור** (`FLAG-RETRO-DUPLICATES.sql`):
-- להריץ שלב 1 ולעבור על הזוגות.
-- לשמור את התוצאה כ-`flag-retro-pairs.csv`. היא מסבירה מראש את השינוי ביתרות בצעד 13.
-- להריץ שלב 2.
+**7. כפילויות לאחור:**
+- `FLAG-RETRO-DUPLICATES.sql` לקריאה. לשמור את התוצאה כ-`flag-retro-pairs.csv`.
+- `FLAG-RETRO-DUPLICATES-STEP2.sql`:
+  - **סכום זהה:** המאוחרת מסומנת ככפולה ויוצאת מהיתרה.
+  - **סכום שונה:** התראה בלבד, ושתיהן נשארות ביתרה.
 
-**8. מיגרציות, אחת-אחת בעורך ה-SQL ובסדר הזה:**
-- **לדלג על `20261128020000`.** היא רצה בצעד 11.
-- אם אחת נכשלת, עוצרים ושולחים לי את השגיאה. כל הקבצים כתובים כך שאפשר להריץ אותם שוב.
-
+**8. מיגרציות, קבוצה ראשונה, אחת-אחת בעורך ובסדר הזה.** אם אחת נכשלת, עוצרים ושולחים לי את השגיאה. כל אחת רצה בטרנזקציה אחת, אז כישלון לא משאיר שום דבר באמצע.
 ```
-20261106000000_employee_line_items_mask.sql
 20261125000000_record_notes.sql
 20261125010000_payment_matching.sql
 20261125020000_statement_checks.sql
@@ -307,94 +324,156 @@ select jobname, active from cron.job order by jobname;   -- לוודא
 20261129020000_storage_backup_files.sql
 20261129030000_backup_runs_pruned.sql
 20261129040000_job_health.sql
+20261201000000_merge_suppliers_complete.sql
+20261201030000_revoke_backup_inventory.sql
 ```
+**לא בקבוצה הזו:**
+- `20261106000000` ו-`20261201020000` (מסכת המחירים): רצות בצעד 10, צמוד ל-hadas-api החדש (ממצא 3).
+- `20261128020000` (CHECK על שלב התעודה): רצה בצעד 10. ה-hadas-api הישן עדיין כותב `awaiting_approval`.
+- `20261201010000` (`returns_v`): רצה בצעד 12. הפרונט הישן קורא את `returns` ישירות.
 
 ### שלב ג — קוד
 
 **9. פונקציות** (מהמחשב שלך):
 ```bash
+supabase functions deploy hadas-api        --project-ref jcwphkuwwuxvjibmvgdh
 supabase functions deploy invoices-ingest  --project-ref jcwphkuwwuxvjibmvgdh
 supabase functions deploy payments-ingest  --project-ref jcwphkuwwuxvjibmvgdh
-supabase functions deploy hadas-api        --project-ref jcwphkuwwuxvjibmvgdh
 supabase functions deploy backup-run       --project-ref jcwphkuwwuxvjibmvgdh
-supabase functions deploy drive-reconcile  --project-ref jcwphkuwwuxvjibmvgdh
-supabase functions list --project-ref jcwphkuwwuxvjibmvgdh   # אם מופיעות drive-probe / drive-migrate:
-supabase functions delete drive-probe  --project-ref jcwphkuwwuxvjibmvgdh
-supabase functions delete drive-migrate --project-ref jcwphkuwwuxvjibmvgdh
+supabase functions list --project-ref jcwphkuwwuxvjibmvgdh
+supabase functions delete drive-reconcile --project-ref jcwphkuwwuxvjibmvgdh   # אם מופיעה ברשימה
+supabase functions delete drive-probe     --project-ref jcwphkuwwuxvjibmvgdh   # אם מופיעה ברשימה
+supabase functions delete drive-migrate   --project-ref jcwphkuwwuxvjibmvgdh   # אם מופיעה ברשימה
 ```
+`hadas-api` נפרסת **ראשונה**, כי צעד 10 תלוי בה.
 
-**10. פרונט:**
-- **Vercel:** לפתוח PR מ-`fix/stage1-quick-wins` ל-`main` ולמזג. לוודא שהבאנדל החי באמת התחלף, ושמופיע השם "הדס". אם Vercel לא הפעיל בנייה, להפעיל ידנית "Create Deployment" (ראו `docs/08`).
+**10. מיד אחרי צעד 9, בעורך:**
+```
+20261106000000_employee_line_items_mask.sql
+20261201020000_mask_prices_everywhere.sql
+20261128020000_delivery_notes_no_approvals.sql
+```
+- שתי הראשונות מסתירות מחירים מהעובדות. `hadas-api` החדש מחזיר מחירים שמורים כשעובדת עורכת, ולכן הוא כבר חייב להיות באוויר (ממצא 3).
+- השלישית מוסיפה CHECK על שלב התעודה, ש-`hadas-api` הישן היה נכשל בו.
+
+**11. פרונט:**
+- **Vercel:**
+  1. לפתוח PR מ-`fix/stage1-quick-wins` ל-`main` ולמזג.
+  2. לוודא שהגרסה החיה באמת התחלפה ושמופיע השם "הדס".
+  3. אם Vercel לא הפעיל בנייה: Deployments ← Create Deployment (`docs/08`).
 - **דמו:** `npm run deploy:demo` מהשרת. אני מריץ, באישורך.
 
-**11. רק עכשיו** `20261128020000_delivery_notes_no_approvals.sql`:
-- הפרונט הישן קרא את `approved_at`, והפרונט החדש כבר באוויר.
-- לפני ההרצה לרענן את המערכת בדפדפן ולוודא שמסך תעודות המשלוח עובד.
+**12. רק עכשיו** `20261201010000_employee_returns_mask.sql`. הפרונט החדש קורא את `returns_v`, אז אפשר לסגור את הטבלה עצמה (ממצא 12). לרענן את המסך בדפדפן ולוודא שמסך החזרות נטען.
+
+**13. רישום המיגרציות.** מיגרציה שרצה בעורך לא נרשמת בהיסטוריה של סופבייס, ו-`db push` הבא היה מנסה להריץ אותה שוב. מהמחשב שלך:
+```bash
+for v in 20261106000000 20261125000000 20261125010000 20261125020000 20261125030000 20261125040000 \
+         20261125050000 20261125060000 20261128000000 20261128010000 20261128020000 20261128030000 \
+         20261128100700 20261129000000 20261129010000 20261129020000 20261129030000 20261129040000 \
+         20261201000000 20261201010000 20261201020000 20261201030000; do
+  supabase migration repair --status applied $v --project-ref jcwphkuwwuxvjibmvgdh
+done
+```
 
 ### שלב ד — לוודא
 
-**12. צילום מצב "אחרי":** שוב 2.1, 2.2 ו-2.3, בשמות `snapshot-after-*.csv`.
+**14. צילום מצב "אחרי":** 2.1, 2.2 ו-2.3, לקבצים `snapshot-after-*.csv`.
 
-**13. השוואה** (אפשר לשלוח לי את שני הצילומים, ואשווה):
+**15. השוואה.** אפשר לשלוח לי את שני הצילומים.
 
 | מה | מה צפוי |
 |---|---|
-| `fingerprint` ויתרות | **זהים**, חוץ מספקים שהיו להם זוגות בצעד 7. אצלם היתרה יורדת בדיוק בסכום החשבונית המאוחרת בכל זוג. אם יש הפרש אחר, עוצרים |
-| `invoices` | אותן שורות ואותם סכומים. רק החשבוניות שסומנו בצעד 7 עוברות לדלי "· כפולה" |
-| `payments` | כל הסטטוסים חוץ מ-`cancelled` עוברים ל-`paid`. מספר השורות והסכום הכולל זהים |
+| `fingerprint` ויתרות | **זהים**, חוץ מספקים עם זוג **בסכום זהה** מצעד 7. אצלם היתרה יורדת בדיוק בסכום החשבונית המאוחרת. זוגות בסכום שונה לא משנים יתרה. כל הפרש אחר: עוצרים |
+| `invoices` | אותן שורות ואותם סכומים. רק הזוגות בסכום זהה עוברים לדלי "· כפולה" |
+| `payments` | כל מה שלא `cancelled` עובר ל-`paid`. מספר השורות והסכום הכולל זהים |
 | `delivery_notes` | `awaiting_approval` עובר ל-`in_ledger / archived`. אותו מספר שורות |
-| `orders` | `order_partial` עובר ל-`order_arrived`. אותו מספר שורות |
-| `returns` | הסטטוסים עוברים לשלושה: `זוכתה` / `נדחתה` / `ממתינה לזיכוי`. אותו מספר שורות |
+| `orders` | `order_partial` עובר ל-`order_arrived` (בבדיקה המקדימה יצא 0) |
+| `returns` | שלושה מצבים: `זוכתה` / `נדחתה` / `ממתינה לזיכוי`. מספר ה"ממתינה" שנוסף שווה למספר בבדיקה 0.2 |
 | `vendor_statements` | `matched` / `mismatch` עוברים ל-`needs_review` |
-| `alerts (open)` | `statement_mismatch` יורד לאפס. נוספות התראות `invoice_duplicate`, אחת לכל זוג מצעד 7 |
+| `alerts (open)` | נוספות התראות `invoice_duplicate`, אחת לכל זוג מצעד 7 |
 
-**14. תחזוקה:**
-- **ניקוי היומן הישן:** להריץ את זה שוב ושוב עד שיוצא `DELETE 0`, ואז פעם אחת `VACUUM FULL`:
+**16. ריצת ההתאמות, ידנית ולפני יום ראשון** (ממצא 9). הריצה המתוזמנת הראשונה הייתה כותבת בכל ההיסטוריה בלי שמישהו ראה אותה. אז קודם:
+```sql
+select jobname, schedule, active from cron.job where jobname like 'matching%';
+select key, value from public.app_settings where key in ('matching_start_date', 'payment_auto_match');
+```
+- **אם אין `matching_start_date`:** הריצה לא עושה כלום. מגדירים אותו בהגדרות ← התאמות. לבחור תאריך מאוחר מספיק, למשל תחילת החודש.
+- **ואז:** הגדרות ← התאמות ← **"הרץ עכשיו"**. לעבור על "מה נשאר פתוח, ולמה" ועל מה שנסגר (תשלומים↔חשבוניות, תעודות, זיכויים↔החזרות).
+- **רק אם התוצאה נראית נכון,** התזמון השבועי נשאר פעיל. אם לא:
+  ```sql
+  select cron.alter_job((select jobid from cron.job where jobname = 'matching-weekly-cron'), active := false);
+  ```
+
+**17. תחזוקה:**
+- **ניקוי היומן:** להריץ שוב ושוב עד `DELETE 0`:
   ```sql
   delete from public.system_logs where id in (
     select id from public.system_logs where "timestamp" < now() - interval '30 days' limit 50000);
   ```
-  ואז, **בהרצה נפרדת ולבד** (VACUUM לא רץ יחד עם פקודות אחרות, והוא נועל את הטבלה לדקה-שתיים):
-  ```sql
-  vacuum full public.system_logs;
-  ```
-- **תזמונים חדשים:** להריץ את `SCHEDULE-LOG-RETENTION.sql`. הוא יוצר ארבעה תזמונים.
-- **גיבוי יומי:**
-  ```sql
-  select cron.alter_job((select jobid from cron.job where jobname = 'backup-weekly-cron'), schedule := '0 1 * * *');
-  ```
+  ואז **בהרצה נפרדת, לבד**: `vacuum full public.system_logs;`. הטבלה ננעלת לדקה-שתיים.
+- **תזמונים:** להריץ את `SCHEDULE-LOG-RETENTION.sql`.
+- **גיבוי יומי:** `select cron.alter_job((select jobid from cron.job where jobname = 'backup-weekly-cron'), schedule := '0 1 * * *');`. השם נשאר "weekly" בכוונה.
 
-**15. חשבונית לבדיקה** (הקליטה האוטומטית עדיין כבויה):
-1. מכתובת מייל שלך, לשלוח חשבונית PDF אחת לתיבת הקליטה עם התווית "מסמכים מספקים".
-2. במערכת, ללחוץ "סנכרן מיילים".
+**18. חשבונית לבדיקה** (הקליטה עדיין כבויה):
+1. מכתובת מייל שלך, לשלוח חשבונית PDF לתיבת הקליטה עם התווית "מסמכים מספקים".
+2. "סנכרן מיילים".
 3. לבדוק:
-   - היא מופיעה בחשבוניות עם הספק, הסכום והתאריך הנכונים.
+   - ספק, סכום ותאריך נכונים.
    - הקובץ נפתח.
-   - היא נשמרה בדרייב בתיקייה הנכונה. זה מאמת את `DRIVE_ROOT_FOLDER_ID`.
-4. למחוק אותה ולבדוק שנוספה שורה ב-`deletion_log`:
-   ```sql
-   select * from public.deletion_log order by deleted_at desc limit 3;
-   ```
-5. בטאבלט: לצלם מסמך שכבר נמצא במערכת, ולראות שמופיע "החשבונית כבר במערכת ✓".
-6. "גיבוי עכשיו" נוסף, ולוודא שנוצרה תיקיית "קבצים מהאחסון".
+   - הקובץ נמצא בתיקייה הנכונה בדרייב. זה מאמת את `DRIVE_ROOT_FOLDER_ID`.
+4. למחוק את החשבונית, ולבדוק שנוספה שורה: `select * from public.deletion_log order by deleted_at desc limit 3;`.
+5. בטאבלט: לצלם מסמך שכבר נמצא במערכת, ולראות "החשבונית כבר במערכת ✓".
+6. **כעובדת:** לפתוח את מסך החזרות ואת כרטיס הספק, ולוודא שאין שום סכום.
+7. "גיבוי עכשיו" נוסף, ולוודא שנוצרה התיקייה "קבצים מהאחסון".
 
-**16. הדלקה:**
+**19. הדלקה:**
 ```sql
 select cron.alter_job((select jobid from cron.job where jobname = 'invoices-ingest-cron'), active := true);
 ```
-אחרי 10 דקות, ביומן הפעילות צריכה להופיע ריצה אוטומטית, ולא צריכה להופיע התראת "משימה אוטומטית נכשלת".
+אחרי 10 דקות צריכה להופיע ביומן הפעילות ריצה אוטומטית, ולא התראת "משימה אוטומטית נכשלת". מכאן העובדות יכולות לחזור לעבוד.
 
 ---
 
 ## 2. אם משהו משתבש — לפי מה ומתי
 
+**חזרה מלאה אחרי צעד 8 (ממצא 8).** הקוד הישן מול המסד החדש **לא** עובד:
+- הוא כותב `order_partial` ו-`awaiting_approval`, וה-CHECK החדשים חוסמים את זה.
+- הקליטה הישנה מחפשת החזרה פתוחה לפי `status <> 'הסתיים'`. אחרי המיגרציה אף החזרה לא בסטטוס הזה, אז זיכוי הבא היה דורס את ההחזרה האחרונה של הספק.
+
+לכן **מחזירים קודם את המסד, ורק אחר כך את הקוד**, בסדר הזה:
+
+1. **לעצור את הקליטה** (צעד 2), אם היא דולקת.
+2. **CHECK ישנים בחזרה:**
+   ```sql
+   alter table public.orders drop constraint if exists orders_status_check;
+   alter table public.orders add constraint orders_status_check
+     check (status in ('order_waiting', 'order_arrived', 'order_partial'));
+   alter table public.delivery_notes drop constraint if exists delivery_notes_stage_check;
+   alter table public.delivery_notes add constraint delivery_notes_stage_check
+     check (stage in ('awaiting_goods', 'awaiting_invoice', 'awaiting_approval', 'in_ledger'));
+   ```
+3. **הערכים שנדרסו:** להדביק בעורך את התוכן של `export-1` עד `export-7`, עמודה אחת של פקודות UPDATE. **`export-7` (החזרות) הוא החשוב ביותר**, כי בלעדיו הקליטה הישנה תדרוס החזרות.
+4. **כפילויות לאחור:**
+   ```sql
+   update public.invoices set is_duplicate = false, duplicate_ok = false where id in (
+     select payload->>'invoiceId' from public.alerts where payload->>'raisedBy' = 'retro-duplicates');
+   delete from public.alerts where payload->>'raisedBy' = 'retro-duplicates';
+   ```
+5. **החזרות לטבלה עצמה** (אם צעד 12 רץ): `grant select on public.returns to authenticated;`.
+6. **רק עכשיו הקוד:**
+   - **פרונט:** ב-Vercel ← Deployments ← הפריסה הקודמת ← Promote.
+   - **פונקציות:** `git checkout before-big-update -- supabase/functions`, ואז deploy לכל אחת. הפונקציות הישנות מכילות את מזהה הדרייב בקוד, אז הן עובדות גם בלי המשתנה.
+
+**מה לא צריך להחזיר:**
+- טבלאות ועמודות חדשות לא מפריעות לקוד הישן.
+- העמודות `approved_at` / `approved_by` לא קיימות בפרודקשן, ו-`main` לא קורא אותן.
+
 | קרה ב... | מה עושים |
 |---|---|
-| צעדים 1–6 | שום דבר לא השתנה. מפסיקים, ומדליקים את הקליטה (צעד 16) |
-| צעד 7 | `update public.invoices set is_duplicate = false where id in (select payload->>'invoiceId' from public.alerts where payload->>'raisedBy' = 'retro-duplicates');`, ואז מוחקים את ההתראות האלה. או מריצים את `export-8` |
-| צעד 8 (מיגרציה נכשלה) | עוצרים ושולחים לי את השגיאה. המיגרציות שכבר רצו רק מוסיפות, חוץ מאלה של 28.11. לגבי אלה, ראו בשורה הבאה |
-| צריך להחזיר ערכים שנדרסו | להדביק את קובצי ה-`export-*.csv` בעורך ה-SQL (עמודה אחת, פקודות UPDATE). לפני `export-2` להריץ `alter table public.orders drop constraint orders_status_check;`, ולפני `export-3` להריץ `alter table public.delivery_notes drop constraint delivery_notes_stage_check;` |
-| צעדים 9–10 (קוד) | **פרונט:** ב-Vercel ← Deployments ← הפריסה הקודמת ← Promote. **פונקציות:** `git checkout before-big-update -- supabase/functions` ואז deploy לכל אחת. ⚠️ פונקציות ישנות צריכות את `DRIVE_ROOT_ID` הישן, שהיה קבוע בקוד שלהן, ולכן הן עובדות גם בלי המשתנה |
-| אחרי צעד 11 | הפרונט הישן קורא את `approved_at`, שכבר נמחקה. אם חוזרים לפרונט הישן, קודם `alter table public.delivery_note_invoices add column approved_at timestamptz, add column approved_by text; update public.delivery_note_invoices set approved_at = coalesce(created_at, now());` |
-| השוואה בצעד 13 לא תואמת | לא מדליקים את הקליטה. שולחים לי את שני הצילומים |
-| הכול אבוד | `scripts/restore-backup.mjs` עם תיקיית הגיבוי מצעד 3 (§0.6, עם `--confirm=jcwphkuwwuxvjibmvgdh` ובלי `RESTORE_FORBIDDEN_REFS`). רק אחרי שמדברים |
+| צעדים 1–6 | שום דבר לא השתנה. מדליקים את הקליטה (צעד 19) |
+| צעד 7 | צעד 4 ברשימה למעלה |
+| צעד 8 (מיגרציה נכשלה) | עוצרים ושולחים לי את השגיאה. כל מיגרציה בטרנזקציה, אז זו שנכשלה לא השאירה כלום |
+| צעדים 9–12 | חזרה מלאה, הרשימה למעלה |
+| השוואה בצעד 15 לא תואמת | לא מדליקים את הקליטה. שולחים לי את שני הצילומים |
+| ריצת ההתאמות בצעד 16 נראית לא נכון | מכבים את התזמון השבועי (צעד 16). מה שנסגר אפשר לבטל ידנית: "ביטול" על סימון ששולם, או "ביטול קישור" בתעודה |
+| הכול אבוד | `scripts/restore-backup.mjs` עם הגיבוי מצעד 3 (§0.6), עם `--confirm=jcwphkuwwuxvjibmvgdh`. רק אחרי שמדברים |
