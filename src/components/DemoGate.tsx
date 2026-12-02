@@ -54,19 +54,21 @@ export default function DemoGate({ onUnlock }: Props) {
           padding: '40px 32px',
         }}
       >
-        {/* Logo + name, identical treatment to the real login screen */}
+        {/* Logo + name. Unlike the real login screen, the mark sits on a LIGHT tile,
+            the same one the sidebar uses: the incontrol mark has two near-black
+            quadrants that vanished into the burgundy gradient (03.12.2026). */}
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: '28px' }}>
           <div
             style={{
               width: '56px',
               height: '56px',
               borderRadius: '16px',
-              background: 'linear-gradient(135deg, var(--brand-primary-dark), var(--ds-action))',
+              background: 'var(--brand-active-bg)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               marginBottom: '14px',
-              boxShadow: '0 4px 12px rgba(140,23,51,0.25)',
+              boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
             }}
           >
             <img src={brand.logoPath} alt={brand.appName} style={{ width: '40px', height: '40px', objectFit: 'contain' }} />

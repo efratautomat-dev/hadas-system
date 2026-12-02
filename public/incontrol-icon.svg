@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="1024" height="1024">
+  <title>InControl</title>
+  <rect width="100" height="100" rx="22" fill="#1F1E1A"/>
+  <path d="M48 48 L18 48 A30 30 0 0 1 48 18 Z" fill="#ABBCE6"/>
+  <path d="M52 48 L52 18 A30 30 0 0 1 82 48 Z" fill="#F6F5EB"/>
+  <path d="M48 52 L48 82 A30 30 0 0 1 18 52 Z" fill="#F6F5EB"/>
+  <path d="M52 52 L82 52 L82 72 L72 82 L52 82 Z" fill="#CA3922"/>
+</svg>
