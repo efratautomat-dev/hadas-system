@@ -49,6 +49,7 @@ const wantVercel = only === 'all' || only === 'vercel'
 const wantDemo = only === 'all' || only === 'demo'
 
 const results = []
+let mirrorFailed = false // set by the demo target; read by the summary
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 const step = (msg) => console.log(`\n\x1b[1m▸ ${msg}\x1b[0m`)
@@ -167,7 +168,17 @@ if (wantDemo) {
   // computer it looks different". So they ship with every deploy, not when
   // someone remembers.
   step('מעדכנים עותקי לקוחות')
-  run('node scripts/build-mirror.mjs')
+  // A failure here must stop the deploy loudly. The shop's tablets load the mirror,
+  // not Vercel; a skipped mirror looks like a successful deploy from everywhere
+  // except the shop floor (14.10–02.12.2026). build-mirror exits non-zero on any
+  // client it could not build or could not see served.
+  try {
+    run('node scripts/build-mirror.mjs')
+    if (!dryRun) results.push(['טאבלטים', 'עותקי הלקוחות עודכנו'])
+  } catch {
+    mirrorFailed = true
+    results.push(['טאבלטים', '✗ עותק לקוחה לא עודכן — ראי למעלה'])
+  }
 
   // The container serves the mounted directory, so it only needs starting the
   // first time (or after the compose file changes). `up -d` is a no-op otherwise.
@@ -203,3 +214,6 @@ if (only !== 'all') {
   warn(`נפרס יעד אחד בלבד (--only=${only}). היעד השני נשאר על גרסה קודמת.`)
 }
 console.log()
+if (mirrorFailed) {
+  die('הפריסה לא הושלמה: עותק הטאבלטים לא עודכן. ההדגמה סונכרנה, אבל החנות עדיין על הגרסה הקודמת.')
+}

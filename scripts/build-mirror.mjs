@@ -41,6 +41,17 @@ function mirrorPath(client) {
 const only = process.argv[2]
 const codes = only ? [only] : listClients()
 let built = 0
+// A client whose mirror could not be built. Collected rather than thrown at once so
+// one broken client does not stop the others from updating, and reported at the end
+// with a non-zero exit. This used to be a yellow line and `continue`: from 14.10 to
+// 02.12.2026 every deploy skipped the shop's mirror that way (the env file lived in
+// another checkout), and the tablets ran a seven-week-old build against a database
+// that had moved on. A mirror that did not update is a FAILED deploy.
+const failed = []
+const fail = (msg) => {
+  console.log(`  \x1b[31m✗ ${msg}\x1b[0m`)
+  failed.push(msg)
+}
 
 for (const code of codes) {
   const client = loadClient(code)
@@ -49,7 +60,10 @@ for (const code of codes) {
 
   const envFile = resolve(ROOT, `.env.${code}`)
   if (!existsSync(envFile)) {
-    warn(`${code}: ${`.env.${code}`} is missing — cannot build the mirror without its connection settings`)
+    fail(
+      `${code}: .env.${code} חסר ב-${ROOT} — העותק ב-${client.siteUrl} לא נבנה ונשאר על גרסה ישנה.\n` +
+        `    העתיקי אותו מה-checkout שבו הוא קיים (למשל /home/runner/hadas-android/.env.${code}) והריצי שוב.`,
+    )
     continue
   }
 
@@ -64,12 +78,44 @@ for (const code of codes) {
     if (m) env[m[1]] = m[2].replace(/^["']|["']$/g, '')
   }
 
+  // The brand's logo and favicon are root-absolute paths (`/logo.png`) because on
+  // Vercel the app sits at the root. A mirror sits under `/<sub>/`, and there the
+  // same path resolves against the HOST's root, which is the public demo: the
+  // tablet showed the demo's file, or nothing once the demo stopped shipping it.
+  // So the same values as Vercel's work here unchanged, and an already-prefixed
+  // one is left alone. Favicon unset = the product default, which has the same problem.
+  if (!env.VITE_BRAND_FAVICON) env.VITE_BRAND_FAVICON = '/favicon.png'
+  for (const k of ['VITE_BRAND_LOGO', 'VITE_BRAND_FAVICON']) {
+    const v = env[k]
+    if (v && v.startsWith('/') && !v.startsWith(`/${sub}/`)) env[k] = `/${sub}${v}`
+  }
+
   const out = `dist-${code}`
   execFileSync('npx', ['vite', 'build', `--base=/${sub}/`, '--outDir', out], { cwd: ROOT, env, stdio: 'inherit' })
   execFileSync('rsync', ['-a', '--delete', `${ROOT}/${out}/`, `${MIRROR_ROOT}/${sub}/`], { stdio: 'inherit' })
 
-  info(`${client.siteUrl} updated`)
+  // Check what is SERVED, not what was copied: a proxy cache or a wrong mount would
+  // keep the old build live behind a sync that succeeded.
+  const entry = (html) => html.match(/assets\/index-[^"']+\.js/)?.[0]
+  const builtEntry = entry(readFileSync(resolve(ROOT, out, 'index.html'), 'utf8'))
+  let liveEntry
+  try {
+    const res = await fetch(client.siteUrl, { cache: 'no-store' })
+    liveEntry = entry(await res.text())
+  } catch (e) {
+    liveEntry = `fetch failed: ${e.message}`
+  }
+  if (!builtEntry || liveEntry !== builtEntry) {
+    fail(`${code}: ${client.siteUrl} מגיש ${liveEntry ?? 'דף בלי bundle'} — ציפינו ל-${builtEntry}`)
+    continue
+  }
+
+  info(`${client.siteUrl} updated → ${builtEntry}`)
   built += 1
 }
 
+if (failed.length) {
+  console.log(`\n\x1b[31m✗ ${failed.length} עותק(י) לקוחות לא עודכנו — הטאבלטים נשארים על הגרסה הקודמת.\x1b[0m`)
+  process.exit(1)
+}
 if (built === 0 && !only) info('no client is mirrored on this server — nothing to do')
