@@ -145,6 +145,17 @@ Unmatched path/method → `404 {"error":"Not Found"}`; thrown errors → `500` w
 
 ---
 
+### Public API (`/v1`, `hadas-api/v1.ts`)
+
+Auth: `X-Api-Key` only (one key per connected system; made on the API screen). These keys open nothing else.
+- `GET /v1/suppliers?q=` (`suppliers:read`) — 200 one supplier, 409 `options` when several match, 404 none.
+- `POST /v1/orders` (`orders:write`) — `supplierId`, `description`; optional `expectedDate`, `customerName`, `customerPhone`.
+  Optional header `Idempotency-Key`: repeated within 24 hours by the same API key → 200 with the order already
+  opened, whatever the body says. Test: `npm run check:api`.
+- Anything else under `/v1` is 404.
+
+Key management (signed-in manager): `GET`/`POST /api-keys`, `PUT /api-keys/:id/revoke`.
+
 ### Backups (manager-only)
 
 | Method | Path | Body | What it does |

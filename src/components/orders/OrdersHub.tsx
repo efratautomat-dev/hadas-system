@@ -9,6 +9,7 @@ import { CUSTOMER_STATUS_LABEL } from '../../lib/customerStatus'
 import OrderForm from '../pipeline/OrderForm'
 import GoodsIntake from '../pipeline/GoodsIntake'
 import ArrivalChoice from '../pipeline/ArrivalChoice'
+import ApiOrderTag from './ApiOrderTag'
 import CustomerOrdersBook from '../pipeline/CustomerOrdersBook'
 import { useNoteMatching } from './useNoteMatching'
 import { useNarrow } from '../useNarrow'
@@ -112,7 +113,7 @@ export default function OrdersHub({ userEmail, onOpenNote }: {
                 <div className="flex items-start justify-between gap-2">
                   <div className="font-bold" style={{ fontSize: 15 }}>{o.supplierName}</div>
                 </div>
-                <div className="mt-1.5" style={{ fontSize: 15 }}>{o.description || '—'}</div>
+                <div className="mt-1.5" style={{ fontSize: 15 }}>{o.description || '—'}<ApiOrderTag order={o} /></div>
                 <div className="ds-text-2 mt-1" style={{ fontSize: 13 }}>הוזמן {o.date}{o.expectedDate ? ` · צפי ${o.expectedDate}` : ''}</div>
                 {chips.length > 0 && (
                   <div className="flex gap-1 flex-wrap mt-2">
@@ -150,7 +151,7 @@ export default function OrdersHub({ userEmail, onOpenNote }: {
                 return (
                   <tr key={o.id}>
                     <td className="font-bold">{o.supplierName}</td>
-                    <td style={{ maxWidth: 240 }}>{o.description || '—'}</td>
+                    <td style={{ maxWidth: 240 }}>{o.description || '—'}<ApiOrderTag order={o} /></td>
                     <td className="whitespace-nowrap ds-text-2">{o.date}</td>
                     <td className="whitespace-nowrap ds-text-2">{o.expectedDate || '—'}</td>
                     <td>
@@ -196,7 +197,7 @@ export default function OrdersHub({ userEmail, onOpenNote }: {
                 </div>
                 <div className="mt-2" style={{ fontSize: 15 }}>
                   <span className="ds-text-2">הזמנה: </span>
-                  {o ? (o.description || o.date) : <span className="ds-muted">בלי הזמנה</span>}
+                  {o ? (o.description || o.date) : <span className="ds-muted">בלי הזמנה</span>}<ApiOrderTag order={o} />
                 </div>
                 {n.notes && <div className="ds-text-2 mt-1" style={{ fontSize: 14 }}>{n.notes}</div>}
               </div>
@@ -221,7 +222,7 @@ export default function OrdersHub({ userEmail, onOpenNote }: {
                     <td className="font-bold">{n.supplierName}</td>
                     <td className="whitespace-nowrap">{intakeShort(n.intakeSource)}</td>
                     <td>{empName(n.employeeId)}</td>
-                    <td>{o ? (o.description || o.date) : <span className="ds-muted">בלי הזמנה</span>}</td>
+                    <td>{o ? (o.description || o.date) : <span className="ds-muted">בלי הזמנה</span>}<ApiOrderTag order={o} /></td>
                     <td><span className="ds-link">תעודה {n.noteNumber || ''}</span></td>
                     <td className="ds-text-2" style={{ maxWidth: 220 }}>{n.notes || '—'}</td>
                   </tr>

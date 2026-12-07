@@ -4,6 +4,7 @@ import { SOURCE_LABEL_NAME, PROCESSED_LABEL_NAME, FAILED_LABEL_NAME } from "../_
 import { jobOk, jobFailed, isGoogleAuthError } from "../_shared/job-health.ts";
 import { getGoogleAccessToken, googleConfigured } from "../_shared/google-auth.ts";
 import { round2 } from "../_shared/vat.ts";
+import { handleApiKeys, handleV1, type ViaApi } from "./v1.ts";
 // The supplier ledger engine — byte-locked twin of src/lib/ledgerEngine.ts (see
 // scripts/check-twins.mjs). Reconciling a statement here MUST use the same engine
 // the screen and invoices-ingest use, or this function becomes a FOURTH copy of the
@@ -1514,8 +1515,9 @@ async function deliveryNoteCandidates(
 // and answers a waiting customer; the money is settled by the delivery note
 // against the invoice.
 
-async function createOrder(req: Request, supabase: SupabaseClient, actor?: string): Promise<Response> {
-  const body = await req.json();
+async function createOrder(
+  body: Awaited<ReturnType<Request["json"]>>, supabase: SupabaseClient, actor?: string, viaApi?: ViaApi,
+): Promise<Response> {
   const supplierName = body.supplier_name ?? body.supplierName ?? null;
   if (!body.supplier_id && !supplierName) return json({ error: "supplier is required" }, 400);
 
@@ -1542,6 +1544,8 @@ async function createOrder(req: Request, supabase: SupabaseClient, actor?: strin
     // 20260906 migration backfilled every existing one; a restock has none.
     customer_status: (body.customer_name ?? body.customerName) ? "customer_waiting" : null,
     created_by:     actor ?? null,
+    // Only on an API order, so a screen order never depends on these columns.
+    ...(viaApi ? { intake_source: "api", api_key_name: viaApi.keyName, api_request_hash: viaApi.requestHash } : {}),
   }).select("id").single();
 
   if (error || !data) return json({ error: "Failed to create order", details: error?.message }, 500);
@@ -4593,6 +4597,11 @@ Deno.serve(async (req: Request) => {
   const serviceKey  = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? Deno.env.get("HADAS_SERVICE_KEY") ?? "";
   const supabase    = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
 
+  // The public API has its own keys and never reaches the routes below.
+  if (path === "/v1" || path.startsWith("/v1/")) {
+    return await handleV1(req, path, url, supabase, { json, createOrder, similarity: similarityScore, normalize: normalizeForMatch });
+  }
+
   const auth = await authenticate(req, supabase);
   if (!auth.ok) {
     return new Response(JSON.stringify({ error: "Unauthorized" }), {
@@ -4609,6 +4618,9 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
+    if (path === "/api-keys" || path.startsWith("/api-keys/"))
+      return await handleApiKeys(req, path, supabase, auth.email, json);
+
     // ── Suppliers ────────────────────────────────────────────────────────────
     if (path === "/suppliers") {
       if (req.method === "POST") return await createSupplier(req, supabase);
@@ -4744,7 +4756,7 @@ Deno.serve(async (req: Request) => {
       return await dismantlePipeline(supabase, dismantle[1]);
 
     if (path === "/orders" && req.method === "POST")
-      return await createOrder(req, supabase, auth.email);
+      return await createOrder(await req.json(), supabase, auth.email);
     const orderArrived = path.match(/^\/orders\/([^/]+)\/arrived$/);
     if (orderArrived && req.method === "PUT")
       return await markOrderArrived(req, supabase, orderArrived[1], auth.email);

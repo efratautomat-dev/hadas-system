@@ -72,6 +72,8 @@ export interface Order {
   carriedBy?: string | null
   /** When the row was written (ISO). Orders the demo seed predates carry none. */
   createdAt?: string | null
+  /** The integration key that opened it; null when a person did. */
+  apiKeyName?: string | null
 }
 
 /**
@@ -135,6 +137,7 @@ export function useOrders() {
           cancelReason:   r.cancel_reason ?? null,
           carriedBy:      r.carried_by    ?? null,
           createdAt:      r.created_at    ?? null,
+          apiKeyName:     r.intake_source === 'api' ? r.api_key_name ?? 'API' : null,
         })))
         setError(null)
         reportRead('orders', null)

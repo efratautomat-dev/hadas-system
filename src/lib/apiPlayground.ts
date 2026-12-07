@@ -131,15 +131,14 @@ function read(ep: ApiEndpoint, q: URLSearchParams): PlayResult {
   switch (ep.id) {
     case 'suppliers.list': {
       const term = (q.get('q') ?? '').trim().toLowerCase()
-      const digits = (v: unknown) => s(v).replace(/\D/g, '')
-      const hp = digits(q.get('hp'))
-      // `q` matches part of the name, of a second name, or of the ח.פ.
-      const hit = (r: Row) => s(r.name).toLowerCase().includes(term)
-        || (Array.isArray(r.alt_names) && r.alt_names.some(a => s(a).toLowerCase().includes(term)))
-        || (digits(term) !== '' && digits(term) === term.replace(/[\s-]/g, '') && digits(r.hp).includes(digits(term)))
-      return { status: 200, body: table('suppliers')
-        .filter(r => (!hp || digits(r.hp) === hp) && (!term || hit(r)))
-        .map(r => ({ id: r.id, name: r.name, hp: r.hp ?? null, category: r.category ?? null, contact: r.contact ?? null, phone: r.phone ?? null, email: r.email ?? null, active: r.active !== false })) }
+      if (term.length < 2) return bad('q', 'צריך לשלוח שם ספק ב-q, לפחות שתי אותיות')
+      // Same answers as the server (hadas-api/v1.ts): one match, or 409 with the options.
+      const hits = table('suppliers')
+        .filter(r => r.active !== false && [r.name, ...(Array.isArray(r.alt_names) ? r.alt_names : [])].some(n => s(n).toLowerCase().includes(term)))
+        .map(r => ({ id: r.id, name: r.name, hp: r.hp ?? null }))
+      if (hits.length === 0) return { status: 404, body: { error: 'לא נמצא ספק בשם הזה' } }
+      if (hits.length === 1) return { status: 200, body: hits[0] }
+      return { status: 409, body: { error: 'נמצאו כמה ספקים מתאימים. צריך לבחור אחד ולשלוח את ה-id שלו', options: hits.slice(0, 20), total: hits.length } }
     }
     case 'orders.list': {
       const st = q.get('status')
@@ -203,10 +202,12 @@ export async function runPlayground(ep: ApiEndpoint, id: string, query: string, 
       }
       case 'orders.create': {
         const sp = await resolveSupplier(body); if (isRes(sp)) return sp
-        out = await api.post('/orders', {
+        const made = await api.post('/orders', {
           supplier_id: sp.id, supplier_name: sp.name, description: body.description,
           expected_date: body.expectedDate ?? null, customer_name: body.customerName ?? null, customer_phone: body.customerPhone ?? null,
-        })
+          intake_source: 'api', api_key_name: 'נסו עכשיו (דמו)',
+        }) as Row
+        out = { id: made.id, supplierName: sp.name }
         break
       }
       case 'orders.update': {
@@ -319,7 +320,7 @@ export async function runPlayground(ep: ApiEndpoint, id: string, query: string, 
 
     log(ep, path)
     const o = (out ?? {}) as Row
-    return ep.method === 'POST' ? { status: 201, body: { id: o.id ?? null } } : { status: 200, body: { success: true } }
+    return ep.method === 'POST' ? { status: 201, body: { id: o.id ?? null, ...(o.supplierName ? { supplierName: o.supplierName } : {}) } } : { status: 200, body: { success: true } }
   } catch (e) {
     return { status: 500, body: { error: e instanceof Error ? e.message : String(e) } }
   }

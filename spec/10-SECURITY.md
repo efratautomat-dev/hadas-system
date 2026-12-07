@@ -140,6 +140,12 @@ A JWT expires, carries an identity, and is already the mechanism the frontend us
 4. **Rollout order** — accept both for one deploy, migrate callers, then remove the
    header, so no tick is missed in between.
 
+### Exception — integration keys for outside systems (03.12.2026)
+
+An outside system (first: the Base44 order agent) uses its own named, scoped, revocable key, valid only
+under `/v1`. It answers each reason above: attributable, limited, and revocable without touching the others.
+The shared `x-hadas-key` is still on its way out.
+
 ### Related, and the reason this surfaced
 
 **⚠️ `hadas-api` runs on the SERVICE-ROLE key, so it bypasses RLS *and the masking

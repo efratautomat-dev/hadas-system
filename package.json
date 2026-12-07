@@ -17,6 +17,7 @@
     "lint": "node scripts/check-twins.mjs && eslint .",
     "check:twins": "node scripts/check-twins.mjs",
     "check:backup": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/backup-guard-check.mjs",
+    "check:api": "node scripts/api-orders-check.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -179,6 +179,7 @@ function EndpointCard({ ep, ctx, open, onToggle }: { ep: ApiEndpoint; ctx: Examp
         <MethodBadge m={ep.method} />
         <span className="font-bold text-gray-800" style={{ fontSize: '14.5px' }}>{ep.title}</span>
         <code dir="ltr" className="text-gray-500" style={{ fontSize: '12.5px', wordBreak: 'break-all' }}>{ep.path}</code>
+        {!DEMO_MODE && !ep.live && <span className="ds-tag" style={{ fontSize: '11.5px', cursor: 'inherit' }}>עדיין לא פעיל</span>}
         <span className="text-gray-400" style={{ marginInlineStart: 'auto' }}>{open ? <ChevronDown className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}</span>
       </button>
       {open && (
@@ -255,6 +256,12 @@ export default function ApiPage() {
         </div>
       </div>
 
+      {!DEMO_MODE && (
+        <p className={card} style={{ ...cardStyle, padding: '14px 20px', margin: 0, fontSize: '14px', lineHeight: 1.7, color: 'var(--ds-text)' }}>
+          <b>פעיל עכשיו:</b> חיפוש ספק והוספת הזמנה. שאר הפעולות מסומנות "עדיין לא פעיל" ומחזירות 404.
+        </p>
+      )}
+
       {/* ── Index ── */}
       <nav aria-label="תוכן העמוד" className="flex flex-wrap gap-2">
         {index.map(i => (
@@ -310,7 +317,7 @@ export default function ApiPage() {
       <Section id="rules" title="כללים חשובים">
         <div className={card} style={{ ...cardStyle, padding: '16px 20px' }}>
           <ul className="space-y-2" style={{ margin: 0, paddingInlineStart: '20px', fontSize: '14px', lineHeight: 1.7, color: 'var(--ds-text)' }}>
-            <li><b>אין מחיקה.</b> כל בקשת DELETE נענית ב-405, לכל מפתח. ספק — משביתים (active: false), הזמנה ותשלום — מבטלים. הכל נשאר בהיסטוריה.</li>
+            <li><b>אין מחיקה.</b> כל בקשת DELETE נדחית, לכל מפתח. ספק — משביתים (active: false), הזמנה ותשלום — מבטלים. הכל נשאר בהיסטוריה.</li>
             <li><b>עדכון משנה רק את מה ששולחים.</b> שדה שלא נשלח נשאר כמו שהוא.</li>
             <li><b>סכומים.</b> amount הוא תמיד הסכום כולל מע"מ, בשקלים ואגורות. חשבונית זיכוי נשלחת עם type: "credit" ועם סכום חיובי — המערכת רושמת אותה כזיכוי. אם לא שולחים לפני מע"מ ומע"מ, המערכת מחשבת לפי תאריך החשבונית (18% מ-1.1.2025, 17% לפני).</li>
             <li><b>כפילויות.</b> ספק עם אותו ח.פ או תשלום זהה (אותו ספק, סכום ותאריך ירידה) לא נרשמים פעמיים — מוחזר 409 עם הקיים. אם בקשה נקטעה באמצע, אפשר לשלוח אותה שוב בלי חשש לתשלום כפול.</li>

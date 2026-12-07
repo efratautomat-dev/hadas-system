@@ -1,3 +1,4 @@
+import ApiOrderTag from '../orders/ApiOrderTag'
 import { useState } from 'react'
 import { Truck, ThumbsUp, ChevronLeft } from 'lucide-react'
 import { upcomingOrders, type Order } from '../../hooks/useOrders'
@@ -78,6 +79,7 @@ export default function UpcomingOrders({ orders, onLike, onOpenSupplier, loading
                 <span className="block font-bold text-gray-800" style={{ fontSize: '14px' }}>
                   {o.supplierName}
                   <span style={{ fontWeight: 500, color: 'var(--ds-text-2)' }}> · {o.description || 'הזמנה'}</span>
+                  <ApiOrderTag order={o} />
                 </span>
                 <span className="block" style={{ fontSize: '13px', color: 'var(--ds-text-2)', marginTop: 2 }}>
                   {[

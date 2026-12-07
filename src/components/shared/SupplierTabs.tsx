@@ -464,6 +464,7 @@ export default function SupplierTabs(p: SupplierTabsProps) {
                   `הוזמן ${o.date}`, !hasArrived(o) && o.expectedDate && `צפי ${o.expectedDate}`,
                   hasArrived(o) && o.arrivedAt && `תאריך הגעה ${dayIso(o.arrivedAt)}`,
                   riders.length > 0 && `עבור ${riders.map(c => c.customerName).join(', ')}`,
+                  o.apiKeyName && `נוצרה ע״י ${o.apiKeyName}`,
                 ].filter(Boolean).join(' · ')}
                 badge={isOnTheWay(o) && p.onArriveOrder
                   ? <LikeButton busy={arriving === o.id} onClick={() => arrive(o.id)} />

@@ -112,6 +112,11 @@ export const BACKUP_EXCLUDED: { table: string; why: string }[] = [
          "when the Drive they were copied to may be the very thing being restored.",
   },
   {
+    table: "api_keys",
+    why: "Fingerprints of integration keys. Restoring an old copy would bring " +
+         "back keys revoked since; after a restore each system gets a new key.",
+  },
+  {
     table: "backup_runs",
     why: "The backup's own log. A backup of the record of backups adds nothing " +
          "to a restore and grows a self-reference nobody reads.",

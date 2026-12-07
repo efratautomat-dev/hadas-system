@@ -13,6 +13,15 @@
 
 ## שורה תחתונה
 
+**03.12.2026 — ענף `feat/api-keys` (מ-`main` 9893d1f, worktree `/home/runner/hadas-api-keys`), טרם נדחף, טרם נפרס.**
+- **API חיצוני, גרסה ראשונה** (סוכן Base44 שפותח הזמנות): `GET /v1/suppliers?q=` ו-`POST /v1/orders` בלבד, כל השאר 404.
+  הקוד ב-`hadas-api/v1.ts`. כמה ספקים מתאימים = 409 עם `options`. הזמנה דורשת `supplierId`, ולא יוצרת ספק.
+- **מפתחות:** `api_keys` (hash בלבד), הרשאות `suppliers:read` / `orders:write`, ביטול, 60 לדקה, שורה ב-`system_logs`.
+  מנהלת מחוברת יוצרת ומבטלת במסך API. הכרעת "מפתח לכל מערכת" נסגרה (spec/10).
+- **הזמנה מ-API:** `orders.intake_source='api'` + `api_key_name`, ותגית "נוצרה ע״י" (`ApiOrderTag`).
+- **סדר פריסה:** מיגרציה `20261203000000_api_keys.sql` ← `hadas-api` + `backup-run` ← פרונט.
+- **הזמנה כפולה:** `Idempotency-Key` (רשות) חוזר תוך 24 שעות מאותו מפתח = 200 עם ההזמנה הקיימת. בדיקה: `npm run check:api` (דורש docker).
+
 **02.12.2026: הטאבלטים בחנות רצו שבעה שבועות על גרסה ישנה. תוקן, ונוסף מנגנון שימנע את זה.**
 - **הטאבלטים לא טוענים את Vercel.** ה-APK הממותג (`--client=hadas`) צורב את `siteUrl` מתוך `clients/hadas.json`,
   כלומר את `https://incontrol.ctrlplusf.com/hadas/`, שהוא עותק שנבנה על שרת הדמו (`scripts/build-mirror.mjs`). קודי

@@ -15,11 +15,9 @@
 //   · A supplier is found by id, ח.פ or name, in that order, on every write that
 //     names one.
 //
-// ⚠️ Step ג: the server half — integration keys (hashed, named, scoped,
-// revocable), the /v1 mapping onto the handlers, GET routes, 405 on DELETE,
-// 409 for a twin payment, the per-key rate limit and the activity-log line —
-// is listed in spec/STATUS.md. Until then production shows this page and
-// answers "יצירת מפתח" with the shared NotActiveYet popup (LIVE_FEATURES.apiKeys).
+// The server half is supabase/functions/hadas-api/v1.ts. First version (03.12.2026):
+// only the endpoints marked `live` exist there; the rest answer 404, and production
+// shows them as "עדיין לא פעיל". The demo runs all of them on its own data.
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE'
 
@@ -45,6 +43,8 @@ export interface ExampleCtx {
 
 export interface ApiEndpoint {
   id: string
+  /** Served by the real system today, not only by the demo. */
+  live?: boolean
   method: HttpMethod
   /** With `{id}` where the record's id goes. */
   path: string
@@ -118,14 +118,13 @@ export const API_GROUPS: ApiGroup[] = [
     intro: 'חיפוש ספק כדי לקבל את המזהה שלו, הוספת ספק חדש ועדכון פרטים. ספק לא נמחק — מעבירים אותו ל"לא פעיל".',
     endpoints: [
       {
-        id: 'suppliers.list', method: 'GET', path: '/v1/suppliers', title: 'חיפוש ספקים',
-        explain: 'מחזיר את רשימת הספקים, או רק את אלה שמתאימים לחיפוש. משתמשים בזה כדי למצוא את המזהה (id) של ספק לפני הוספת הזמנה או תשלום.',
+        id: 'suppliers.list', live: true, method: 'GET', path: '/v1/suppliers', title: 'חיפוש ספק',
+        explain: 'מוצא ספק לפי שם, כדי לקבל את המזהה (id) שלו לפני הוספת הזמנה. אם כמה ספקים מתאימים, המערכת לא בוחרת: היא מחזירה 409 עם רשימת האפשרויות.',
         query: [
-          { name: 'q', type: 'טקסט', desc: 'חיפוש: חלק משם הספק, משם נוסף שלו או מהח.פ. לדוגמה q=חוטי. בלי q מוחזרים כל הספקים.' },
-          { name: 'hp', type: 'טקסט', desc: 'ח.פ מדויק (מקפים ורווחים לא משנים).' },
+          { name: 'q', type: 'טקסט', required: true, desc: 'שם הספק, חלק ממנו או שם נוסף שלו. לדוגמה q=חוטי.' },
         ],
         exampleQuery: c => `q=${c.supplierName.split(' ')[0]}`,
-        response: '200 — רשימה: id, name, hp, category, contact, phone, email, active',
+        response: '200 — { id, name, hp } · 409 — { options: [{ id, name, hp }] }',
       },
       {
         id: 'suppliers.create', method: 'POST', path: '/v1/suppliers', title: 'הוספת ספק',
@@ -162,11 +161,11 @@ export const API_GROUPS: ApiGroup[] = [
         response: '200 — רשימה: id, supplierId, supplierName, description, date, expectedDate, status, customerName, customerStatus',
       },
       {
-        id: 'orders.create', method: 'POST', path: '/v1/orders', title: 'הוספת הזמנה',
+        id: 'orders.create', live: true, method: 'POST', path: '/v1/orders', title: 'הוספת הזמנה',
         explain: 'פותח הזמנה חדשה מספק. בלי customerName — הזמנת מלאי, והיא נכנסת ישר ל"הזמנות עתידיות". עם customerName — הזמנה עבור לקוחה: היא מתחילה ב"מחברת לקוחות" במצב "ממתינה", ועוברת להזמנות שבדרך כשמעדכנים אותה ל-ordered (עדכון מצב הלקוחה).',
-        fields: [...SUPPLIER_REF, ...ORDER_FIELDS],
+        fields: [{ name: 'supplierId', type: 'טקסט', required: true, desc: 'מזהה הספק (id), כפי שהתקבל מחיפוש ספק.' }, ...ORDER_FIELDS],
         example: c => ({ supplierId: c.supplierId, description: 'שמלת ערב כחולה, מידה 38', expectedDate: c.today, customerName: 'רותי לוי', customerPhone: '052-0000000' }),
-        response: '201 — { "id": "..." }',
+        response: '201 — { id, supplierName }. כדי שניסיון חוזר לא יפתח הזמנה כפולה, שולחים מזהה בכותרת Idempotency-Key: אותו מזהה תוך 24 שעות מחזיר 200 עם ההזמנה הקיימת.',
         seeIn: 'הזמנות וסחורה ← הזמנות עתידיות, או מחברת לקוחות',
       },
       {
@@ -383,9 +382,10 @@ export const API_GROUPS: ApiGroup[] = [
 export const ALL_ENDPOINTS: ApiEndpoint[] = API_GROUPS.flatMap(g => g.endpoints)
 
 /** What a key may touch. Reading and writing are separate on purpose. */
-export const API_SCOPES: { id: string; label: string }[] = [
-  { id: 'suppliers', label: 'ספקים' },
-  { id: 'orders', label: 'הזמנות' },
+/** `live` — what a real key can be given today; must match LIVE_SCOPES in hadas-api/v1.ts. */
+export const API_SCOPES: { id: string; label: string; live?: 'read' | 'write' }[] = [
+  { id: 'suppliers', label: 'ספקים', live: 'read' },
+  { id: 'orders', label: 'הזמנות', live: 'write' },
   { id: 'payments', label: 'תשלומים' },
   { id: 'invoices', label: 'חשבוניות' },
   { id: 'delivery-notes', label: 'תעודות משלוח' },
@@ -401,7 +401,7 @@ export const API_ERRORS: { code: string; title: string; when: string }[] = [
   { code: '403', title: 'אין הרשאה', when: 'למפתח אין הרשאה לתחום הזה (למשל מפתח של הזמנות שמנסה לרשום תשלום).' },
   { code: '404', title: 'לא נמצא', when: 'אין רשומה עם המזהה הזה.' },
   { code: '405', title: 'מחיקה חסומה', when: 'כל בקשת DELETE. מחיקה אינה אפשרית דרך ה-API.' },
-  { code: '409', title: 'כבר קיים', when: 'ספק עם אותו ח.פ, או תשלום זהה. בתשובה — הרשומה הקיימת.' },
+  { code: '409', title: 'צריך לבחור, או כבר קיים', when: 'כמה ספקים מתאימים לחיפוש (בתשובה — האפשרויות), ספק עם אותו ח.פ, או תשלום זהה.' },
   { code: '429', title: 'יותר מדי בקשות', when: 'יותר מ-60 בקשות בדקה למפתח. מחכים דקה ושולחים שוב.' },
   { code: '500', title: 'תקלה במערכת', when: 'שולחים שוב מאוחר יותר; אם חוזר — פונים אלינו.' },
 ]

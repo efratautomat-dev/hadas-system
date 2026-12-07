@@ -1,3 +1,4 @@
+import ApiOrderTag from '../orders/ApiOrderTag'
 import { useEffect, useRef, useState } from 'react'
 import { RecordNotesThread } from '../shared/RecordNotesThread'
 import { DateField } from '../ui/form'
@@ -247,7 +248,7 @@ function BucketRow({ order: o, open, onToggle, hideSupplier, onOpen, onSetStatus
           <p style={{
             fontSize: '13.5px', color: o.cancelledAt ? 'var(--ds-muted)' : 'var(--ds-text-2)', margin: '3px 0 0',
             textDecoration: o.cancelledAt ? 'line-through' : undefined,
-          }}>{o.description || '—'}</p>
+          }}>{o.description || '—'}<ApiOrderTag order={o} /></p>
           <p style={{ fontSize: '12px', color: 'var(--ds-muted)', margin: '2px 0 0' }}>
             {[!hideSupplier && o.supplierName, `הוזמן ${o.date}`, o.expectedDate && `צפי ${o.expectedDate}`].filter(Boolean).join(' · ')}
           </p>

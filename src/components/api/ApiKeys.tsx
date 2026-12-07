@@ -1,11 +1,11 @@
-import { useState, type CSSProperties } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { Check, Copy, KeyRound, Plus, ShieldOff } from 'lucide-react'
 import { API_SCOPES } from '../../lib/apiCatalog'
-import { LIVE_FEATURES } from '../../lib/features'
+import { api } from '../../lib/api'
+import { DEMO_MODE } from '../../lib/demo'
 import { copyText } from '../../lib/clipboard'
 import { todayIso } from '../../lib/clock'
 import { isoToDisplay } from '../../lib/dates'
-import NotActiveYet from '../ui/NotActiveYet'
 
 // ── Integration keys ─────────────────────────────────────────────────────────
 //
@@ -14,13 +14,11 @@ import NotActiveYet from '../ui/NotActiveYet'
 // §"JWT only"): every action is attributable to a named caller, one caller can
 // be cut off without touching the others, and no key holds more than its job.
 //
-// A key is shown ONCE, when it is made; the system keeps only a fingerprint
-// (step ג: hashed in the DB, like a password). A revoked key stays listed as
-// "בוטל" — the same no-deletion rule the API keeps for records.
+// A key is shown ONCE, when it is made; the system keeps only its fingerprint.
+// A revoked key stays listed as "בוטל" — nothing is deleted.
 //
-// Demo: kept in sessionStorage, so it survives a role switch and ends with the tab.
-// Production: LIVE_FEATURES.apiKeys is off until step ג, and the
-// button answers with the shared NotActiveYet popup.
+// Production: the keys live on the server (hadas-api/v1.ts), and only the areas
+// the server serves today can be chosen. Demo: sessionStorage, every area.
 
 type Access = 'read' | 'write'
 interface ApiKey {
@@ -31,6 +29,15 @@ interface ApiKey {
   createdAt: string
   revokedAt: string | null
 }
+
+interface ServerKey { id: string; name: string; prefix: string; scopes: string[]; created_at: string; revoked_at: string | null }
+const fromServer = (k: ServerKey): ApiKey => {
+  const scopes: Record<string, Access[]> = {}
+  for (const s of k.scopes) { const [area, a] = s.split(':'); (scopes[area] ??= []).push(a as Access) }
+  return { id: k.id, name: k.name, prefix: k.prefix, scopes, createdAt: k.created_at, revokedAt: k.revoked_at }
+}
+const fetchKeys = async () => ((await api.get('/api-keys')) as ServerKey[]).map(fromServer)
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 const STORE = 'hadas.demo.apiKeys'
 const load = (): ApiKey[] => {
@@ -52,16 +59,19 @@ const primary: CSSProperties = { ...btn, background: 'var(--brand-primary)', col
 const secondary: CSSProperties = { ...btn, background: 'white', color: 'var(--ds-text)', border: '1px solid var(--ds-border)' }
 
 export default function ApiKeys() {
-  const live = LIVE_FEATURES.apiKeys
-  const [keys, setKeys] = useState<ApiKey[]>(() => (live ? load() : []))
+  const [keys, setKeys] = useState<ApiKey[]>(() => (DEMO_MODE ? load() : []))
   const [creating, setCreating] = useState(false)
-  const [notActive, setNotActive] = useState(false)
+  const [busy, setBusy] = useState(false)
   const [name, setName] = useState('')
   const [scopes, setScopes] = useState<Record<string, Access[]>>({})
   const [shown, setShown] = useState<{ name: string; secret: string } | null>(null)
   const [copied, setCopied] = useState(false)
   const [confirmRevoke, setConfirmRevoke] = useState<string | null>(null)
   const [err, setErr] = useState('')
+
+  useEffect(() => {
+    if (!DEMO_MODE) fetchKeys().then(setKeys, e => setErr(errText(e)))
+  }, [])
 
   const commit = (next: ApiKey[]) => { setKeys(next); save(next) }
 
@@ -73,19 +83,33 @@ export default function ApiKeys() {
     return { ...prev, [scope]: [...cur] }
   })
 
-  const create = () => {
+  const create = async () => {
     const n = name.trim()
     if (!n) { setErr('צריך לתת למפתח שם — לפי המערכת שתשתמש בו'); return }
     const clean = Object.fromEntries(Object.entries(scopes).filter(([, v]) => v.length > 0))
     if (Object.keys(clean).length === 0) { setErr('צריך לבחור לפחות תחום אחד'); return }
-    const secret = newSecret()
-    commit([{ id: `key_${Date.now()}`, name: n, prefix: secret.slice(0, 12), scopes: clean, createdAt: todayIso(), revokedAt: null }, ...keys])
+    let secret = newSecret()
+    if (DEMO_MODE) {
+      commit([{ id: `key_${Date.now()}`, name: n, prefix: secret.slice(0, 12), scopes: clean, createdAt: todayIso(), revokedAt: null }, ...keys])
+    } else {
+      setBusy(true)
+      try {
+        const r = await api.post('/api-keys', { name: n, scopes: Object.entries(clean).flatMap(([s, v]) => v.map(a => `${s}:${a}`)) }) as { key: ServerKey; secret: string }
+        secret = r.secret
+        setKeys(prev => [fromServer(r.key), ...prev])
+      } catch (e) { setErr(errText(e)); return } finally { setBusy(false) }
+    }
     setShown({ name: n, secret })
     setCreating(false); setName(''); setScopes({}); setErr(''); setCopied(false)
   }
 
-  const revoke = (id: string) => {
-    commit(keys.map(k => (k.id === id ? { ...k, revokedAt: todayIso() } : k)))
+  const revoke = async (id: string) => {
+    if (DEMO_MODE) commit(keys.map(k => (k.id === id ? { ...k, revokedAt: todayIso() } : k)))
+    else {
+      setBusy(true); setErr('')
+      try { await api.put(`/api-keys/${id}/revoke`, {}); setKeys(await fetchKeys()) }
+      catch (e) { setErr(errText(e)); return } finally { setBusy(false) }
+    }
     setConfirmRevoke(null)
   }
 
@@ -103,7 +127,7 @@ export default function ApiKeys() {
         </span>
         {!creating && (
           <button type="button" style={{ ...primary, marginInlineStart: 'auto' }}
-            onClick={() => (live ? setCreating(true) : setNotActive(true))}>
+            onClick={() => { setErr(''); setCreating(true) }}>
             <Plus className="w-4 h-4" /> מפתח חדש
           </button>
         )}
@@ -146,10 +170,10 @@ export default function ApiKeys() {
             <div>
               <span className="block font-bold text-gray-700" style={{ fontSize: '13px', marginBottom: '6px' }}>מה המפתח רשאי לעשות</span>
               <div className="rounded-xl overflow-hidden" style={{ border: '1px solid var(--ds-border)', background: 'white', maxWidth: '480px' }}>
-                {API_SCOPES.map((s, i) => (
+                {API_SCOPES.filter(s => DEMO_MODE || s.live).map((s, i) => (
                   <div key={s.id} className="flex items-center gap-2" style={{ padding: '4px 12px', borderTop: i ? '1px solid var(--ds-row-line)' : 'none' }}>
                     <span className="text-gray-800 font-semibold" style={{ fontSize: '14px', flex: 1 }}>{s.label}</span>
-                    {(['read', 'write'] as const).map(a => {
+                    {(['read', 'write'] as const).filter(a => DEMO_MODE || a === s.live).map(a => {
                       const on = scopes[s.id]?.includes(a) ?? false
                       return (
                         <button key={a} type="button" aria-pressed={on} onClick={() => toggle(s.id, a)}
@@ -167,15 +191,16 @@ export default function ApiKeys() {
                 מחיקה לא מופיעה כאן כי היא לא אפשרית לאף מפתח. מערכת שמוסיפה הזמנות צריכה בדרך כלל גם "קריאה" של ספקים, כדי למצוא את הספק.
               </p>
             </div>
-            {err && <p style={{ color: 'var(--ds-st-error)', fontSize: '13.5px', margin: 0 }}>{err}</p>}
             <div className="flex flex-wrap gap-2">
-              <button type="button" style={primary} onClick={create}>יצירת המפתח</button>
+              <button type="button" style={primary} disabled={busy} onClick={create}>יצירת המפתח</button>
               <button type="button" style={secondary} onClick={() => { setCreating(false); setErr('') }}>ביטול</button>
             </div>
           </div>
         )}
 
-        {keys.length === 0 && !creating && (
+        {err && <p style={{ color: 'var(--ds-st-error)', fontSize: '13.5px', margin: 0 }}>{err}</p>}
+
+        {keys.length === 0 && !creating && !err && (
           <p className="text-center text-gray-400" style={{ fontSize: '14px', padding: '12px 0', margin: 0 }}>עדיין אין מפתחות. מפתח נוצר כשמחברים מערכת ראשונה.</p>
         )}
 
@@ -195,7 +220,7 @@ export default function ApiKeys() {
             {!k.revokedAt && (confirmRevoke === k.id ? (
               <div className="flex flex-wrap items-center gap-2">
                 <span style={{ fontSize: '13px', color: 'var(--ds-st-error)' }}>המערכת "{k.name}" תפסיק לעבוד מיד.</span>
-                <button type="button" style={{ ...btn, background: 'var(--ds-st-error)', color: 'white', border: 'none' }} onClick={() => revoke(k.id)}>כן, לבטל</button>
+                <button type="button" style={{ ...btn, background: 'var(--ds-st-error)', color: 'white', border: 'none' }} disabled={busy} onClick={() => revoke(k.id)}>כן, לבטל</button>
                 <button type="button" style={secondary} onClick={() => setConfirmRevoke(null)}>לא</button>
               </div>
             ) : (
@@ -206,9 +231,6 @@ export default function ApiKeys() {
           </div>
         ))}
       </div>
-
-      <NotActiveYet open={notActive} onClose={() => setNotActive(false)} feature="יצירת מפתח API"
-        body="החיבור למערכות אחרות יופעל בקרוב. התיעוד בעמוד הזה כבר מתאר בדיוק איך הוא יעבוד." />
     </div>
   )
 }

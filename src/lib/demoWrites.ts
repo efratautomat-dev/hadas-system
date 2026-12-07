@@ -269,6 +269,8 @@ function applyPipelineWrite(method: string, path: string, b: Row): Row | null {
       // no line, because it made no promise.
       customer_status: b.customer_name ? 'customer_waiting' : null,
       created_at:     nowIso(),
+      intake_source:  b.intake_source ?? null,
+      api_key_name:   b.api_key_name ?? null,
     }
     // The order opens its pipeline at once — same as the server. Without this the
     // goods list, which is where the owner looks, never learns the order exists.
