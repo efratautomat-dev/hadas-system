@@ -14,6 +14,7 @@ import type { Alert, AlertStatus } from '../data/mockData'
 import { openStoredFile } from '../lib/storage'
 import { openEmail, emailOpenNote, externalLinkProps, type EmailOpen } from '../lib/native'
 import { supabase } from '../lib/supabase'
+import { invoiceHint, findAlertNote, findAlertStatement, supplierExists, type InvoiceHint } from '../lib/alertInvoice'
 import { ReclassifyModal } from './ReclassifyModal'
 import { api } from '../lib/api'
 import { StatusBadge as SharedStatusBadge } from './StatusBadge'
@@ -377,13 +378,14 @@ interface AlertsProps {
   onCreateSupplierFromAlert?: (alert: Alert) => void
   onOpenInvoice?:                  (invoiceId: string)    => void
   onOpenInvoiceDuplicate?:         (invoiceId: string)    => void
-  onOpenInvoiceByGmailMessageId?:  (gmailMessageId: string, onNotFound?: () => void) => void
+  onOpenInvoiceByGmailMessageId?:  (gmailMessageId: string, onNotFound?: () => void, hint?: InvoiceHint) => void
   onOpenSupplier?:                 (supplierId: string)   => void
   onOpenSupplierByName?:           (supplierName: string) => void
   onOpenReturn?:                   (returnId: string)     => void
   onOpenStatement?:                (statementId: string)  => void
   onOpenDeliveryNote?:             (deliveryNoteId: string) => void
   onPageChange?:                   (page: string)         => void
+  onOpenSettingsTab?:              (tab: string)          => void
   /** Open the approval popup for this alert on arrival (from home, or from an
    *  approval alert clicked anywhere), and what to do once it closes. */
   initialApprovalAlertId?:         string | null
@@ -405,7 +407,7 @@ export function resolveAlertDestination(
   handlers: {
     onOpenInvoice?:                 (id: string)   => void
     onOpenInvoiceDuplicate?:        (id: string)   => void
-    onOpenInvoiceByGmailMessageId?: (msgId: string, onNotFound?: () => void) => void
+    onOpenInvoiceByGmailMessageId?: (msgId: string, onNotFound?: () => void, hint?: InvoiceHint) => void
     onOpenSupplier?:               (id: string)   => void
     onOpenSupplierByName?:          (name: string) => void
     onOpenReturn?:                  (id: string)   => void
@@ -415,6 +417,7 @@ export function resolveAlertDestination(
     onCreateSupplierFromAlert?:     (alert: Alert) => void
     /** The approval popup for this alert (Layout: alerts page, popup open). */
     onOpenApproval?:                (alertId: string) => void
+    onOpenSettingsTab?:             (tab: string) => void
   },
 ): void {
   const t = alert.type as string
@@ -424,15 +427,7 @@ export function resolveAlertDestination(
   const messageLink    = p.messageLink    as string | undefined
   const supplierId     = p.supplierId     as string | undefined
   const returnId       = p.returnId       as string | undefined
-  const statementId    = p.statementId    as string | undefined
   const storagePath    = p.storagePath    as string | undefined
-  // The delivery a note-alert is about. `deliveryNoteId` is the row that just
-  // arrived (the one there is a decision to make about); `existingDeliveryNoteId`
-  // is the row it repeats, and is the fallback for an alert raised before the id
-  // was captured.
-  const deliveryNoteId = (p.deliveryNoteId as string | undefined)
-                      ?? (p.existingDeliveryNoteId as string | undefined)
-
   // Duplicate invoice → open the side-by-side review popup, not the detail view
   if (t === 'duplicate_invoice' || t === 'invoice_duplicate') {
     if (invoiceId && handlers.onOpenInvoiceDuplicate) { handlers.onOpenInvoiceDuplicate(invoiceId); return }
@@ -468,12 +463,44 @@ export function resolveAlertDestination(
   // the link is copied rather than lost. The alerts screen stays put so the person
   // can see which alert they were on.
   const openSourceEmail = () => {
-    if (!messageLink) { handlers.onPageChange?.('alerts'); return }
+    if (!messageLink) {
+      // A photographed document has no email. Said out loud: this used to be a
+      // click that did nothing at all.
+      handlers.onPageChange?.('alerts')
+      window.alert('לא נמצאה רשומה שמורה להתראה הזו, ואין לה קישור למייל המקורי. ייתכן שהרשומה נמחקה.')
+      return
+    }
     void openEmail(messageLink, p.subject as string | undefined).then((how) => {
       // window.alert: `alert` is the name of the alert row in this file.
       if (how !== 'opened') window.alert(emailOpenNote(how))
     })
   }
+
+  const openNoteOr = (otherwise: () => void) => {
+    void findAlertNote(p).then(id => {
+      if (id && handlers.onOpenDeliveryNote) handlers.onOpenDeliveryNote(id)
+      else otherwise()
+    })
+  }
+  const openStatementOr = (otherwise: () => void) => {
+    void findAlertStatement(p).then(id => {
+      if (id && handlers.onOpenStatement) handlers.onOpenStatement(id)
+      else otherwise()
+    })
+  }
+
+  // Filed, but with no copy of the file: the email is the only copy, so it opens
+  // first. A photographed one has no email — the row is all there is.
+  if (t === 'document_file_missing' && !messageLink) {
+    if (invoiceId && handlers.onOpenInvoice) { handlers.onOpenInvoice(invoiceId); return }
+    openNoteOr(openSourceEmail)
+    return
+  }
+
+  // Parked after repeated failures. Usually nothing was saved and the email is the
+  // place to act — but the same alert is raised when the document WAS saved and
+  // only the Gmail label failed, and then the saved row is what she must see.
+  if (t === 'delivery_note_ingest_failed') { openNoteOr(openSourceEmail); return }
 
   // Open the INVOICE detail so the owner can compare the source document against the
   // parsed data. Prefer a payload invoiceId, then resolve by gmail_message_id (the
@@ -493,7 +520,7 @@ export function resolveAlertDestination(
     t === 'invoice_incomplete'
   ) {
     if (invoiceId       && handlers.onOpenInvoice)                { handlers.onOpenInvoice(invoiceId);                 return }
-    if (gmailMessageId  && handlers.onOpenInvoiceByGmailMessageId){ handlers.onOpenInvoiceByGmailMessageId(gmailMessageId, openSourceEmail); return }
+    if (gmailMessageId  && handlers.onOpenInvoiceByGmailMessageId){ handlers.onOpenInvoiceByGmailMessageId(gmailMessageId, openSourceEmail, invoiceHint(p)); return }
     openSourceEmail()
     return
   }
@@ -510,7 +537,7 @@ export function resolveAlertDestination(
   if (
     t === 'invoice_no_attachment'  || t === 'invoice_no_valid_attachment' ||
     t === 'statement_no_file'      || t === 'delivery_note_no_file'       ||
-    t === 'return_no_file'         || t === 'delivery_note_ingest_failed' ||
+    t === 'return_no_file'         ||
     t === 'statement_ingest_failed'|| t === 'return_ingest_failed' ||
     t === 'receipt_skipped'        || t === 'payment_ingest_failed' ||
     t === 'ingest_skipped'         ||
@@ -531,17 +558,27 @@ export function resolveAlertDestination(
   // the amounts and "פירוק" are all where they already are. Falling back to the
   // list rather than to the alerts page: the alert names a supplier and a note
   // number, so even without an id she is one glance from the row.
+  // An alert raised before the id was captured is looked up by its email and note
+  // number. The fallback is the NOTES list: it used to be 'deliveries', which is
+  // the ORDERS screen (owner, 29.12.2026).
   if (t === 'delivery_note_duplicate' || t === 'delivery_note_amount_unreadable' ||
       t === 'delivery_note_date_suspect') {
-    if (deliveryNoteId && handlers.onOpenDeliveryNote) { handlers.onOpenDeliveryNote(deliveryNoteId); return }
-    handlers.onPageChange?.('deliveries')
+    openNoteOr(() => handlers.onPageChange?.('delivery-notes'))
     return
   }
 
   // Supplier needs attention (missing details / pending review) → open that
   // supplier's page so the details can be completed/verified.
   if (t === 'supplier_incomplete' || t === 'supplier_details_review') {
-    if (supplierId && handlers.onOpenSupplier) { handlers.onOpenSupplier(supplierId); return }
+    if (supplierId && handlers.onOpenSupplier) {
+      const open = handlers.onOpenSupplier
+      void supplierExists(supplierId).then(ok => {
+        if (ok) { open(supplierId); return }
+        handlers.onPageChange?.('suppliers')
+        window.alert('כרטיס הספק של ההתראה הזו כבר לא קיים — ייתכן שמוזג לספק אחר או נמחק.')
+      })
+      return
+    }
     // No supplier id: ingest failed to create the card (the alert is raised with
     // the name it read). Open the new-supplier form prefilled with that name —
     // the form's own duplicate check catches a supplier that does exist under it.
@@ -586,22 +623,46 @@ export function resolveAlertDestination(
     t === 'statement_save_failed' ||
     t === 'statement_extract_failed'
   ) {
-    if (statementId && handlers.onOpenStatement) { handlers.onOpenStatement(statementId); return }
-    if (storagePath) { openStoredFile(storagePath); return }
-    handlers.onPageChange?.('reconciliation')
+    openStatementOr(() => {
+      if (storagePath) { openStoredFile(storagePath); return }
+      handlers.onPageChange?.('reconciliation')
+    })
     return
   }
 
-  if (t === 'delivery_note')      { handlers.onPageChange?.('deliveries');     return }
-  // The weekly backup lives in Settings (its "גיבוי" tab); there is no row to open.
-  if (t === 'backup_failed' || t === 'backup_table_unlisted') { handlers.onPageChange?.('settings'); return }
-  // Unknown type — leave the user on the alerts page (no-op).
+  if (t === 'delivery_note')                 { handlers.onPageChange?.('delivery-notes'); return }
+  if (t === 'customer_order_joins_shipment') { handlers.onPageChange?.('deliveries');     return }
+
+  // ── The system about itself ── no document and no row: a click did nothing.
+  // The backup has its own tab in Settings, with its history and "run now"; the
+  // rest are explained by the log.
+  const job = p.job as string | undefined
+  if (t === 'backup_failed' || t === 'backup_table_unlisted' ||
+      ((t === 'job_failing' || t === 'job_stale') && job === 'backup-run')) {
+    if (handlers.onOpenSettingsTab) handlers.onOpenSettingsTab('backup')
+    else handlers.onPageChange?.('settings')
+    return
+  }
+  if ((t === 'job_failing' || t === 'job_stale') && job === 'matching-run' && handlers.onOpenSettingsTab) {
+    handlers.onOpenSettingsTab('matching')
+    return
+  }
+  if (t === 'job_failing' || t === 'job_stale' || t === 'google_auth_failed' || t === 'db_size_warning') {
+    handlers.onPageChange?.('system-logs')
+    return
+  }
+
+  // A type nobody routed yet: whatever it names is better than a dead click.
+  if (invoiceId && handlers.onOpenInvoice)  { handlers.onOpenInvoice(invoiceId); return }
+  if (returnId && handlers.onOpenReturn)    { handlers.onOpenReturn(returnId);   return }
+  if (messageLink)                          { openSourceEmail(); return }
+  if (supplierId && handlers.onOpenSupplier) handlers.onOpenSupplier(supplierId)
 }
 
 export default function Alerts({
   alerts, onMarkRead, onMarkResolved, onDelete, onCreateSupplierFromAlert,
   onOpenInvoice, onOpenInvoiceDuplicate, onOpenInvoiceByGmailMessageId,
-  onOpenSupplier, onOpenSupplierByName, onOpenReturn, onOpenStatement, onOpenDeliveryNote, onPageChange,
+  onOpenSupplier, onOpenSupplierByName, onOpenReturn, onOpenStatement, onOpenDeliveryNote, onPageChange, onOpenSettingsTab,
   savedScrollY, onScrollSave, initialApprovalAlertId = null, onApprovalDone,
 }: AlertsProps) {
   const [typeFilter,   setTypeFilter]   = useState<TypeFilter>('all')
@@ -743,6 +804,7 @@ export default function Alerts({
                   onOpenDeliveryNote,
                   onOpenStatement,
                   onPageChange,
+                  onOpenSettingsTab,
                   onCreateSupplierFromAlert,
                 })
               }}

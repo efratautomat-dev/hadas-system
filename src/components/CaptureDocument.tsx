@@ -351,6 +351,11 @@ export default function CaptureDocument({
                   : 'נשמר, אך נדרשת בדיקה ידנית — בדקי בהתראות.')
                 : 'הופעל אותו תהליך חילוץ והעלאה כמו במסמכים שמגיעים במייל.'}
             </p>
+            {result.filedAs === 'delivery_note' && (
+              <p style={{ color: 'var(--ds-st-wait)', fontSize: '13px', marginTop: '6px', fontWeight: 700 }}>
+                שימי לב: בחרת "חשבונית", אבל זו תעודת משלוח{result.outcome === 'created' ? ' — ולכן היא נשמרה בתעודות המשלוח' : ''}.
+              </p>
+            )}
             {/* Two things she is TOLD rather than left to discover. Neither stops
                 the attach — she picked the row, and that decision stands. */}
             {result.outcome === 'attached' && result.supplierMismatch && (

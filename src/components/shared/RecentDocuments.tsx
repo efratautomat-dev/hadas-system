@@ -1,3 +1,4 @@
+import { isCapturedInvoice } from '../../lib/supplierTimeline'
 import { useMemo } from 'react'
 import { useInvoices } from '../../hooks/useInvoices'
 import { useDeliveryNotes } from '../../hooks/useDeliveryNotes'
@@ -53,7 +54,7 @@ function useRecentDocuments(supplierId?: string | null): RecentDoc[] {
         id: i.id, supplierId: i.supplierId, supplier: i.supplier,
         number: i.invoiceNumber,
         enteredAt: i.createdAt || i.emailReceivedAt || '',
-        source: i.senderEmail ? 'מהמייל' : '',
+        source: isCapturedInvoice(i) ? 'צולמה' : i.senderEmail ? 'מהמייל' : '',
         amount: i.amount,
       })
     }

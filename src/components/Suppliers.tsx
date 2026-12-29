@@ -198,7 +198,7 @@ function SupplierFormCard({
   const { data: cats } = useCategories()
   const managed = cats.map(c => c.name)
   const base = managed.length ? managed : CATEGORIES
-  const catOptions = form.category && !base.includes(form.category) ? [form.category, ...base] : base
+  const catOptions = base.includes(form.category) ? base : [form.category, ...base]
 
   const upd = <K extends keyof EditFormState>(key: K) => (v: EditFormState[K]) =>
     onChange({ ...form, [key]: v })
@@ -365,14 +365,18 @@ function splitAltNames(v: string): string[] {
   return v.split('\n').map(x => x.trim()).filter(Boolean)
 }
 
+// Every text column can be NULL in the DB whatever `Supplier` claims, and the form
+// calls .trim() on them while rendering — one null here is a crashed screen.
 function supplierToForm(sup: Supplier): EditFormState {
   return {
-    name: sup.name,
+    name: sup.name ?? '',
     hp: sup.hp ?? '',
-    category: CATEGORIES.includes(sup.category) ? sup.category : CATEGORIES[0],
-    contact: sup.contact,
+    // As stored. Falling back to CATEGORIES[0] made any save silently overwrite a
+    // category added in Settings with the first one on the built-in list.
+    category: sup.category ?? '',
+    contact: sup.contact ?? '',
     email: sup.email ?? '',
-    phone: sup.phone,
+    phone: sup.phone ?? '',
     openingBalance: sup.openingBalance !== undefined ? String(sup.openingBalance) : '',
     openingBalanceDate: sup.openingBalanceDate ?? '',
     paymentArrangement: sup.paymentArrangement ?? false,

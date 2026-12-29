@@ -151,9 +151,10 @@ async function listMessageIds(token: string, query: string): Promise<string[]> {
   // `-in:drafts` on EVERY list: a draft is not mail that arrived. messages.list
   // returns drafts like any other message, and an empty draft of the payment
   // template was exactly the email that looped 70,000 times (29.11.2026).
+  // `-in:scheduled`: "send later" mail has not been sent yet either.
   const url =
     `https://gmail.googleapis.com/gmail/v1/users/me/messages` +
-    `?q=${encodeURIComponent(`${query} -in:drafts`)}&maxResults=25`;
+    `?q=${encodeURIComponent(`${query} -in:drafts -in:scheduled`)}&maxResults=25`;
   console.log("[listMessages] query:", query);
   const resp = await fetch(url, {
     headers: { Authorization: `Bearer ${token}` },

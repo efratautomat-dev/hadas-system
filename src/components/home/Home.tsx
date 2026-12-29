@@ -94,6 +94,7 @@ export interface HomeProps {
   onOpenPayment:                  (id: string) => void
   /** The approval popup of one alert (alerts screen, popup open). */
   onOpenApproval?:                (alertId: string) => void
+  onOpenSettingsTab?:             (tab: string) => void
   onCreateSupplierFromAlert?:     (alert: Alert) => void
   /** A note's or a task's way back to its record. */
   onNavigate:                     (intent: NoteOpenIntent) => void

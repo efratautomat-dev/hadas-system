@@ -1387,6 +1387,9 @@ function InvoicesScreen({
       : [],
     [invoices, matching])
   const [payFilter, setPayFilter] = useState<'unpaid' | 'unmatched' | 'pre' | null>(initialPayFilter)
+  // Closed by default (owner, 29.12.2026): the list of payments pushed the invoices
+  // themselves off the screen. Arriving by, or pressing, its tile opens it.
+  const [decisionsOpen, setDecisionsOpen] = useState(initialPayFilter === 'unmatched')
   const [pickFor, setPickFor] = useState<PaymentDecision | null>(null)
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [linkBusy, setLinkBusy] = useState(false)
@@ -1655,7 +1658,10 @@ function InvoicesScreen({
               <button
                 key={t.key}
                 type="button"
-                onClick={() => setPayFilter(payFilter === t.key ? null : t.key)}
+                onClick={() => {
+                  if (t.key === 'unmatched') setDecisionsOpen(payFilter !== t.key)
+                  setPayFilter(payFilter === t.key ? null : t.key)
+                }}
                 className="bg-white rounded-2xl border p-4 text-right"
                 style={{ borderColor: payFilter === t.key ? t.tone : 'var(--ds-border)', boxShadow: payFilter === t.key ? `inset 0 0 0 1px ${t.tone}` : undefined, minHeight: 44, cursor: 'pointer' }}
               >
@@ -1673,15 +1679,22 @@ function InvoicesScreen({
           )}
 
           {decisions.length > 0 && (
-            <div className="bg-white rounded-2xl border" style={{ borderColor: 'var(--ds-tint-wait-line)', padding: '14px 16px' }}>
-              <div className="flex items-center gap-2" style={{ marginBottom: '8px' }}>
+            <div className="bg-white rounded-2xl border" style={{ borderColor: 'var(--ds-tint-wait-line)', padding: '6px 16px' }}>
+              <button
+                type="button"
+                aria-expanded={decisionsOpen}
+                onClick={() => setDecisionsOpen(!decisionsOpen)}
+                className="flex items-center gap-2 w-full text-right flex-wrap"
+                style={{ minHeight: 44, padding: 0, background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'inherit' }}
+              >
+                <span aria-hidden style={{ fontSize: '13px', color: 'var(--ds-st-wait)', display: 'inline-block', transform: decisionsOpen ? 'rotate(-90deg)' : undefined, transition: 'transform .15s' }}>◀</span>
                 <AlertTriangle className="w-5 h-5" style={{ color: 'var(--ds-st-wait-dot)' }} />
-                <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 800, color: 'var(--ds-st-wait)' }}>תשלומים לסימון</h3>
+                <span style={{ fontSize: '15px', fontWeight: 800, color: 'var(--ds-st-wait)' }}>תשלומים לסימון</span>
                 <span style={{ fontSize: '12px', color: 'var(--ds-text-2)' }}>
                   {decisions.length} תשלומים מאז {isoDay(startDate)} שעוד לא סומנו על חשבונית. המערכת לא משייכת לבד — רק מציעה
                 </span>
-              </div>
-              <div className="flex flex-col" style={{ gap: '8px' }}>
+              </button>
+              {decisionsOpen && <div className="flex flex-col" style={{ gap: '8px', marginTop: '8px' }}>
                 {decisions.map(d => {
                   const p = d.payment
                   const pid = String(p.id)
@@ -1714,7 +1727,7 @@ function InvoicesScreen({
                     </div>
                   )
                 })}
-              </div>
+              </div>}
               {linkErr && !pickFor && <p style={{ margin: '8px 0 0', fontSize: '12.5px', color: 'var(--ds-st-error)' }}>{linkErr}</p>}
             </div>
           )}
