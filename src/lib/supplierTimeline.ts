@@ -227,9 +227,17 @@ export function deliveryLinksAsDn(links: { deliveryNoteId: string; invoiceId: st
   return links.map(l => ({ delivery_note_id: l.deliveryNoteId, invoice_id: l.invoiceId }))
 }
 
+/** Photographed / uploaded in the app rather than pulled from the mailbox. Ingest
+ *  gives such a row a synthetic message id ("capture-…") and puts the PERSON's
+ *  name in sender_name AND email_sender — so neither column says "email". */
+export function isCapturedInvoice(i: Invoice): boolean {
+  return (i.gmailMessageId ?? '').startsWith('capture-')
+}
+
 /** Who/what brought an invoice in. */
 function invoiceSource(i: Invoice): string {
   const r = raw(i)
+  if (isCapturedInvoice(i)) return i.senderName ? `צולמה ע״י ${i.senderName}` : 'צולמה'
   const by = str(r.created_by || r.captured_by).trim()
   const src = str(r.intake_source)
   if (src === 'photo') return by ? `צולמה ע״י ${by}` : 'צולמה'

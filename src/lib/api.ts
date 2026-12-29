@@ -78,6 +78,9 @@ export interface CaptureResult {
    */
   outcome:   'created' | 'alerted' | 'skipped' | 'exists' | 'attached' | 'error'
   docType:   CaptureDocType
+  /** Set when the paper was not what she picked: chosen as an invoice, filed as a
+   *  delivery note because that is what its heading says. */
+  filedAs?:  'delivery_note'
   captureId: string
   deliveryNoteId?: string
   noteNumber?:     string

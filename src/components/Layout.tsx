@@ -10,6 +10,7 @@ import type { NoteTag } from '../hooks/useSupplierNotes'
 import type { NoteOpenIntent } from '../lib/noteSources'
 import { Bell, Menu, ArrowRight } from 'lucide-react'
 import { alertsCountOnly } from '../lib/native'
+import { findAlertInvoice, type InvoiceHint } from '../lib/alertInvoice'
 import { AlertsCountOnly } from './ui/AlertsCountOnly'
 import Sidebar from './Sidebar'
 import UpdateBanner from './UpdateBanner'
@@ -37,7 +38,6 @@ import { AppLogoProvider } from '../hooks/useAppLogo'
 import { brand } from '../brand.config'
 import { tierAllows } from '../lib/tiers'
 import { api } from '../lib/api'
-import { supabase } from '../lib/supabase'
 
 function useIsMobile() {
   const [v, setV] = useState(() => typeof window !== 'undefined' && window.innerWidth < 640)
@@ -274,21 +274,15 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
     handlePageChange('suppliers')
   }
 
-  // invoice_low_confidence / invoice_old_date alerts are written BEFORE the
-  // invoice row is inserted, so their payload only carries gmailMessageId.
+  // Alerts raised before 29.12.2026 (invoice_low_confidence, invoice_old_date) were
+  // written BEFORE the invoice row, so their payload only carries gmailMessageId.
   // Resolve to the saved invoice on demand and navigate to its detail page;
   // if not found, fall back to the invoices list.
   // `onNotFound` is the caller's own answer for "no invoice was saved" — from the
   // alerts screen that is the source email. The full invoices list is only the
   // last resort: it has nothing to do with the alert she clicked.
-  const handleOpenInvoiceByGmailMessageId = async (msgId: string, onNotFound?: () => void) => {
-    const { data, error } = await supabase
-      .from('invoices_v')
-      .select('id')
-      .eq('gmail_message_id', msgId)
-      .limit(1)
-    if (error) console.error('[alert→invoice] supabase error:', error)
-    const id = data?.[0]?.id as string | undefined
+  const handleOpenInvoiceByGmailMessageId = async (msgId: string, onNotFound?: () => void, hint?: InvoiceHint) => {
+    const id = await findAlertInvoice(msgId, hint)
     if (id) {
       pushNav({ page: 'invoices', invoiceSelectedId: id })
     } else if (onNotFound) {
@@ -361,6 +355,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
       alerts={countOnly ? [] : alerts}
       alertsCount={countOnly ? newAlertsCount : undefined}
       onPageChange={handlePageChange}
+      onOpenSettingsTab={(tab) => pushNav({ page: 'settings', settingsTab: tab })}
       onOpenList={(page, listFilter) => pushNav({ page, listFilter })}
       onMarkRead={handleMarkRead}
       onOpenInvoice={(id)                => pushNav({ page: 'invoices',  invoiceSelectedId:  id   })}
@@ -411,6 +406,7 @@ export default function Layout({ userEmail, onLogout }: LayoutProps) {
         // land on exactly the same page rather than on two versions of it.
         onOpenDeliveryNote={(id)           => pushNav({ page: 'delivery-notes', deliverySelectedId: id })}
         onPageChange={handlePageChange}
+        onOpenSettingsTab={(tab) => pushNav({ page: 'settings', settingsTab: tab })}
         savedScrollY={alertsScrollY.current}
         onScrollSave={(y) => { alertsScrollY.current = y }}
       />

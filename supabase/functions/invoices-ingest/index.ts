@@ -324,7 +324,10 @@ async function gmailListMessages(
   // a draft is not mail that arrived, and messages.list returns drafts like any
   // other message. An empty draft in the payments mailbox looped ~70,000 times in
   // payments-ingest before this (29.11.2026).
-  const params = new URLSearchParams({ q: `${query} -in:drafts`, maxResults: String(maxResults) });
+  // `-in:scheduled` for the same reason: "send later" mail has not been sent yet,
+  // may still be edited or cancelled, and the API lists it like any other message.
+  // Once it really goes out it leaves that folder and is read normally.
+  const params = new URLSearchParams({ q: `${query} -in:drafts -in:scheduled`, maxResults: String(maxResults) });
   for (const id of labelIds) params.append("labelIds", id);
   const url = `https://gmail.googleapis.com/gmail/v1/users/me/messages?${params.toString()}`;
   const resp = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
@@ -1372,6 +1375,26 @@ interface ExtractedInvoice {
   line_items:         string[];
   confidence:         "high" | "medium" | "low";
   missing_fields:     string[];
+  /** The heading printed on the document, verbatim. "" when none was read. */
+  document_title:     string;
+}
+
+/**
+ * Is this "invoice" really a תעודת משלוח? Decided from the PRINTED HEADING, on
+ * every road into handleInvoiceFile — because each of them can be wrong about the
+ * type: the subject says "חשבונית", the content router defaults to it on an API
+ * error, and at the camera a person simply picks the wrong button (ST FASHION
+ * 99900800006, 3.11.2026 — a delivery note that sat in the supplier's balance).
+ *
+ * "חשבונית" anywhere in the heading wins: "חשבונית מס / תעודת משלוח" is a tax
+ * invoice. An unread heading changes nothing. A NEGATIVE amount is left alone:
+ * the delivery path has no notion of goods going back.
+ */
+function isPureDeliveryNote(x: ExtractedInvoice): boolean {
+  const title = x.document_title.replace(/\s+/g, " ");
+  return /תעוד(?:ת|ות) ה?משלוח/.test(title)
+      && !title.includes("חשבונית")
+      && x.total_amount >= 0;
 }
 
 async function extractInvoice(
@@ -1386,7 +1409,7 @@ async function extractInvoice(
   const prompt = `אתה מנתח חשבוניות מומחה לחשבוניות ישראליות. חלץ את הפרטים הבאים מהחשבונית וחזור ב-JSON בלבד, ללא הסברים, ללא backticks.
 
 מבנה החזרה:
-{"vendor_name":"","hp":"","invoice_number":"","invoice_date":"","total_amount":0,"amount_before_vat":0,"vat_amount":0,"currency":"ILS","category":"","line_items":[],"confidence":"high","missing_fields":[]}
+{"vendor_name":"","hp":"","invoice_number":"","invoice_date":"","total_amount":0,"amount_before_vat":0,"vat_amount":0,"currency":"ILS","category":"","line_items":[],"confidence":"high","missing_fields":[],"document_title":""}
 
 כללי תאריכים (חשוב מאוד):
 - פורמט הפלט הסופי: YYYY-MM-DD.
@@ -1410,6 +1433,8 @@ async function extractInvoice(
 זיהוי "לא חשבונית" (קריטי):
 - חשבונית אמיתית מכילה את הכותרת "חשבונית מס" או "חשבונית מקור", או מספר חשבונית בתחילית "חשבונית".
 - מסמך הזמנה ("הזמנה" / "ההזמנה תקפה עד" / "מסמך מחושב") הוא לא חשבונית, גם אם מופיעים בו מחירים וסכומים.
+- document_title: הכותרת המודפסת של המסמך, מילה במילה, כולל כל סוגי המסמך שמופיעים בה (למשל "חשבונית מס", "תעודת משלוח", "חשבונית מס / תעודת משלוח"). רק הכותרת של המסמך הזה — לא אזכור של מסמך אחר בגוף הטקסט (למשל "לפי תעודת משלוח 123"). אם אין כותרת קריאה — "".
+- תעודת משלוח שאין בכותרת שלה המילה "חשבונית" היא לא חשבונית, גם אם מופיעים בה מחירים, מע״מ וסכום כולל.
 - אם המסמך לא חשבונית בפועל — החזר confidence=low, הוסף "not_invoice" ל-missing_fields, ואל תמציא נתונים. השאר vendor_name ו-line_items ככל הניתן, אבל אל תפענח invoice_number או invoice_date.
 
 קטגוריות זמינות (חופשי לבחור מתוכן, או להציע חדשה אם אף אחת לא מתאימה):
@@ -1438,7 +1463,8 @@ ${hintLine}`;
         content: [
           buildDocumentBlock(doc.mimeType, doc.bytes),
           { type: "text", text: "ענה ב-JSON בלבד ללא markdown וללא הסבר:\n" +
-            '{"vendor_name":"","hp":"","invoice_number":"","invoice_date":"","total_amount":0,"amount_before_vat":0,"vat_amount":0,"currency":"ILS","category":"","line_items":[],"confidence":"high","missing_fields":[]}' },
+            '{"vendor_name":"","hp":"","invoice_number":"","invoice_date":"","total_amount":0,"amount_before_vat":0,"vat_amount":0,"currency":"ILS","category":"","line_items":[],"confidence":"high","missing_fields":[],"document_title":""}\n' +
+            'document_title = הכותרת המודפסת של המסמך, מילה במילה.' },
         ],
       }],
       EXTRACTION_MAX_TOKENS,
@@ -1486,6 +1512,7 @@ ${hintLine}`;
     confidence:        (p.confidence === "high" || p.confidence === "medium" || p.confidence === "low")
                          ? p.confidence : "low",
     missing_fields:    Array.isArray(p.missing_fields) ? p.missing_fields.map(String) : [],
+    document_title:    String(p.document_title ?? "").trim(),
   };
 }
 
@@ -2111,7 +2138,9 @@ interface InvoiceFileCtx {
   captureMode?:         boolean;
 }
 
-type InvoiceFileOutcome = "created" | "skipped" | "alerted" | "error";
+// "delivery_note": the paper is a תעודת משלוח, not an invoice. NOTHING was written —
+// the caller files it through handleNonInvoice instead (see isPureDeliveryNote).
+type InvoiceFileOutcome = "created" | "skipped" | "alerted" | "error" | "delivery_note";
 
 /**
  * The camera's own answer: this invoice is already on file.
@@ -2148,6 +2177,14 @@ async function handleInvoiceFile(
 
   const extracted = await extractInvoice(file, categoryNames, null);
   await log("info", "extracted", { extracted, filename: file.filename }, msgId);
+
+  // Before anything is written — no supplier card, no file, no alert — and before
+  // the not_invoice hatch, which would park the delivery in the alerts instead.
+  if (!ctx.isCreditNote && isPureDeliveryNote(extracted)) {
+    await log("info", "routed as an invoice, but the heading says delivery note — filing it as one",
+      { title: extracted.document_title, filename: file.filename, number: extracted.invoice_number }, msgId);
+    return "delivery_note";
+  }
 
   // Credit note: same pipeline, but the amounts are negative so the row nets
   // against the supplier balance and shows as a minus line in the invoice list.
@@ -2195,25 +2232,7 @@ async function handleInvoiceFile(
 
   if (extracted.confidence === "low") {
     await log("warn", "low confidence extraction — flagging for manual review", { extracted }, msgId);
-    const raised = await insertAlertOnce(supabase, log, msgId, {
-      type:    "invoice_low_confidence",
-      title:   "חשבונית בוודאות נמוכה",
-      message: `החשבונית מ-${extracted.vendor_name || "ספק לא ידוע"} נשמרה בסטטוס 'נדרש בירור' — נא לבדוק.`,
-      payload: { gmailMessageId: msgId, subject, from, messageLink, extracted },
-    });
-    // The email follows the alert's dedup: a retry of the same email re-extracts
-    // this file, and must not send the owner the same message a second time.
-    if (raised && managerEmail) {
-      // The in-app alert is the record; the email is a courtesy copy. A failure
-      // is logged and never fails the invoice.
-      try {
-        await gmailSendAlertEmail(token, managerEmail,
-          "חשבונית — נדרשת בדיקה ידנית",
-          `נושא: ${subject}\nספק (מזוהה): ${extracted.vendor_name}\nשדות חסרים: ${extracted.missing_fields.join(", ")}\nקישור למייל: ${messageLink}`);
-      } catch (e) {
-        await log("warn", `alert email copy not sent: ${e instanceof Error ? e.message : String(e)}`, undefined, msgId);
-      }
-    }
+    // The alert itself is raised AFTER the insert, once the row has an id.
   }
 
   // Find or create supplier — precedence: ח.פ (hp) exact match → name fuzzy → create new.
@@ -2606,6 +2625,35 @@ async function handleInvoiceFile(
     }
   }
   const insertedId: string | null = dupInsertedId ?? insertedRows?.[0]?.id ?? null;
+
+  // Low confidence. Raised here and not where it is detected, so it can NAME the
+  // invoice: before the insert it carried only the email's id, and a click opened
+  // whichever invoice of that email came first — or nothing, when the photo turned
+  // out to be already on file and no row was ever written (owner, 29.12.2026).
+  if (extracted.confidence === "low") {
+    const raised = await insertAlertOnce(supabase, log, msgId, {
+      type:    "invoice_low_confidence",
+      title:   "חשבונית בוודאות נמוכה",
+      message: `החשבונית מ-${supplierDisplayName || "ספק לא ידוע"} נשמרה בסטטוס 'נדרש בירור' — נא לבדוק.`,
+      payload: {
+        gmailMessageId: msgId, invoiceId: insertedId, supplierId,
+        invoiceNumber: extracted.invoice_number ?? "",
+        storageUrl: storagePath || null, driveFileLink,
+        subject, from, messageLink, extracted,
+      },
+    }, ["invoiceId"]);
+    if (raised && managerEmail) {
+      // The in-app alert is the record; the email is a courtesy copy. A failure
+      // is logged and never fails the invoice.
+      try {
+        await gmailSendAlertEmail(token, managerEmail,
+          "חשבונית — נדרשת בדיקה ידנית",
+          `נושא: ${subject}\nספק (מזוהה): ${extracted.vendor_name}\nשדות חסרים: ${extracted.missing_fields.join(", ")}\nקישור למייל: ${messageLink}`);
+      } catch (e) {
+        await log("warn", `alert email copy not sent: ${e instanceof Error ? e.message : String(e)}`, undefined, msgId);
+      }
+    }
+  }
 
   // ── the approval alert ──────────────────────────────────────────────────────
   // Everything needed to decide travels IN THE PAYLOAD — supplier, number, date,
@@ -3759,7 +3807,14 @@ async function ingestInvoices(
         // The "already on file" object is reachable only with `captureMode`, which
         // this path never sets — narrowed explicitly rather than left to fall into
         // the error tally by accident.
-        const o = typeof outcome === "string" ? outcome : "error";
+        let o = typeof outcome === "string" ? outcome : "error";
+        if (o === "delivery_note") {
+          const ok = await handleNonInvoice(supabase, log, msgId, suppliers, {
+            docType: "delivery_note", subject, from, token, emailTs, messageLink,
+            doc: { mimeType: f.mimeType, filename: f.filename, bytes: f.bytes },
+          });
+          o = ok ? "created" : "error";
+        }
         if      (o === "created") created++;
         else if (o === "alerted") alerted++;
         else if (o === "skipped") skipped++;
@@ -4992,6 +5047,8 @@ async function handleNonInvoice(
           noteNumber: extracted.note_number,
           fields:     money.dropped,
           filename:   ctx.doc.filename,
+          subject:    ctx.subject,
+          messageLink: ctx.messageLink,
         },
       }, ["noteNumber"]);
     }
@@ -5174,7 +5231,7 @@ async function handleNonInvoice(
         type:    "statement_save_failed",
         title:   "שמירת כרטסת נכשלה",
         message: `לא ניתן היה לשמור כרטסת מהמייל "${ctx.subject}". יש לבדוק ידנית.`,
-        payload: { gmailMessageId: msgId, subject: ctx.subject, filename: ctx.doc.filename, error: error?.message, storagePath: storagePath || null },
+        payload: { gmailMessageId: msgId, subject: ctx.subject, messageLink: ctx.messageLink, filename: ctx.doc.filename, error: error?.message, storagePath: storagePath || null },
       });
       return false; // DB write failed — leave email for retry
     }
@@ -5183,9 +5240,8 @@ async function handleNonInvoice(
 
     // The row saved, but WITHOUT the one number the whole reconciliation turns on.
     // Raised only after a successful insert (a failed insert has its own alert and
-    // requeues the email). The payload points at the SOURCE EMAIL, not at a row:
-    // opening a statement whose fields are all empty tells the owner nothing — the
-    // document itself is what has to be looked at.
+    // requeues the email). A click opens the STATEMENT: its page shows the document
+    // next to the field where the balance is typed.
     if (extractError) {
       await insertAlertOnce(supabase, slog, msgId, {
         type:    "statement_extract_failed",
@@ -5195,8 +5251,9 @@ async function handleNonInvoice(
         payload: {
           gmailMessageId: msgId,
           subject:        ctx.subject,
+          statementId,                          // routing key — opens the statement itself
           senderEmail:    ctx.from || null,
-          messageLink:    ctx.messageLink,      // routing key — opens the source email
+          messageLink:    ctx.messageLink,
           filename:       ctx.doc.filename,
           storagePath:    storagePath || null,
           month:          statementMonth,
@@ -5549,6 +5606,9 @@ async function handleCapture(supabase: SupabaseClient, body: CaptureRequest, emp
 
   const result: IngestResult = { processed: 0, alerts: 0, skipped: 0, errors: [], ts: nowIso };
   const doc = { mimeType, filename, bytes };
+  // Set when she picked "חשבונית" and the paper is a תעודת משלוח: it is filed as
+  // what it is, and every reply below says so.
+  let filedAs: "delivery_note" | undefined;
 
   try {
     // A photographed credit note (חזרה/זיכוי) is filed EXACTLY like an emailed
@@ -5580,6 +5640,8 @@ async function handleCapture(supabase: SupabaseClient, body: CaptureRequest, emp
           amount: employee ? undefined : outcome.existing.amount,
         });
       }
+      if (outcome === "delivery_note") filedAs = "delivery_note";
+      else {
       await log("info", "capture invoice complete", { outcome, isCreditNote }, captureId);
       return json({
         ok:       outcome !== "error",
@@ -5590,13 +5652,16 @@ async function handleCapture(supabase: SupabaseClient, body: CaptureRequest, emp
         errors:   result.errors,
         ...(outcome === "error" ? { error: "הקליטה נכשלה.", details: result.errors.join(" · ") } : {}),
       });
+      }
     }
 
     // delivery_note / statement — same handler the email path uses.
     const attachToNoteId = typeof body.deliveryNoteId === "string" && body.deliveryNoteId
       ? body.deliveryNoteId : undefined;
     const ok = await handleNonInvoice(supabase, log, captureId, suppliers, {
-      docType, subject, from, emailTs: nowIso, messageLink: "", doc,
+      // Past the branch above, an invoice/return_doc is here only as `filedAs`.
+      docType: filedAs ?? (docType as "delivery_note" | "statement"),
+      subject, from, emailTs: nowIso, messageLink: "", doc,
       captureMode: true, attachToNoteId,
     });
     // Already on file: nothing was written, and the reply names the row she
@@ -5604,7 +5669,7 @@ async function handleCapture(supabase: SupabaseClient, body: CaptureRequest, emp
     // standing this is a success, not a failure to file.
     if (typeof ok === "object" && ok.existing) {
       return json({
-        ok: true, outcome: "exists", docType, captureId, ...ok.existing,
+        ok: true, outcome: "exists", docType, filedAs, captureId, ...ok.existing,
       });
     }
     // Filed INTO the row she was standing on. Same success, different sentence —
@@ -5613,12 +5678,12 @@ async function handleCapture(supabase: SupabaseClient, body: CaptureRequest, emp
     // different supplier than the row it just joined.
     if (typeof ok === "object" && ok.attached) {
       return json({
-        ok: true, outcome: "attached", docType, captureId, ...ok.attached,
+        ok: true, outcome: "attached", docType, filedAs, captureId, ...ok.attached,
       });
     }
-    await log("info", "capture non-invoice complete", { docType, ok }, captureId);
+    await log("info", "capture non-invoice complete", { docType, filedAs, ok }, captureId);
     return json({
-      ok: ok === true, outcome: ok === true ? "created" : "error", docType, captureId,
+      ok: ok === true, outcome: ok === true ? "created" : "error", docType, filedAs, captureId,
       code: captureCode(captureId),
       ...(ok === true ? {} : { error: "הקליטה נכשלה." }),
     });
