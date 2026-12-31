@@ -658,7 +658,14 @@ interface UsableFile {
   format:       "pdf" | "image";
   size:         number;
 }
-interface DroppedFile { filename: string; mimeType: string; size: number; reason: string }
+interface DroppedFile { filename: string; mimeType: string; size: number; reason: string; tooHeavy?: boolean }
+
+// A file is held in memory several times over while it is decoded and sent on, and
+// the function dies — no error, no log — when it runs out. One marketing mail did
+// that on every run and blocked every email behind it (31.12.2026). Gmail states
+// the size up front, so a file that heavy is never downloaded. A scan is 1–5MB.
+const MAX_EMAIL_FILE_BYTES  = 12 * 1024 * 1024;
+const MAX_EMAIL_TOTAL_BYTES = 16 * 1024 * 1024;
 
 // Stage 1: PDFs pass unconditionally (a PDF ad is filtered later by the
 // invoice-path quickInvoiceCheck). Images pass only when they're NOT a
@@ -673,9 +680,17 @@ async function sortAttachmentsByFormat(
 ): Promise<{ files: UsableFile[]; dropped: DroppedFile[] }> {
   const files:   UsableFile[]  = [];
   const dropped: DroppedFile[] = [];
+  let total = 0;
+  const tooHeavy = (a: CandidateAttachment): boolean => {
+    if (a.size <= MAX_EMAIL_FILE_BYTES && total + a.size <= MAX_EMAIL_TOTAL_BYTES) { total += a.size; return false; }
+    dropped.push({ filename: a.filename, mimeType: a.mimeType, size: a.size, tooHeavy: true,
+      reason: `too heavy to read (${(a.size / 1024 / 1024).toFixed(1)} MB)` });
+    return true;
+  };
   for (const a of attachments) {
     const mt = a.mimeType.toLowerCase();
     if (mt === "application/pdf") {
+      if (tooHeavy(a)) continue;
       const bytes = await gmailGetAttachment(token, msgId, a.attachmentId);
       files.push({ attachmentId: a.attachmentId, filename: a.filename, mimeType: a.mimeType, bytes, format: "pdf", size: a.size });
       continue;
@@ -687,7 +702,7 @@ async function sortAttachmentsByFormat(
       dropped.push({ filename: a.filename, mimeType: a.mimeType, size: a.size, reason: ".gif is not a document format" });
     } else if (a.size < LOGO_SIZE_THRESHOLD) {
       dropped.push({ filename: a.filename, mimeType: a.mimeType, size: a.size, reason: `image too small (${a.size} B < ${LOGO_SIZE_THRESHOLD} B) — likely a logo` });
-    } else {
+    } else if (!tooHeavy(a)) {
       const bytes = await gmailGetAttachment(token, msgId, a.attachmentId);
       files.push({ attachmentId: a.attachmentId, filename: a.filename, mimeType: a.mimeType, bytes, format: "image", size: a.size });
     }
@@ -3478,6 +3493,8 @@ async function restoreLostCapture(
   result: IngestResult,
 ): Promise<void> {
   let storagePath = "";
+  // Three runs already died on it without reaching the catch below.
+  if (attempt > 3) { await restoreGiveUp(supabase, log, msgId, "the run stopped while reading it"); return; }
   try {
     // Written BEFORE the work, so a run that is killed half-way still counts.
     await log("info", RESTORE_TRY, { attempt }, msgId);
@@ -3521,6 +3538,35 @@ async function restoreLostCapture(
     if (attempt >= 3) await restoreGiveUp(supabase, log, msgId, why, storagePath);
     else await log("warn", `restore: photo not filed, next run tries again: ${why}`, { attempt }, msgId);
   }
+}
+
+// ─── An email that kills the run (31.12.2026) ──────────────────────────────
+//
+// Out of memory or out of time, the platform stops the function on the spot: no
+// catch runs, no failure is counted, and the next run starts with the same email
+// and dies again — while everything behind it waits. So each email is logged on
+// the way in and on the way out (the `finally`), and one that went in twice and
+// never came out is parked like any other failure, with an alert.
+const EMAIL_IN     = "email: start";
+const EMAIL_OUT    = "email: end";
+const EMAIL_PARKED = "email: stopped the run — parked";
+const EMAIL_RESET  = "email: put back in the queue by request";
+const MAX_CRASHES  = 2;
+
+/** "go" = process it · "park" = it killed the run twice · "parked" = already parked. */
+async function crashGuard(supabase: SupabaseClient, msgId: string): Promise<"go" | "park" | "parked"> {
+  const { data, error } = await supabase.from("system_logs").select("message")
+    .eq("source", "invoices-ingest").eq("message_id", msgId)
+    .in("message", [EMAIL_IN, EMAIL_OUT, EMAIL_PARKED, EMAIL_RESET])
+    .order("id", { ascending: false }).limit(200);
+  if (error) return "go";
+  let open = 0;
+  for (const r of (data ?? []) as { message: string }[]) {
+    if (r.message === EMAIL_RESET) break;
+    if (r.message === EMAIL_PARKED) return "parked";
+    open += r.message === EMAIL_IN ? 1 : -1;
+  }
+  return open >= MAX_CRASHES ? "park" : "go";
 }
 
 async function ingestInvoices(
@@ -3605,6 +3651,9 @@ async function ingestInvoices(
   //     co-applied. Exclusions stay name-based (those labels are code-created,
   //     always top-level, so name search is reliable for them).
   let messageIds: string[];
+  // Listed by the ordinary queue, which skips the FAILED label: a parked email
+  // found here had that label taken off by hand, i.e. she asked for a retry.
+  const inQueue = new Set<string>();
   const lost = await loadLostDocuments(supabase, log);
   const lostPhotos = opts.requeueFailed ? [] : lost.batch.filter((id) => id.startsWith("capture-"));
 
@@ -3639,6 +3688,7 @@ async function ingestInvoices(
       // and so the routine tick can see the email again if this run is interrupted.
       for (const id of messageIds) {
         await gmailModifyLabels(token, id, [], [destFailed]);
+        await log("info", EMAIL_RESET, undefined, id);
       }
     }
     result.requeued = messageIds.length;
@@ -3652,6 +3702,7 @@ async function ingestInvoices(
     const partIds = partialRefundLabelId
       ? await gmailListMessages(token, `-label:"${PROCESSED_LABEL_NAME}" newer_than:90d`, [partialRefundLabelId])
       : [];
+    for (const id of srcIds) inQueue.add(id);
     const back: string[] = [];
     for (const id of lost.batch.filter((x) => !x.startsWith("capture-"))) {
       if (await requeueLostEmail(supabase, log, token, id, sourceLabelId, destProcessed)) back.push(id);
@@ -3677,6 +3728,12 @@ async function ingestInvoices(
     threshold: approvalThreshold, active: approvalThreshold !== null,
   });
 
+  // Before the mail: placed after it, a run that died on an email never got here.
+  for (const id of lostPhotos) {
+    await restoreLostCapture(supabase, log, id, (lost.tries.get(id) ?? 0) + 1,
+      { token, managerEmail, approvalThreshold, suppliers, categoryNames }, result);
+  }
+
   for (const msgId of messageIds) {
     transientThisEmail = false;
     // Hoisted so the per-message catch below can reference them when a failure
@@ -3690,6 +3747,27 @@ async function ingestInvoices(
     // When the email arrived — so an "outage" that has lasted a day stops being
     // one (see recordFailureAndMaybePark). Empty until the message is read.
     let emailArrivedAt = "";
+    const guard = await crashGuard(supabase, msgId);
+    // Only the partial-return label still lists a parked email; it stays parked.
+    if (guard === "parked") {
+      if (!inQueue.has(msgId)) continue;
+      await log("info", EMAIL_RESET, undefined, msgId);
+    }
+    if (guard === "park") {
+      await insertAlertOnce(supabase, log, msgId, {
+        type:    "invoice_ingest_failed",
+        title:   "מייל שעצר את הקליטה — דורש טיפול ידני",
+        message: "מייל אחד עצר את קליטת המסמכים פעמיים (כנראה קבצים כבדים), ולכן הועבר הצידה והשאר ממשיכים כרגיל. " +
+                 "יש לפתוח אותו, ואם יש בו מסמך של ספק — להעלות אותו ידנית.",
+        payload: { gmailMessageId: msgId, messageLink, lastError: "stopped the run twice" },
+      }, [], true);
+      try { await gmailModifyLabels(token, msgId, [destFailed], []) }
+      catch (e) { await log("error", `could not park behind "${FAILED_LABEL_NAME}": ${e instanceof Error ? e.message : String(e)}`, undefined, msgId) }
+      await log("error", EMAIL_PARKED, undefined, msgId);
+      result.alerts++;
+      continue;
+    }
+    await log("info", EMAIL_IN, undefined, msgId);
     try {
       // Idempotency fast-path: if this email already produced any invoice row,
       // skip it. limit(1) (not maybeSingle) because one email can now legitimately
@@ -3837,6 +3915,24 @@ async function ingestInvoices(
       }
 
       let usableFiles: UsableFile[] = attFiles;
+
+      // Files too heavy to open: said on screen, whether or not the email also
+      // holds files that are read normally below.
+      const heavy = dropped.filter((d) => d.tooHeavy);
+      if (heavy.length > 0) {
+        await insertAlertOnce(supabase, log, msgId, {
+          type:    "invoice_no_valid_attachment",
+          title:   "קובץ כבד מדי — לא נקרא",
+          message: `במייל "${subject}" ${heavy.length === 1 ? "יש קובץ כבד מדי" : `יש ${heavy.length} קבצים כבדים מדי`} לקריאה אוטומטית ` +
+                   `(${heavy.map((d) => d.filename).slice(0, 3).join(", ")}). אם זה מסמך של ספק — יש לפתוח את המייל ולהעלות אותו ידנית.`,
+          payload: { gmailMessageId: msgId, subject, from, messageLink, docType, reason: "too_heavy", droppedFiles: dropped },
+        });
+        if (usableFiles.length === 0) {
+          await markProcessed(supabase, token, msgId, destProcessed, sourceLabelId);
+          result.alerts++;
+          continue;
+        }
+      }
 
       // Link path — only when no usable attachment survived Stage 1.
       let attemptedLinks = false;
@@ -4044,13 +4140,9 @@ async function ingestInvoices(
       await recordFailureAndMaybePark(
         supabase, log, token, msgId, destFailed,
         { subject, from, messageLink }, msg, docType, emailArrivedAt, labelOnly);
+    } finally {
+      await log("info", EMAIL_OUT, undefined, msgId);
     }
-  }
-
-  // After the mail: today's documents come before the ones being restored.
-  for (const id of lostPhotos) {
-    await restoreLostCapture(supabase, log, id, (lost.tries.get(id) ?? 0) + 1,
-      { token, managerEmail, approvalThreshold, suppliers, categoryNames }, result);
   }
 
   if (!opts.requeueFailed) {
