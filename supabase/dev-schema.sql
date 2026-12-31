@@ -50,7 +50,7 @@ create sequence if not exists system_logs_id_seq;
 
 -- suppliers ------------------------------------------------------------------
 create table if not exists public.suppliers (
-  id                    text        not null default 'SUP-' || lpad(nextval('suppliers_seq')::text, 3, '0'),
+  id                    text        not null default 'SUP-' || to_char(nextval('suppliers_seq'), 'FM999999000'),
   name                  text        not null,
   alt_names             text,
   email                 text,
@@ -87,7 +87,7 @@ create table if not exists public.employees (
 
 -- invoices -------------------------------------------------------------------
 create table if not exists public.invoices (
-  id                  text        not null default 'INV-' || to_char(now(),'YYYY') || '-' || lpad(nextval('invoices_seq')::text, 3, '0'),
+  id                  text        not null default 'INV-' || to_char(now(),'YYYY') || '-' || to_char(nextval('invoices_seq'), 'FM999999000'),
   supplier_id         text        references public.suppliers(id),
   invoice_number      text,
   invoice_date        date,
@@ -131,7 +131,7 @@ create table if not exists public.invoices (
 
 -- payments -------------------------------------------------------------------
 create table if not exists public.payments (
-  id                  text        not null default 'PAY-' || lpad(nextval('payments_seq')::text, 4, '0'),
+  id                  text        not null default 'PAY-' || to_char(nextval('payments_seq'), 'FM9999990000'),
   supplier_id         text        references public.suppliers(id),
   amount              numeric     not null,
   payment_type        text        not null,
@@ -152,7 +152,7 @@ create table if not exists public.payments (
 
 -- returns --------------------------------------------------------------------
 create table if not exists public.returns (
-  id                            text        not null default 'RET-' || lpad(nextval('returns_seq')::text, 4, '0'),
+  id                            text        not null default 'RET-' || to_char(nextval('returns_seq'), 'FM9999990000'),
   supplier_id                   text        references public.suppliers(id),
   amount                        numeric     not null,
   reason                        text        not null,
@@ -176,7 +176,7 @@ create table if not exists public.returns (
 
 -- delivery_notes -------------------------------------------------------------
 create table if not exists public.delivery_notes (
-  id                  text        not null default 'DN-' || lpad(nextval('delivery_notes_seq')::text, 4, '0'),
+  id                  text        not null default 'DN-' || to_char(nextval('delivery_notes_seq'), 'FM9999990000'),
   supplier_id         text        references public.suppliers(id),
   note_number         text        not null,
   date                date        not null,
@@ -201,7 +201,7 @@ create table if not exists public.delivery_notes (
 
 -- vendor_statements ----------------------------------------------------------
 create table if not exists public.vendor_statements (
-  id                text        not null default 'STMT-' || lpad(nextval('statements_seq')::text, 4, '0'),
+  id                text        not null default 'STMT-' || to_char(nextval('statements_seq'), 'FM9999990000'),
   supplier_id       text        references public.suppliers(id),
   month             text        not null,            -- YYYY-MM
   vendor_balance    numeric     not null,

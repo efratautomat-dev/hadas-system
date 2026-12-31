@@ -2136,6 +2136,9 @@ interface InvoiceFileCtx {
    * Same flag, same single purpose, as on the non-invoice path.
    */
   captureMode?:         boolean;
+  /** A document lost to the id overflow, being filed now (see restoreLostDocuments).
+   *  If it was entered by hand in the meantime it is left alone, not duplicated. */
+  restored?:            boolean;
 }
 
 // "delivery_note": the paper is a תעודת משלוח, not an invoice. NOTHING was written —
@@ -2340,6 +2343,11 @@ async function handleInvoiceFile(
     const dupInv = (dupCand ?? []).filter((r: { invoice_number?: string | null; total_amount?: number | null }) =>
       String(r.invoice_number ?? "").trim() === wantNum
       && (Number(r.total_amount ?? 0) < 0) === isCreditDoc);
+    if (dupInv.length > 0 && ctx.restored) {
+      await log("info", "restore: already on file — not filed again",
+        { existingId: dupInv[0].id, invoiceNumber: extracted.invoice_number }, msgId);
+      return "skipped";
+    }
     if (dupInv.length > 0) {
       // ── She is holding the paper and asking ──────────────────────────────
       //
@@ -2371,6 +2379,20 @@ async function handleInvoiceFile(
         message: `קיימת כבר חשבונית עם מספר ${extracted.invoice_number} לספק זה.`,
         payload: { gmailMessageId: msgId, subject, messageLink, supplierId, invoiceNumber: extracted.invoice_number, existingInvoiceId: dupInv[0].id },
       });
+    }
+  }
+
+  // The same for a restored document with NO number: the paper may have been
+  // photographed several times while every attempt was being refused.
+  if (ctx.restored && supplierId && !extracted.invoice_number) {
+    let q = supabase.from("invoices").select("id")
+      .eq("supplier_id", supplierId).eq("total_amount", extracted.total_amount);
+    q = extracted.invoice_date ? q.eq("invoice_date", extracted.invoice_date) : q.is("invoice_date", null);
+    const { data: same, error: sameErr } = await q.limit(1);
+    if (sameErr) throw new Error(`restore duplicate check failed: ${sameErr.message}`);
+    if (same?.[0]) {
+      await log("info", "restore: same supplier, date and total already on file — not filed again", { existingId: same[0].id }, msgId);
+      return "skipped";
     }
   }
 
@@ -2609,16 +2631,22 @@ async function handleInvoiceFile(
       // approval that nobody is asked about is the gate quietly skipped.
       dupInsertedId = dupRows?.[0]?.id ?? null;
       isDuplicate = true;
-    } else if (insErr.code === "23505") {
-      // This email's own row, filed by a concurrent run. Its file was uploaded
-      // a second time above — put that copy in the bin (ק5), best-effort.
-      await log("info", "concurrent insert race (same email) — skipping", { code: insErr.code }, msgId);
+    } else {
+      // Nothing was filed from this upload, whatever the reason — its Drive copy
+      // goes to the bin (ק5), best-effort.
       if (driveFileId) {
         try { await driveTrashFile(token, driveFileId) }
         catch (e) { await log("warn", `orphan Drive copy not trashed: ${e instanceof Error ? e.message : e}`, { fileId: driveFileId }, msgId) }
       }
-      return "skipped";
-    } else {
+      // ONLY this index means "the row exists" (31.12.2026). Every other 23505
+      // used to be read that way too — and when the id counter passed 999 and
+      // lpad(…,3) cut 1000 down to 100, the primary key refused the row and the
+      // document was reported as "already on file" while it was filed nowhere.
+      // Any other refusal is a failure: it is retried, then parked with an alert.
+      if (insErr.code === "23505" && /invoices_msg_invnum_supplier_uidx/.test(insErr.message ?? "")) {
+        await log("info", "same-email row already filed by a concurrent run — skipping", { code: insErr.code }, msgId);
+        return "skipped";
+      }
       await log("error", `invoice insert failed: ${insErr.message}`, { code: insErr.code }, msgId);
       result.errors.push(`Invoice insert failed for ${msgId}: ${insErr.message}`);
       return "error";
@@ -3355,6 +3383,146 @@ async function autoLinkCreditToReturn(
   }
 }
 
+// ─── Documents lost to the id overflow (31.12.2026) ────────────────────────
+//
+// Until 31.12.2026 the invoice id was cut to three digits, so from the 1000th
+// invoice on nearly every insert hit an existing id, was logged as a "concurrent
+// insert race" and dropped: emails labelled processed, photos answered "already
+// on file". That log line is the list of what was lost (kept 30 days), and
+// nothing writes it any more, so the list is finite. The routine tick works
+// through it, RESTORE_BATCH at a time:
+//   · an email goes back into the ordinary queue (labels + a failure row, which
+//     is what makes the loop read it in full even if a sibling file was filed),
+//     so retries, parking and alerts are the ordinary ones;
+//   · a photo is read again from its copy in Storage.
+// "restore: finished" takes a document off the list.
+const LOST_LOG     = "concurrent insert race (same email) — skipping";
+const RESTORE_DONE = "restore: finished";
+const RESTORE_TRY  = "restore: starting";
+const RESTORE_BATCH = 3;
+
+async function logRows(supabase: SupabaseClient, message: string): Promise<string[]> {
+  const out: string[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from("system_logs").select("message_id")
+      .eq("source", "invoices-ingest").eq("message", message)
+      .order("id").range(from, from + 999);
+    if (error) throw new Error(`lost-document list unreadable: ${error.message}`);
+    for (const r of data ?? []) if (r.message_id) out.push(String(r.message_id));
+    if (!data || data.length < 1000) return out;
+  }
+}
+
+async function loadLostDocuments(supabase: SupabaseClient, log: Logger): Promise<{ all: Set<string>; batch: string[]; tries: Map<string, number> }> {
+  const tries = new Map<string, number>();
+  try {
+    const all = new Set(await logRows(supabase, LOST_LOG));
+    if (all.size === 0) return { all, batch: [], tries };
+    const done = new Set(await logRows(supabase, RESTORE_DONE));
+    for (const id of await logRows(supabase, RESTORE_TRY)) tries.set(id, (tries.get(id) ?? 0) + 1);
+    return { all, batch: [...all].filter((id) => !done.has(id)).slice(0, RESTORE_BATCH), tries };
+  } catch (e) {
+    // The ordinary queue must not wait for this list.
+    await log("warn", `restore: skipped this run: ${e instanceof Error ? e.message : e}`, {});
+    return { all: new Set(), batch: [], tries };
+  }
+}
+
+/** Gave up on one lost document: say so on screen, once, and take it off the list. */
+async function restoreGiveUp(supabase: SupabaseClient, log: Logger, msgId: string, why: string, storageUrl = ""): Promise<void> {
+  const camera = msgId.startsWith("capture-");
+  await insertAlertOnce(supabase, log, msgId, {
+    type:    "invoice_ingest_failed",
+    title:   "מסמך שלא נשמר — יש להעלות אותו שוב",
+    message: camera
+      ? "מסמך שצולם לא נשמר בגלל תקלה במספור, והשחזור האוטומטי שלו לא הצליח. יש לצלם אותו שוב."
+      : "מסמך שהגיע במייל לא נשמר בגלל תקלה במספור, והשחזור האוטומטי שלו לא הצליח. יש לפתוח את המייל ולהעלות את המסמך ידנית.",
+    payload: {
+      gmailMessageId: msgId, lastError: why.slice(0, 300), storageUrl: storageUrl || undefined,
+      messageLink: camera ? "" : `https://mail.google.com/mail/u/0/#all/${msgId}`,
+    },
+  });
+  await log("error", RESTORE_DONE, { ok: false, why }, msgId);
+}
+
+/** Lost EMAIL → back into the ordinary queue. True when this run should read it. */
+async function requeueLostEmail(
+  supabase: SupabaseClient, log: Logger, token: string, msgId: string,
+  sourceLabelId: string, processedLabelId: string,
+): Promise<boolean> {
+  try {
+    const { error } = await supabase.from("ingest_failures").upsert({
+      gmail_message_id: msgId, attempts: 0, last_error: "restore: lost to the invoice id overflow",
+      last_attempt_at: new Date().toISOString(),
+    }, { onConflict: "gmail_message_id" });
+    if (error) throw new Error(error.message);
+    await gmailModifyLabels(token, msgId, [sourceLabelId], [processedLabelId]);
+    await log("info", RESTORE_DONE, { ok: true, how: "email back in the queue" }, msgId);
+    return true;
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    const st = (e as { status?: unknown })?.status;
+    // Deleted from the mailbox: no later run will find it either.
+    if (st === 404 || st === 400) {
+      await supabase.from("ingest_failures").delete().eq("gmail_message_id", msgId);
+      await restoreGiveUp(supabase, log, msgId, why);
+    } else await log("warn", `restore: email not requeued, next run tries again: ${why}`, {}, msgId);
+    return false;
+  }
+}
+
+/** Lost PHOTO → read again from Storage and filed under its original capture id. */
+async function restoreLostCapture(
+  supabase: SupabaseClient, log: Logger, msgId: string, attempt: number,
+  base: Pick<InvoiceFileCtx, "token" | "managerEmail" | "approvalThreshold" | "suppliers" | "categoryNames">,
+  result: IngestResult,
+): Promise<void> {
+  let storagePath = "";
+  try {
+    // Written BEFORE the work, so a run that is killed half-way still counts.
+    await log("info", RESTORE_TRY, { attempt }, msgId);
+    const { data: rows, error } = await supabase.from("system_logs")
+      .select("message, context, timestamp").eq("message_id", msgId)
+      .in("message", ["capture received", "uploaded to Storage"]).order("id");
+    if (error) throw new Error(error.message);
+    const got = (rows ?? []) as { message: string; context: Record<string, unknown> | null; timestamp: string }[];
+    const received = got.find((r) => r.message === "capture received");
+    storagePath = String(got.find((r) => r.message === "uploaded to Storage")?.context?.storagePath ?? "");
+    if (!received || !storagePath) throw new Error("no stored copy of the photo");
+    const { data: blob, error: dlErr } = await supabase.storage.from(STORAGE_BUCKET).download(storagePath);
+    if (dlErr || !blob) throw new Error(`stored photo not readable: ${dlErr?.message ?? "empty"}`);
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const isPdf = sniffFileType(bytes) === "pdf";
+    const mimeType = isPdf ? "application/pdf" : (sniffImageMediaType(bytes) ?? "image/jpeg");
+    const isCreditNote = received.context?.docType === "return_doc";
+    const from = String(received.context?.from ?? "") || "צילום מהאפליקציה";
+    const subject = `צילום ידני — ${CAPTURE_TYPE_LABEL[isCreditNote ? "return_doc" : "invoice"]}`;
+    const emailTs = new Date(received.timestamp).toISOString();
+    const filename = String(received.context?.filename ?? "") || `capture.${isPdf ? "pdf" : "jpg"}`;
+    const outcome = await handleInvoiceFile(supabase, log, {
+      attachmentId: msgId, filename, mimeType, bytes, format: isPdf ? "pdf" : "image", size: bytes.length,
+    }, {
+      ...base, msgId, subject, from, emailTs, messageLink: "", labelIds: [], partialRefundLabelId: null,
+      isCreditNote, labelSource: CAPTURE_LABEL_SOURCE, captureMode: true, restored: true,
+    }, result);
+    let ok = outcome === "created" || outcome === "alerted" || outcome === "skipped";
+    if (outcome === "delivery_note") {
+      const dn = await handleNonInvoice(supabase, log, msgId, base.suppliers, {
+        docType: "delivery_note", subject, from, emailTs, messageLink: "",
+        doc: { mimeType, filename, bytes }, captureMode: true,
+      });
+      ok = dn === true || (typeof dn === "object" && !!dn);
+    }
+    if (!ok) throw new Error(result.errors.at(-1) ?? "not saved");
+    if (outcome === "created") result.processed++;
+    await log("info", RESTORE_DONE, { ok: true, outcome }, msgId);
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    if (attempt >= 3) await restoreGiveUp(supabase, log, msgId, why, storagePath);
+    else await log("warn", `restore: photo not filed, next run tries again: ${why}`, { attempt }, msgId);
+  }
+}
+
 async function ingestInvoices(
   supabase: SupabaseClient,
   opts: IngestOptions = {},
@@ -3437,6 +3605,8 @@ async function ingestInvoices(
   //     co-applied. Exclusions stay name-based (those labels are code-created,
   //     always top-level, so name search is reliable for them).
   let messageIds: string[];
+  const lost = await loadLostDocuments(supabase, log);
+  const lostPhotos = opts.requeueFailed ? [] : lost.batch.filter((id) => id.startsWith("capture-"));
 
   if (opts.requeueFailed) {
     // ── Recovery sweep ──────────────────────────────────────────────────────
@@ -3482,12 +3652,16 @@ async function ingestInvoices(
     const partIds = partialRefundLabelId
       ? await gmailListMessages(token, `-label:"${PROCESSED_LABEL_NAME}" newer_than:90d`, [partialRefundLabelId])
       : [];
-    messageIds = [...new Set([...srcIds, ...partIds])];
+    const back: string[] = [];
+    for (const id of lost.batch.filter((x) => !x.startsWith("capture-"))) {
+      if (await requeueLostEmail(supabase, log, token, id, sourceLabelId, destProcessed)) back.push(id);
+    }
+    messageIds = [...new Set([...srcIds, ...partIds, ...back])];
     await log("info", `found ${messageIds.length} candidate messages`,
       { source: srcIds.length, partialReturn: partIds.length, lookbackDays: lookback });
   }
 
-  if (messageIds.length === 0) return result;
+  if (messageIds.length === 0 && lostPhotos.length === 0) return result;
 
   // Load suppliers + categories once
   // Every supplier, paged, and a failed read STOPS the run (loadAllSuppliers).
@@ -3795,6 +3969,7 @@ async function ingestInvoices(
         suppliers,
         categoryNames,
         isCreditNote,
+        restored: lost.all.has(msgId),
       };
       let created = 0, alerted = 0, skipped = 0, ads = 0, errored = 0;
       for (const f of usableFiles) {
@@ -3870,6 +4045,12 @@ async function ingestInvoices(
         supabase, log, token, msgId, destFailed,
         { subject, from, messageLink }, msg, docType, emailArrivedAt, labelOnly);
     }
+  }
+
+  // After the mail: today's documents come before the ones being restored.
+  for (const id of lostPhotos) {
+    await restoreLostCapture(supabase, log, id, (lost.tries.get(id) ?? 0) + 1,
+      { token, managerEmail, approvalThreshold, suppliers, categoryNames }, result);
   }
 
   if (!opts.requeueFailed) {
@@ -5629,7 +5810,10 @@ async function handleCapture(supabase: SupabaseClient, body: CaptureRequest, emp
         labelSource: CAPTURE_LABEL_SOURCE,
         captureMode: true,
       };
-      const outcome = await handleInvoiceFile(supabase, log, file, ctx, result);
+      let outcome = await handleInvoiceFile(supabase, log, file, ctx, result);
+      // A photo has a fresh id, so no earlier run can have filed it: "skipped"
+      // here means it was NOT saved, and she must not be told that it was.
+      if (outcome === "skipped") outcome = "error";
       // Already on file: nothing was written, and the reply names the invoice she
       // should be looking at. `ok: true` on purpose — from where she is standing
       // this is a success, not a failure to file. Same contract the delivery path
